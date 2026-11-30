@@ -277,7 +277,9 @@ def read_article(path: Path) -> str:
 
 
 def norm(text: str) -> str:
-    text = text.replace("℃", "°c").replace("℉", "°f").replace("−", "-").replace("–", "-").replace("—", "-").replace("～", "~")
+    text = (text.replace("℃", "°c").replace("℉", "°f").replace("−", "-").replace("–", "-")
+            .replace("—", "-").replace("～", "~").replace("×", "x"))
+    text = re.sub(r"(\d)\s*\*\s*(\d)", r"\1x\2", text)
     text = re.sub(r"(\d)-(?=months?|years?|days?|hours?)", r"\1", text, flags=re.I)  # "24-month" is "24 month".
     text = re.sub(r"\s+", "", text).casefold()
     for old, new in UNIT_ALIASES:

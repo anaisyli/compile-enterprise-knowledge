@@ -188,6 +188,8 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(stats["total_words"], 10)
         self.assertEqual(stats["cited_words"], 4)
         self.assertEqual(stats["word_rate"], "40%")
+        self.assertTrue(check_article.present("3840 x 2160", check_article.norm("Resolution: 3840 × 2160")))
+        self.assertTrue(check_article.present("3840 × 2160", check_article.norm("Resolution: 3840*2160")))
 
     def test_project_learns_pure_letter_series_and_saves_to_vault_only(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
