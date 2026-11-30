@@ -9,11 +9,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
+import build_progress  # noqa: E402
 import kb_state  # noqa: E402
 from build_progress import package_input_digests  # noqa: E402
 from kb_common import BUILD_DIRECTORY, write_json  # noqa: E402
@@ -228,6 +230,52 @@ class IncrementalRebuildTests(PackageOnlyTests):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("改跑完整流水线", result.stdout)
         self.assertIn("hash_mismatch", result.stdout)
+
+    def test_package_input_digests_uses_stat_for_media_and_sha256_for_documents(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = Path(tmp) / "pkg"
+            (pkg / "审计记录").mkdir(parents=True, exist_ok=True)
+            (pkg / "A-原文保留").mkdir(parents=True, exist_ok=True)
+            doc = pkg / "A-原文保留/说明书.docx"
+            video = pkg / "A-原文保留/工厂视频.mp4"
+            image = pkg / "A-原文保留/外观图.jpg"
+            cad = pkg / "A-原文保留/结构图.dwg"
+            doc.write_bytes(b"doc-bytes")
+            video.write_bytes(b"video-bytes-v1")
+            image.write_bytes(b"image-bytes")
+            cad.write_bytes(b"cad-bytes")
+            write_json(pkg / "审计记录/package-manifest.json", {
+                "assets": [
+                    {"item_id": "d1", "path": "A-原文保留/说明书.docx", "display_name": "说明书.docx", "copy_status": "copied", "asset_kind": "document"},
+                    {"item_id": "v1", "path": "A-原文保留/工厂视频.mp4", "display_name": "工厂视频.mp4", "copy_status": "copied", "asset_kind": "video"},
+                    {"item_id": "i1", "path": "A-原文保留/外观图.jpg", "display_name": "外观图.jpg", "copy_status": "copied"},
+                    {"item_id": "c1", "path": "A-原文保留/结构图.dwg", "display_name": "结构图.dwg", "copy_status": "copied"},
+                ]
+            })
+            hashed_paths: list[Path] = []
+            real_sha = build_progress.sha256_file
+
+            def spy_sha(path: Path) -> str:
+                hashed_paths.append(Path(path))
+                return real_sha(path)
+
+            with mock.patch("build_progress.sha256_file", side_effect=spy_sha):
+                before = package_input_digests([pkg])
+
+            root_key = str(pkg.resolve())
+            self.assertEqual(len(before[f"{root_key}::asset:d1"]), 64)
+            self.assertIn(doc, hashed_paths)
+            self.assertNotIn(video, hashed_paths)
+            self.assertNotIn(image, hashed_paths)
+            self.assertNotIn(cad, hashed_paths)
+            for item_id, target in (("v1", video), ("i1", image), ("c1", cad)):
+                st = target.stat()
+                self.assertEqual(before[f"{root_key}::asset:{item_id}"], f"stat:{st.st_size}:{int(st.st_mtime)}")
+
+            video.write_bytes(b"video-bytes-v2-changed")
+            after = package_input_digests([pkg])
+            self.assertNotEqual(after[f"{root_key}::asset:v1"], before[f"{root_key}::asset:v1"])
+            self.assertEqual(after[f"{root_key}::asset:d1"], before[f"{root_key}::asset:d1"])
 
 
 if __name__ == "__main__":

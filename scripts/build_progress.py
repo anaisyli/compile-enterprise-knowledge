@@ -4,7 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from kb_common import MANIFEST_NAME, load_json, load_jsonl, long_path, sha256_file
+from kb_common import MANIFEST_NAME, file_extension, load_json, load_jsonl, long_path, sha256_file
+from routing import media_kind
 
 PIPELINE_CHECKPOINT = "pipeline-checkpoint.json"
 VERIFY_REPORT = "校验结果.json"
@@ -42,6 +43,27 @@ def package_digests(packages: list[Path]) -> dict[str, str | None]:
     return {str(path.resolve()): file_digest(path / MANIFEST_NAME) for path in packages}
 
 
+STAT_ONLY_EXTENSIONS = {".dwg", ".dxf", ".step", ".stp", ".igs", ".iges", ".zip", ".rar", ".7z"}
+
+
+def _use_stat_digest(asset: dict) -> bool:
+    """Media, design, CAD, and archive binaries use fast stat metadata instead of full SMB SHA-256."""
+    if media_kind(asset) is not None:
+        return True
+    return file_extension(asset.get("display_name") or asset.get("path") or "") in STAT_ONLY_EXTENSIONS
+
+
+def stat_digest(path: Path) -> str | None:
+    target = Path(long_path(path))
+    try:
+        if not target.is_file():
+            return None
+        st = target.stat()
+        return f"stat:{st.st_size}:{int(st.st_mtime)}"
+    except OSError:
+        return None
+
+
 def package_input_digests(packages: list[Path]) -> dict[str, str | None]:
     """Hash copied source files and package sidecars consumed outside the manifest."""
     digests: dict[str, str | None] = {}
@@ -56,8 +78,11 @@ def package_input_digests(packages: list[Path]) -> dict[str, str | None]:
                 continue
             source = package / asset["path"]
             try:
-                exists = Path(long_path(source)).is_file()
-                digest = sha256_file(source) if exists else None
+                if _use_stat_digest(asset):
+                    digest = stat_digest(source)
+                else:
+                    exists = Path(long_path(source)).is_file()
+                    digest = sha256_file(source) if exists else None
             except OSError:
                 digest = None
             digests[f"{package}::asset:{item_id}"] = digest
