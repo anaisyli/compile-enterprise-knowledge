@@ -746,11 +746,11 @@ class StateTests(unittest.TestCase):
         )
         issues = {i["cusId"]: i for i in json.loads(cus_path.read_text(encoding="utf-8"))["issues"]}
 
-        # 5-page range -> 5 separate per-page entries with compressed JPEGs (<= 1040px wide) and exact page texts.
+        # 5-page range -> 5 separate per-page entries with compressed JPEGs (<= 1040px wide) and NO raw OCR excerpt dumps.
         ev5 = issues["P-001-CUS-001"]["evidence"]
         self.assertEqual([e["location"] for e in ev5], [f"第 {p} 页" for p in range(50, 55)])
         for pno, e in zip(range(50, 55), ev5):
-            self.assertIn(f"方案第 {pno} 页真实内容", e["excerpt"])
+            self.assertNotIn("excerpt", e)
             self.assertFalse(e["highlighted"])
             img_file = cus_path.parent / e["imagePath"]
             self.assertTrue(img_file.is_file())
@@ -758,13 +758,19 @@ class StateTests(unittest.TestCase):
             with Image.open(img_file) as im:
                 self.assertLessEqual(im.width, 1040)
 
-        # 8-page range -> all 8 text entries, capped at 6 preview images including first (1) and last (8).
+        # 8-page range -> 6 capped preview images (including 1 and 8) without raw OCR text; 2 non-imaged pages keep text excerpts.
         ev8 = issues["P-001-CUS-002"]["evidence"]
         self.assertEqual(len(ev8), 8)
-        with_imgs = [e["location"] for e in ev8 if e.get("imagePath")]
+        with_imgs = [e for e in ev8 if e.get("imagePath")]
+        without_imgs = [e for e in ev8 if not e.get("imagePath")]
         self.assertEqual(len(with_imgs), 6)
-        self.assertIn("第 1 页", with_imgs)
-        self.assertIn("第 8 页", with_imgs)
+        self.assertIn("第 1 页", [e["location"] for e in with_imgs])
+        self.assertIn("第 8 页", [e["location"] for e in with_imgs])
+        for e in with_imgs:
+            self.assertNotIn("excerpt", e)
+        self.assertEqual(len(without_imgs), 2)
+        for e in without_imgs:
+            self.assertIn("长手册第", e["excerpt"])
 
         # Bulk perm-docs item stays lightweight without imagePath.
         ev_bulk = issues["P-001-CUS-003"]["evidence"]

@@ -1097,6 +1097,14 @@ def _match_triage_review(review_items: list[dict[str, Any]], sub: dict[str, Any]
     return None
 
 
+def _clean_excerpt_text(text: str) -> str:
+    """Strip raw HTML/table-separator noise and internal placeholder prefixes from customer-facing excerpts."""
+    cleaned = re.sub(r"</?(?:u|b|strong|em|i|span|p|br\s*/?)\b[^>]*>", " ", text or "", flags=re.IGNORECASE)
+    cleaned = re.sub(r"\|\s*:?-{3,}\s*(?=\|)", "| ", cleaned)
+    cleaned = re.sub(r"型号待确认\s*的?", "", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
 def _real_evidence_for_cus(item_id: str, location: str, docs_by_item: dict[str, dict[str, Any]],
                            blocks_by_doc: dict[str, list[dict[str, Any]]],
                            pages_by_item: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -1142,7 +1150,9 @@ def _real_evidence_for_cus(item_id: str, location: str, docs_by_item: dict[str, 
     multi_groups = len({(b.get("group") or "").strip() for b in chosen if (b.get("group") or "").strip()}) > 1
     parts = []
     for b in chosen:
-        txt = re.sub(r"\s+", " ", (b.get("text") or "").strip())
+        txt = _clean_excerpt_text(b.get("text") or "")
+        if not txt:
+            continue
         grp = (b.get("group") or "").strip()
         parts.append(f"[{grp}] {txt}" if multi_groups and grp else txt)
     excerpt = "\n".join(parts)[:360].strip()
@@ -1334,8 +1344,10 @@ def _build_evidence_for_cus(
                 written = _write_compressed_preview(existing, pdf_source, pno, preview_dir / f"{safe_id}-p{pno}.jpg")
                 if written:
                     rel_img = written.relative_to(target_dir).as_posix()
-            chosen_blocks = non_fig[:3] if non_fig else (p_blocks[:2] if (p_blocks and not rel_img) else [])
-            page_excerpt = "\n".join(re.sub(r"\s+", " ", (b.get("text") or "").strip()) for b in chosen_blocks)[:220].strip()
+            chosen_blocks = [] if rel_img else (non_fig[:3] if non_fig else p_blocks[:2])
+            page_excerpt = "\n".join(
+                t for t in (_clean_excerpt_text(b.get("text") or "") for b in chosen_blocks) if t
+            )[:220].strip()
             if not page_excerpt and not rel_img:
                 continue
             loc_label = f"第 {pno} {unit_label}"
@@ -1344,7 +1356,7 @@ def _build_evidence_for_cus(
                 "sourceName": src_name,
                 "location": loc_label,
             }
-            if page_excerpt:
+            if page_excerpt and not rel_img:
                 entry["excerpt"] = page_excerpt
             if rel_img:
                 entry["imagePath"] = rel_img
@@ -1356,19 +1368,20 @@ def _build_evidence_for_cus(
 
     real_ev = _real_evidence_for_cus(item_id, src_loc, docs_by_item, blocks_by_doc, pages_by_item)
     ev = {"caption": f"{src_name} · {src_loc}", "sourceName": src_name, "location": src_loc}
-    if real_ev.get("excerpt"):
-        ev["excerpt"] = real_ev["excerpt"]
+    written_img: Path | None = None
     if attach_images:
         existing = _find_existing_page_image(build, vault_dir, item_id, doc_stem, 1, extract_status_items)
-        written = _write_compressed_preview(
+        written_img = _write_compressed_preview(
             existing,
             pdf_source if render_whole_doc_pdf else None,
             1,
             preview_dir / f"{safe_id}-p1.jpg",
         )
-        if written:
-            ev["imagePath"] = written.relative_to(target_dir).as_posix()
-            ev["highlighted"] = False
+    if written_img:
+        ev["imagePath"] = written_img.relative_to(target_dir).as_posix()
+        ev["highlighted"] = False
+    elif real_ev.get("excerpt"):
+        ev["excerpt"] = real_ev["excerpt"]
     return [ev]
 
 
