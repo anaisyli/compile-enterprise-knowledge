@@ -683,6 +683,94 @@ class StateTests(unittest.TestCase):
             self.assertEqual(c4["kind"], "usage")
             self.assertEqual(c4["listGroup"]["id"], "perm-docs")
 
+    def test_export_customer_webpage_splits_multipage_evidence_and_attaches_compressed_previews(self) -> None:
+        from PIL import Image
+
+        (self.build / "assets").mkdir(parents=True, exist_ok=True)
+        (self.build / "page-check/pages").mkdir(parents=True, exist_ok=True)
+        (self.build / "package-text").mkdir(parents=True, exist_ok=True)
+        page_images = {}
+        for pno in range(50, 53):
+            fname = f"img-p{pno}.png"
+            Image.new("RGBA", (1400, 900), (240, 245, 250, 255)).save(self.build / "assets" / fname)
+            page_images[str(pno)] = fname
+        for pno in range(53, 55):
+            Image.new("RGB", (1200, 800), (250, 248, 240)).save(self.build / f"page-check/pages/doc5-hash-p{pno}.png")
+        for pno in range(1, 9):
+            Image.new("RGB", (800, 600), (245, 245, 245)).save(self.build / f"page-check/pages/doc8-hash-p{pno}.png")
+        write_json(self.build / "package-text/extract-status.json", {"items": {"doc5": {"page_images": page_images}}})
+        write_json(self.build / "routes.json", {
+            "doc5": {"display_name": "方案手册.pdf", "source_relpath": "A/方案手册.pdf"},
+            "doc8": {"display_name": "长手册.pdf", "source_relpath": "A/长手册.pdf"},
+            "doc_bulk": {"display_name": "附件清单.pdf", "source_relpath": "A/附件清单.pdf"},
+        })
+        (self.build / "docs.jsonl").write_text(
+            "\n".join([
+                json.dumps({"doc_id": "D5", "item_id": "doc5", "title": "方案手册"}, ensure_ascii=False),
+                json.dumps({"doc_id": "D8", "item_id": "doc8", "title": "长手册"}, ensure_ascii=False),
+                json.dumps({"doc_id": "DB", "item_id": "doc_bulk", "title": "附件清单"}, ensure_ascii=False),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        blocks_lines = [
+            json.dumps({"block_id": f"b{pno}", "doc_id": "D5", "group": f"第 {pno} 页", "locator": f"page {pno}",
+                        "status": "pending_client", "text": f"方案第 {pno} 页真实内容"}, ensure_ascii=False)
+            for pno in range(50, 55)
+        ] + [
+            json.dumps({"block_id": f"e{pno}", "doc_id": "D8", "group": f"第 {pno} 页", "locator": f"page {pno}",
+                        "status": "pending_client", "text": f"长手册第 {pno} 页要点"}, ensure_ascii=False)
+            for pno in range(1, 9)
+        ] + [
+            json.dumps({"block_id": "db1", "doc_id": "DB", "group": "第 1 页", "locator": "page 1",
+                        "status": "pending_client", "text": "附件清单整份原文"}, ensure_ascii=False)
+        ]
+        (self.build / "blocks.jsonl").write_text("\n".join(blocks_lines) + "\n", encoding="utf-8")
+        write_json(self.build / "governance.json", {
+            "project_id": "P-001",
+            "CUS": [
+                {"id": "P-001-CUS-001", "key": "pending:doc5", "row": ["《方案手册》1 处待确认"],
+                 "items": [{"sub_id": "1", "client_id": "P-001-CUS-001.1", "key": "第 50–54 页", "item_id": "doc5",
+                            "name": "方案手册.pdf", "location": "第 50–54 页", "question": "第 50–54 页哪些可公开使用？"}]},
+                {"id": "P-001-CUS-002", "key": "pending:doc8", "row": ["《长手册》1 处待确认"],
+                 "items": [{"sub_id": "1", "client_id": "P-001-CUS-002.1", "key": "第 1–8 页", "item_id": "doc8",
+                            "name": "长手册.pdf", "location": "第 1–8 页", "question": "第 1–8 页哪些可公开使用？"}]},
+                {"id": "P-001-CUS-003", "key": "pending:doc_bulk", "row": ["《附件清单》能否进知识库"],
+                 "items": [{"sub_id": "1", "client_id": "P-001-CUS-003.1", "key": "整份文件", "item_id": "doc_bulk",
+                            "name": "附件清单.pdf", "location": "", "question": "能否公开使用？"}]},
+            ],
+            "MAT": [], "ANM": [], "conflicts": [], "guards": [],
+        })
+
+        cus_path = gs.export_customer_webpage_json(
+            self.build, "B1", ["P-001-CUS-001", "P-001-CUS-002", "P-001-CUS-003"]
+        )
+        issues = {i["cusId"]: i for i in json.loads(cus_path.read_text(encoding="utf-8"))["issues"]}
+
+        # 5-page range -> 5 separate per-page entries with compressed JPEGs (<= 1040px wide) and exact page texts.
+        ev5 = issues["P-001-CUS-001"]["evidence"]
+        self.assertEqual([e["location"] for e in ev5], [f"第 {p} 页" for p in range(50, 55)])
+        for pno, e in zip(range(50, 55), ev5):
+            self.assertIn(f"方案第 {pno} 页真实内容", e["excerpt"])
+            self.assertFalse(e["highlighted"])
+            img_file = cus_path.parent / e["imagePath"]
+            self.assertTrue(img_file.is_file())
+            self.assertEqual(img_file.suffix, ".jpg")
+            with Image.open(img_file) as im:
+                self.assertLessEqual(im.width, 1040)
+
+        # 8-page range -> all 8 text entries, capped at 6 preview images including first (1) and last (8).
+        ev8 = issues["P-001-CUS-002"]["evidence"]
+        self.assertEqual(len(ev8), 8)
+        with_imgs = [e["location"] for e in ev8 if e.get("imagePath")]
+        self.assertEqual(len(with_imgs), 6)
+        self.assertIn("第 1 页", with_imgs)
+        self.assertIn("第 8 页", with_imgs)
+
+        # Bulk perm-docs item stays lightweight without imagePath.
+        ev_bulk = issues["P-001-CUS-003"]["evidence"]
+        self.assertEqual(len(ev_bulk), 1)
+        self.assertNotIn("imagePath", ev_bulk[0])
+
 
 if __name__ == "__main__":
     unittest.main()

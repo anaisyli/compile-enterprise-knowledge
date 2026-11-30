@@ -28,6 +28,7 @@ import csv
 import hashlib
 import json
 import re
+import shutil
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -1150,6 +1151,227 @@ def _real_evidence_for_cus(item_id: str, location: str, docs_by_item: dict[str, 
     return result
 
 
+def _extract_page_numbers(location: str) -> tuple[list[int], str]:
+    """Parse ordered unique page/slide numbers (up to 20) from a location string."""
+    pages: list[int] = []
+    seen: set[int] = set()
+    for match in PAGE_RANGE_RE.finditer(location or ""):
+        first, last = int(match.group(1)), int(match.group(2) or match.group(1))
+        if first <= 0 or first > last or last - first > 200:
+            continue
+        for pno in range(first, last + 1):
+            if pno not in seen:
+                seen.add(pno)
+                pages.append(pno)
+                if len(pages) >= 20:
+                    break
+        if len(pages) >= 20:
+            break
+    unit = "张幻灯片" if ("幻灯片" in (location or "") or "slide" in (location or "").casefold()) else "页"
+    return pages, unit
+
+
+def _select_image_pages(pages: list[int], max_images: int = 6) -> set[int]:
+    """Pick up to max_images evenly spaced pages, always keeping the first and last."""
+    if len(pages) <= max_images:
+        return set(pages)
+    if max_images <= 1:
+        return {pages[0]}
+    chosen = {pages[round(i * (len(pages) - 1) / (max_images - 1))] for i in range(max_images)}
+    chosen.add(pages[0])
+    chosen.add(pages[-1])
+    return chosen
+
+
+def _find_existing_page_image(build: Path, vault_dir: Path | None, item_id: str, doc_stem: str, pno: int,
+                            extract_status_items: dict[str, Any]) -> Path | None:
+    """Locate an already-rendered page image in build caches or vault 页面图."""
+    st_info = extract_status_items.get(item_id) if isinstance(extract_status_items, dict) else None
+    if isinstance(st_info, dict):
+        page_images = st_info.get("page_images") or {}
+        if isinstance(page_images, dict):
+            for key in (str(pno), f"page {pno}", f"slide {pno}"):
+                fname = page_images.get(key)
+                if not fname:
+                    continue
+                for base in [build / "assets", *( [vault_dir / "05_数据与审核/70_构建状态/extracted-assets"] if vault_dir else [] )]:
+                    cand = base / fname
+                    if cand.is_file():
+                        return cand
+
+    if item_id:
+        for pc_dir in [build / "page-check/pages", *( [vault_dir / "05_数据与审核/70_构建状态/page-check/pages"] if vault_dir else [] )]:
+            if not pc_dir.is_dir():
+                continue
+            for pat in (f"{item_id}-*-p{pno}.png", f"{item_id}-p{pno}.png"):
+                hits = sorted(pc_dir.glob(pat))
+                if hits and hits[0].is_file():
+                    return hits[0]
+
+    if doc_stem:
+        for root_dir in [
+            build / "vault/03_正式知识/90_素材/页面图" / doc_stem,
+            *( [vault_dir / "03_正式知识/90_素材/页面图" / doc_stem] if vault_dir else [] ),
+        ]:
+            if not root_dir.is_dir():
+                continue
+            for prefix in (f"第{pno}页-", f"第{pno}张幻灯片-"):
+                hits = [
+                    p for p in sorted(root_dir.glob(f"{prefix}*"))
+                    if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+                ]
+                if hits:
+                    return hits[0]
+    return None
+
+
+def _write_compressed_preview(src_image: Path | None, pdf_source: Path | None, pno: int, dest_jpg: Path,
+                              max_width: int = 1040, quality: int = 76) -> Path | None:
+    """Create a compact JPEG preview from an existing page image or PDF page."""
+    try:
+        if dest_jpg.is_file() and dest_jpg.stat().st_size > 0:
+            return dest_jpg
+        if src_image and src_image.is_file():
+            dest_jpg.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                from PIL import Image
+                with Image.open(src_image) as im:
+                    if im.mode in ("RGBA", "LA", "P"):
+                        rgba = im.convert("RGBA")
+                        bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                        bg.paste(rgba, mask=rgba.split()[-1])
+                        rgb = bg
+                    elif im.mode != "RGB":
+                        rgb = im.convert("RGB")
+                    else:
+                        rgb = im.copy()
+                    if rgb.width > max_width:
+                        new_h = max(1, round(rgb.height * (max_width / rgb.width)))
+                        rgb = rgb.resize((max_width, new_h), Image.Resampling.LANCZOS)
+                    rgb.save(dest_jpg, format="JPEG", quality=quality, optimize=True)
+                return dest_jpg
+            except ImportError:
+                fallback = dest_jpg.with_suffix(src_image.suffix)
+                shutil.copy2(src_image, fallback)
+                return fallback
+        if pdf_source and pdf_source.is_file() and pdf_source.suffix.casefold() == ".pdf":
+            import pymupdf
+            doc = pymupdf.open(str(pdf_source))
+            try:
+                if 1 <= pno <= len(doc):
+                    page = doc[pno - 1]
+                    scale = min(1.8, max_width / max(page.rect.width, 1.0))
+                    pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+                    dest_jpg.parent.mkdir(parents=True, exist_ok=True)
+                    dest_jpg.write_bytes(pix.tobytes("jpeg", jpg_quality=quality))
+                    return dest_jpg
+            finally:
+                doc.close()
+    except (OSError, ValueError, RuntimeError, ImportError):
+        return None
+    return None
+
+
+def _build_evidence_for_cus(
+    build: Path,
+    vault_dir: Path | None,
+    target_dir: Path,
+    preview_dir: Path,
+    item_id: str,
+    src_name: str,
+    src_loc: str,
+    route: dict[str, Any],
+    docs_by_item: dict[str, dict[str, Any]],
+    blocks_by_doc: dict[str, list[dict[str, Any]]],
+    pages_by_item: dict[str, dict[str, Any]],
+    extract_status_items: dict[str, Any],
+    *,
+    attach_images: bool,
+    render_whole_doc_pdf: bool = False,
+    max_images: int = 6,
+) -> list[dict[str, Any]]:
+    """Build per-page evidence entries with short text excerpts and compressed page previews."""
+    if item_id in pages_by_item:
+        real_ev = _real_evidence_for_cus(item_id, src_loc, docs_by_item, blocks_by_doc, pages_by_item)
+        ev: dict[str, Any] = {"caption": f"{src_name} · {src_loc}", "sourceName": src_name, "location": src_loc}
+        if real_ev.get("sourceUrl"):
+            ev["sourceUrl"] = real_ev["sourceUrl"]
+            ev["capturedAt"] = real_ev.get("capturedAt") or today()
+        if real_ev.get("excerpt"):
+            ev["excerpt"] = real_ev["excerpt"]
+        return [ev]
+
+    pages, unit_label = _extract_page_numbers(src_loc)
+    doc = docs_by_item.get(item_id)
+    doc_blocks = [
+        b for b in blocks_by_doc.get(doc["doc_id"], [])
+        if b.get("status") != "removed" and (b.get("text") or "").strip()
+    ] if doc else []
+    doc_stem = Path(src_name).stem or src_name
+    safe_id = re.sub(r"[^A-Za-z0-9._-]+", "_", item_id or doc_stem)[:40] or "doc"
+    pdf_source: Path | None = None
+    if route.get("package") and route.get("path"):
+        cand_pdf = Path(route["package"]) / route["path"]
+        if cand_pdf.is_file() and cand_pdf.suffix.casefold() == ".pdf":
+            pdf_source = cand_pdf
+
+    if pages:
+        img_pages = _select_image_pages(pages, max_images=max_images) if attach_images else set()
+        entries: list[dict[str, Any]] = []
+        for pno in pages[:12]:
+            labels = {f"第 {pno} 页", f"第 {pno} 张幻灯片", f"page {pno}", f"slide {pno}"}
+            p_blocks = [
+                b for b in doc_blocks
+                if (b.get("group") or "").strip() in labels
+                or (b.get("group") or "").strip().casefold() in labels
+                or (b.get("locator") or "").strip().casefold() in labels
+                or (b.get("locator") or "").strip().casefold().startswith((f"page {pno} ", f"slide {pno} "))
+            ]
+            non_fig = [b for b in p_blocks if not b.get("figure_description")]
+            rel_img: str | None = None
+            if pno in img_pages:
+                existing = _find_existing_page_image(build, vault_dir, item_id, doc_stem, pno, extract_status_items)
+                written = _write_compressed_preview(existing, pdf_source, pno, preview_dir / f"{safe_id}-p{pno}.jpg")
+                if written:
+                    rel_img = written.relative_to(target_dir).as_posix()
+            chosen_blocks = non_fig[:3] if non_fig else (p_blocks[:2] if (p_blocks and not rel_img) else [])
+            page_excerpt = "\n".join(re.sub(r"\s+", " ", (b.get("text") or "").strip()) for b in chosen_blocks)[:220].strip()
+            if not page_excerpt and not rel_img:
+                continue
+            loc_label = f"第 {pno} {unit_label}"
+            entry: dict[str, Any] = {
+                "caption": f"{src_name} · {loc_label}",
+                "sourceName": src_name,
+                "location": loc_label,
+            }
+            if page_excerpt:
+                entry["excerpt"] = page_excerpt
+            if rel_img:
+                entry["imagePath"] = rel_img
+                entry["highlighted"] = False
+            entries.append(entry)
+        if entries:
+            return entries
+        return [{"caption": f"{src_name} · {src_loc}", "sourceName": src_name, "location": src_loc}]
+
+    real_ev = _real_evidence_for_cus(item_id, src_loc, docs_by_item, blocks_by_doc, pages_by_item)
+    ev = {"caption": f"{src_name} · {src_loc}", "sourceName": src_name, "location": src_loc}
+    if real_ev.get("excerpt"):
+        ev["excerpt"] = real_ev["excerpt"]
+    if attach_images:
+        existing = _find_existing_page_image(build, vault_dir, item_id, doc_stem, 1, extract_status_items)
+        written = _write_compressed_preview(
+            existing,
+            pdf_source if render_whole_doc_pdf else None,
+            1,
+            preview_dir / f"{safe_id}-p1.jpg",
+        )
+        if written:
+            ev["imagePath"] = written.relative_to(target_dir).as_posix()
+            ev["highlighted"] = False
+    return [ev]
+
+
 def export_internal_webpage_json(build: Path, output: Path | None = None) -> Path:
     """Export an internal-review-input.v1 JSON directly consumable by customer-confirmation-webpage --mode internal."""
     state = load_state(build)
@@ -1307,6 +1529,13 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
     config = load_json(build / "kb-config.json") if (build / "kb-config.json").is_file() else {}
     docs_by_item, _, blocks_by_doc, pages_by_item = _load_blocks_and_docs(build)
     triage_items = _load_triage_review_items(build, routes, config)
+    extract_status = load_json(build / "package-text/extract-status.json") if (build / "package-text/extract-status.json").is_file() else {}
+    extract_status_items = extract_status.get("items", {}) if isinstance(extract_status, dict) else {}
+    run_info = load_json(build / "run-info.json") if (build / "run-info.json").is_file() else {}
+    raw_vault = run_info.get("vault") if isinstance(run_info, dict) else None
+    vault_dir = Path(raw_vault) if raw_vault and Path(raw_vault).is_dir() else None
+    target = output or (build / f"customer-review-input-{batch}.json")
+    preview_dir = target.parent / f"{target.stem}-evidence"
     project_id = config.get("project_id", "P-000")
     friendly = bool((config.get("client_confirmation") or {}).get("friendly"))
     issues: list[dict[str, Any]] = []
@@ -1342,13 +1571,22 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
             source_path = raw_rel if raw_rel and not re.match(r"^[A-Za-z]:", raw_rel) and ".." not in raw_rel.split("/") else None
             answer_id = sub.get("client_id", sub["sub_id"])
             card_id = record["id"] if len(record.get("items", [])) == 1 else f"{record['id']}-{idx}"
-            real_ev = _real_evidence_for_cus(item_id, src_loc, docs_by_item, blocks_by_doc, pages_by_item)
-            ev_entry: dict[str, Any] = {"caption": f"{src_name} · {src_loc}", "sourceName": src_name, "location": src_loc}
-            if real_ev.get("sourceUrl"):
-                ev_entry["sourceUrl"] = real_ev["sourceUrl"]
-                ev_entry["capturedAt"] = real_ev.get("capturedAt") or today()
-            if real_ev.get("excerpt"):
-                ev_entry["excerpt"] = real_ev["excerpt"]
+            evidence = _build_evidence_for_cus(
+                build,
+                vault_dir,
+                target.parent,
+                preview_dir,
+                item_id,
+                src_name,
+                src_loc,
+                route,
+                docs_by_item,
+                blocks_by_doc,
+                pages_by_item,
+                extract_status_items,
+                attach_images=(entry_list_group is None),
+                render_whole_doc_pdf=bool(is_specific_pending or is_cert),
+            )
             doc_stem = Path(src_name).stem or src_name
             card_title = record["row"][0]
             card_question = _normalize_public_use_wording(sub["question"])
@@ -1373,9 +1611,8 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 fields = [{"key": "correct_value", "label": "正确口径 / 允许使用的范围或限制", "placeholder": "请写明正确数值、依据来源、适用型号或限制条件"}]
                 purpose = f"确认《{doc_stem}》{src_loc}中对外可引用的口径与使用范围"
                 expected_answer = "请确认按原件口径可用、填写补充说明/限定范围，或选择暂不使用"
-                if "excerpt" not in ev_entry:
-                    ev_entry["excerpt"] = f"来源文件：{src_name}（{src_loc}），具体原件内容请对照原文件核对。"
-                evidence = [ev_entry]
+                if len(evidence) == 1 and "excerpt" not in evidence[0] and "imagePath" not in evidence[0]:
+                    evidence[0]["excerpt"] = f"来源文件：{src_name}（{src_loc}），具体原件内容请对照原文件核对。"
             elif is_perm:
                 choices = [
                     {"value": "whole", "label": "可以公开使用", "detail": "整份资料可以公开使用", "csvAnswer": "保留"},
@@ -1386,7 +1623,6 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 fields = [{"key": "scope", "label": "允许使用的范围或限制", "placeholder": "请注明可用页码、章节或限制条件"}]
                 purpose = "确认该资料/素材是否可以公开使用"
                 expected_answer = "请选择“可以公开使用”“仅部分可用（注明范围）”或“不使用”"
-                evidence = [ev_entry]
             elif is_cert:
                 choices = [
                     {"value": "confirm", "label": "可以用这句话", "detail": "按拟用对外表述发布"},
@@ -1397,9 +1633,8 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 fields = [{"key": "correct_value", "label": "您希望对外展示的说法", "placeholder": "请写明准确的对外表述或适用型号"}]
                 purpose = "确认资质/检测信息的对外表述与适用范围"
                 expected_answer = "请确认拟用说法是否合适，或直接给出您希望对外展示的表述"
-                if "excerpt" not in ev_entry:
-                    ev_entry["excerpt"] = f"来源文件：{src_name}（{src_loc}），具体原件内容请对照原文件核对。"
-                evidence = [ev_entry]
+                if len(evidence) == 1 and "excerpt" not in evidence[0] and "imagePath" not in evidence[0]:
+                    evidence[0]["excerpt"] = f"来源文件：{src_name}（{src_loc}），具体原件内容请对照原文件核对。"
             else:
                 choices = [
                     {"value": "confirm", "label": "确认以原件为准", "detail": "原件数值或说法正确，可对外引用"},
@@ -1410,9 +1645,8 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 fields = [{"key": "correct_value", "label": "正确数值 / 说明", "placeholder": "请写明正确数值、单位或适用型号"}]
                 purpose = "确认产品/公司参数与事实的对外口径"
                 expected_answer = "请确认以原件为准、填写正确数值/单位，或选择暂不使用"
-                if "excerpt" not in ev_entry:
-                    ev_entry["excerpt"] = f"来源文件：{src_name}（{src_loc}），请对照原件确认对应条目。"
-                evidence = [ev_entry]
+                if len(evidence) == 1 and "excerpt" not in evidence[0] and "imagePath" not in evidence[0]:
+                    evidence[0]["excerpt"] = f"来源文件：{src_name}（{src_loc}），请对照原件确认对应条目。"
             entry: dict[str, Any] = {
                 "id": card_id,
                 "cusId": record["id"],
@@ -1433,7 +1667,7 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
             }
             if entry_list_group:
                 entry["listGroup"] = entry_list_group
-            if source_path and not real_ev.get("sourceUrl"):
+            if source_path and not any(ev.get("sourceUrl") for ev in evidence):
                 entry["sourcePath"] = source_path
             issues.append(entry)
     payload = {
@@ -1450,7 +1684,6 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
         },
         "issues": issues,
     }
-    target = output or (build / f"customer-review-input-{batch}.json")
     write_json(target, payload)
     return target
 
