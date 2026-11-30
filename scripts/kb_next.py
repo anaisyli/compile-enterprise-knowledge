@@ -745,8 +745,18 @@ def missing_ocr(build: Path, config: dict, decisions: dict, routes: dict,
                 continue
             if engine == "reducto":
                 pages = {int(number) for number in triage.get(iid, {}).get("pages", {})}
-                if not pages or pages.difference(record.get("pages_read", [])):
-                    missing.append(iid)
+                pages_read = {int(number) for number in record.get("pages_read", [])}
+                if pages:
+                    if pages.difference(pages_read):
+                        missing.append(iid)
+                else:
+                    # PPTX on a host without LibreOffice is omitted from page-triage.json even
+                    # when a complete cached Reducto record (matching source_hash) is present.
+                    approved_count = (scope.get("approved_page_counts") or {}).get(iid)
+                    if not pages_read or not record.get("units"):
+                        missing.append(iid)
+                    elif isinstance(approved_count, int) and approved_count > 0 and len(pages_read) < approved_count:
+                        missing.append(iid)
             elif not record.get("units"):
                 missing.append(iid)
     return pending["mineru"], pending["reducto"]

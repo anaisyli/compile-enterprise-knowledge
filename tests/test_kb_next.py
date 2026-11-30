@@ -498,6 +498,46 @@ class KbNextTests(unittest.TestCase):
             self.assertEqual(load_json(cfg)["build_stage"], "sources_only")
             self.assertNotIn("page_check", load_json(cfg))
 
+    def test_reducto_cached_record_passes_when_triage_entry_absent_without_libreoffice(self) -> None:
+        import kb_next
+
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp) / "04_知识库构建"
+            (build / "reducto-units").mkdir(parents=True, exist_ok=True)
+            config = {
+                "reducto": {
+                    "batch_scoped": True,
+                    "approved_item_ids": ["item-ppt"],
+                    "approved_page_counts": {"item-ppt": 4},
+                }
+            }
+            routes = {"item-ppt": {"route": "kb", "source_hash": "h1"}}
+            reducto_path = build / "reducto-units/item-ppt.json"
+
+            # Case A: complete cached Reducto record present while triage entry is absent -> not missing
+            write_json(reducto_path, {
+                "source": "reducto", "source_hash": "h1",
+                "pages_read": [1, 2, 3, 4], "units": [{"locator": "slide 1", "text": "ok"}],
+            })
+            _, reducto_missing = kb_next.missing_ocr(build, config, {}, routes, {}, build / "mineru-units")
+            self.assertEqual(reducto_missing, [])
+
+            # Case B: fewer pages read than approved_page_counts -> missing
+            write_json(reducto_path, {
+                "source": "reducto", "source_hash": "h1",
+                "pages_read": [1, 2], "units": [{"locator": "slide 1", "text": "ok"}],
+            })
+            _, reducto_missing = kb_next.missing_ocr(build, config, {}, routes, {}, build / "mineru-units")
+            self.assertEqual(reducto_missing, ["item-ppt"])
+
+            # Case C: empty units even with all pages_read -> missing
+            write_json(reducto_path, {
+                "source": "reducto", "source_hash": "h1",
+                "pages_read": [1, 2, 3, 4], "units": [],
+            })
+            _, reducto_missing = kb_next.missing_ocr(build, config, {}, routes, {}, build / "mineru-units")
+            self.assertEqual(reducto_missing, ["item-ppt"])
+
 
 if __name__ == "__main__":
     unittest.main()
