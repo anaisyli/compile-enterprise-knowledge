@@ -191,7 +191,7 @@ description: 编译并维护两层企业 Obsidian 知识库（来源层净化原
      - `deny`：明确的竞品或客户名；
      - `human`：只有**真正拿不准**（疑似客户自有商标/高风险授权争议）的极少数词才留下来。
    - **③ 提取差异（ANM `text_errors`）**：按 `review` 里 ★（被整理页引用）优先顺序，Agent 自己对照原页图判定和精校（页多时分给子 Agent 并行）：排版/无影响差异直接 `collect` 关闭或归风险保留；原图清楚的提取错走 `source_fidelity.py` 修正采纳并逐页关闭；原件本身看不清、疑似印错（如 `292`）或资料冲突用 `flag-value` / `to_cus` 转客户，**绝不编造或改原件数值**。
-   - **④ 来源风险提示（ANM `ai_read` / `report_page` / `reference_draft` / `unverified_name_retained`）**：默认归**风险保留**（带 ⚠ 退出待办）；参考整理稿需客户确认归属的转 CUS，不留在内部待办。
+   - **④ 来源风险提示与证书资质（ANM `ai_read` / `report_page` / `reference_draft` / `unverified_name_retained`）**：默认归**风险保留**（带 ⚠ 退出待办）；参考整理稿需客户确认归属的转 CUS，不留在内部待办。**证书与资质默认放行规则**：主体一致且在有效期内的证书（含外贸常见的第三方 CE 符合性证书/自愿性证明、ISO、检测报告）默认直接入库可用，**不转 CUS**，不拿证面标准免责小字（如“自愿出具”“不表示已完成符合性评定”“需配合测试报告使用”）、`Trade Name` 栏为空或已有明确归类的行业型号代号去追问客户；只有**证书已过期**或**证面主体与本项目对外主体不一致**时才转客户，且标题用客户认识的证书名（如《XX CE 证书》），不用发证机构英文缩写当标题。
    - **⑤ D 类文件（MAT `d_undecided` 及待审 D 类）**：Agent 自己跑 `d_review.py export` 逐份/按文件夹判断（压缩包/临时文件/明显无用 → `drop`；明显公司产品资料且通读无客户/竞品风险 → `keep` / `approve` / `approve_after_drop`；可能露出客户标志或需客户定归属 → `ask_client` 进 CUS），通过 `d_review.py collect` 写回；只把真正拿不准业务取舍的极少数留 `hold` 给人。
    - **⑥ 清理核验类（MAT `heavy_removal` / `removal` / `screening_overruled`）**：Agent 自己对照《内容清理记录》和对应原文块核查——删得合理/已无价格和联系方式/保留项确为产品信息的直接 `collect` 关闭；确实该删的写 `drop_blocks` / `remove_text`；规则误删的放行重跑，不要把原始列表抛给人逐条查。
    - **⑦ 尺寸图（MAT `dimension_drawing_model:*` / `drawing_review_withheld`）**：`neighbor_title` 核对后批量确认；`weak_hint` 抽看原图能定的改名、定不了的归待确认；`unknown` 整组关闭为“保留为型号待确认”，**不问客户**；`drawing_review_withheld` 由 Agent 按 `SPLIT-README.md` 自己拆完，只把真正“无法拆分”的留给人。
