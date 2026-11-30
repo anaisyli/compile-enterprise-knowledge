@@ -33,7 +33,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from kb_common import BUILD_DIRECTORY, load_json, load_jsonl, run_lock, write_json, write_text
+from kb_common import BUILD_DIRECTORY, TRIAGE_NAME, load_json, load_jsonl, run_lock, write_json, write_text
 
 STATE = "governance-state.json"
 STATE_SCHEMA = "governance-state.v2"
@@ -971,6 +971,107 @@ def _removal_evidence_for_member(label: str, docs_by_title: dict[str, dict[str, 
     }
 
 
+PAGE_RANGE_RE = re.compile(r"第?\s*(\d+)\s*(?:[–—~－\-至到]\s*(\d+)\s*)?(?:页|张幻灯片)")
+UNMATCHED_HOLD_RE = re.compile(r"^整份文件（待确认位置没找到：(.+)）$")
+GENERIC_PERM_QUESTION_RE = re.compile(r"^(?:《.+》(?:整份文件|第.+?)?)?能否(?:公开使用|进知识库)？$")
+WHOLE_DOC_LOCS = {"", "整份文件", "整个文件", "全文"}
+
+
+def _norm_loc(text: str) -> str:
+    cleaned = re.sub(r"\s+", "", re.sub(r"[–—~－至到]+", "-", text or "")).casefold()
+    if cleaned in {"", "整份文件", "整个文件", "全文"}:
+        return "__whole__"
+    return cleaned
+
+
+def _load_triage_review_items(build: Path, routes: dict[str, Any], config: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """Load client_review_items per item_id from each screening package's triage-results.json."""
+    pkg_dirs: list[Path] = []
+    seen: set[str] = set()
+
+    def add_pkg(raw: Any) -> None:
+        if not raw:
+            return
+        key = str(raw)
+        if key not in seen:
+            seen.add(key)
+            pkg_dirs.append(Path(key))
+
+    for route in routes.values():
+        if isinstance(route, dict):
+            add_pkg(route.get("package"))
+    cp_path = build / "pipeline-checkpoint.json"
+    if cp_path.is_file():
+        try:
+            for pkg in (load_json(cp_path).get("packages") or {}):
+                add_pkg(pkg)
+        except (OSError, ValueError):
+            pass
+    for pkg in ((config.get("stage_authorization") or {}).get("packages") or {}):
+        add_pkg(pkg)
+
+    by_item: dict[str, list[dict[str, Any]]] = {}
+    for pkg in pkg_dirs:
+        triage_path = pkg / TRIAGE_NAME
+        try:
+            if not triage_path.is_file():
+                continue
+            data = load_json(triage_path)
+        except (OSError, ValueError):
+            continue
+        items = data.get("items", []) if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict) or not item.get("item_id"):
+                continue
+            cri = [entry for entry in (item.get("client_review_items") or []) if isinstance(entry, dict)]
+            if cri:
+                by_item[item["item_id"]] = cri
+    return by_item
+
+
+def _match_triage_review(review_items: list[dict[str, Any]], sub: dict[str, Any]) -> dict[str, Any] | None:
+    """Match a CUS sub-item to its screening client_review_items entry (including unmatched fallback keys)."""
+    sub_key = (sub.get("key") or "").strip()
+    unmatched_m = UNMATCHED_HOLD_RE.match(sub_key)
+    if unmatched_m:
+        candidates = [part.strip() for part in unmatched_m.group(1).split("；") if part.strip()]
+    else:
+        candidates = [(sub.get("location") or "整份文件").strip()]
+    if not review_items:
+        if unmatched_m and candidates:
+            return {"summary": "", "question": "", "location": "；".join(candidates), "from_unmatched": True}
+        return None
+    by_loc = {_norm_loc(c.get("location") or ""): c for c in review_items if c.get("location")}
+    matched: list[dict[str, Any]] = []
+    for cand in candidates:
+        hit = by_loc.get(_norm_loc(cand))
+        if hit and hit not in matched:
+            matched.append(hit)
+    if len(matched) == 1:
+        hit = matched[0]
+        return {
+            "summary": (hit.get("summary") or "").strip(),
+            "question": (hit.get("question") or "").strip(),
+            "location": (hit.get("location") or "").strip(),
+            "from_unmatched": bool(unmatched_m),
+        }
+    if len(matched) > 1:
+        return {
+            "summary": "；".join((h.get("summary") or "").strip() for h in matched if (h.get("summary") or "").strip()),
+            "question": "\n".join(
+                f"- {h.get('location', '')}（{h.get('summary', '')}）：{h.get('question', '')}"
+                for h in matched if h.get("question")
+            ),
+            "location": "；".join((h.get("location") or "").strip() for h in matched if (h.get("location") or "").strip()),
+            "from_unmatched": bool(unmatched_m),
+        }
+    if unmatched_m and candidates:
+        return {"summary": "", "question": "", "location": "；".join(candidates), "from_unmatched": True}
+    return None
+
+
 def _real_evidence_for_cus(item_id: str, location: str, docs_by_item: dict[str, dict[str, Any]],
                            blocks_by_doc: dict[str, list[dict[str, Any]]],
                            pages_by_item: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -989,10 +1090,37 @@ def _real_evidence_for_cus(item_id: str, location: str, docs_by_item: dict[str, 
     if not doc_blocks:
         return result
     loc = (location or "").strip()
-    matched = [b for b in doc_blocks if loc and loc not in {"整份文件", "整个文件"}
-               and (b.get("group") == loc or b.get("locator") == loc or loc in (b.get("group") or "") or loc in (b.get("locator") or ""))]
-    chosen = matched or doc_blocks[:2]
-    excerpt = "\n".join(re.sub(r"\s+", " ", (b.get("text") or "").strip()) for b in chosen[:2])[:320].strip()
+    if loc not in WHOLE_DOC_LOCS:
+        wanted_groups: set[str] = set()
+        for match in PAGE_RANGE_RE.finditer(loc):
+            first, last = int(match.group(1)), int(match.group(2) or match.group(1))
+            if first <= last and last - first <= 200:
+                for pno in range(first, last + 1):
+                    wanted_groups.update({f"第 {pno} 页", f"第 {pno} 张幻灯片", f"page {pno}", f"slide {pno}"})
+        matched = [
+            b for b in doc_blocks
+            if b.get("client_hold") == loc
+            or (b.get("group") or "") in wanted_groups
+            or (b.get("group") or "").casefold() in wanted_groups
+            or b.get("group") == loc
+            or b.get("locator") == loc
+            or loc in (b.get("group") or "")
+            or loc in (b.get("locator") or "")
+        ]
+        non_fig = [b for b in matched if not b.get("figure_description")]
+        chosen = (non_fig or matched)[:3]
+        if not chosen:
+            return result
+    else:
+        non_fig = [b for b in doc_blocks if not b.get("figure_description")]
+        chosen = (non_fig or doc_blocks)[:2]
+    multi_groups = len({(b.get("group") or "").strip() for b in chosen if (b.get("group") or "").strip()}) > 1
+    parts = []
+    for b in chosen:
+        txt = re.sub(r"\s+", " ", (b.get("text") or "").strip())
+        grp = (b.get("group") or "").strip()
+        parts.append(f"[{grp}] {txt}" if multi_groups and grp else txt)
+    excerpt = "\n".join(parts)[:360].strip()
     if excerpt:
         result["excerpt"] = excerpt
     return result
@@ -1154,6 +1282,7 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
     routes = load_json(build / "routes.json") if (build / "routes.json").is_file() else {}
     config = load_json(build / "kb-config.json") if (build / "kb-config.json").is_file() else {}
     docs_by_item, _, blocks_by_doc, pages_by_item = _load_blocks_and_docs(build)
+    triage_items = _load_triage_review_items(build, routes, config)
     project_id = config.get("project_id", "P-000")
     friendly = bool((config.get("client_confirmation") or {}).get("friendly"))
     issues: list[dict[str, Any]] = []
@@ -1165,13 +1294,26 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
         if state["items"].get(record["id"], {}).get("status") == "closed":
             continue
         is_perm = record["key"].startswith(PERMISSION)
+        is_pending_doc = record["key"].startswith("pending:")
         list_group = _permission_list_group(record["key"]) if is_perm else None
         is_cert = (not is_perm) and bool(re.search(r"证书|认证|资质|检测报告|测试型号", f"{record['row'][0]} {record['key']}"))
         for idx, sub in enumerate(record.get("items", []), start=1):
             item_id = (sub.get("item_id") or "").split(",")[0]
             route = routes.get(item_id, {})
             src_name = sub.get("name") or route.get("display_name") or record["row"][0]
-            src_loc = sub.get("location") or "整份文件"
+            triage_match = _match_triage_review(triage_items.get(item_id, []), sub) if is_pending_doc else None
+            raw_loc = (sub.get("location") or "").strip()
+            if not raw_loc and triage_match and triage_match.get("location") and triage_match["location"] not in WHOLE_DOC_LOCS:
+                src_loc = triage_match["location"]
+            else:
+                src_loc = raw_loc or "整份文件"
+            sub_question = (sub.get("question") or "").strip()
+            has_custom_question = bool(sub_question) and not GENERIC_PERM_QUESTION_RE.match(sub_question)
+            has_triage_question = bool(triage_match and triage_match.get("question"))
+            is_specific_pending = is_pending_doc and (
+                has_triage_question or has_custom_question or src_loc not in WHOLE_DOC_LOCS
+            )
+            entry_list_group = None if is_specific_pending else list_group
             raw_rel = (route.get("source_relpath") or route.get("path") or "").replace("\\", "/").lstrip("/")
             source_path = raw_rel if raw_rel and not re.match(r"^[A-Za-z]:", raw_rel) and ".." not in raw_rel.split("/") else None
             answer_id = sub.get("client_id", sub["sub_id"])
@@ -1183,7 +1325,34 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 ev_entry["capturedAt"] = real_ev.get("capturedAt") or today()
             if real_ev.get("excerpt"):
                 ev_entry["excerpt"] = real_ev["excerpt"]
-            if is_perm:
+            doc_stem = Path(src_name).stem or src_name
+            card_title = record["row"][0]
+            card_question = sub["question"]
+            card_kind = "usage" if is_perm else "fact"
+            card_product = "资料授权" if is_perm else "参数与事实核对"
+            if is_specific_pending:
+                card_title = (
+                    triage_match["summary"]
+                    if triage_match and triage_match.get("summary")
+                    else f"{doc_stem}（{src_loc}）"
+                )
+                if not has_custom_question and has_triage_question and triage_match:
+                    card_question = triage_match["question"]
+                card_kind = "fact"
+                card_product = doc_stem
+                choices = [
+                    {"value": "whole", "label": "按原件口径可以直接使用", "detail": "该处内容与数据准确，可用于知识库与对外展示", "csvAnswer": "保留"},
+                    {"value": "revise", "label": "需要限定范围或补充正确口径", "detail": "请在下方写明正确数值、依据来源或允许公开的范围", "requiresCorrection": True, "csvAnswer": ""},
+                    {"value": "exclude", "label": "这部分暂不使用", "detail": "对外内容与知识库暂不引用这部分", "csvAnswer": "不用"},
+                    {"value": "pending", "label": "还需内部核实", "detail": "暂不确定，稍后答复", "csvAnswer": ""},
+                ]
+                fields = [{"key": "correct_value", "label": "正确口径 / 允许使用的范围或限制", "placeholder": "请写明正确数值、依据来源、适用型号或限制条件"}]
+                purpose = f"确认《{doc_stem}》{src_loc}中对外可引用的口径与使用范围"
+                expected_answer = "请确认按原件口径可用、填写补充说明/限定范围，或选择暂不使用"
+                if "excerpt" not in ev_entry:
+                    ev_entry["excerpt"] = f"来源文件：{src_name}（{src_loc}），具体原件内容请对照原文件核对。"
+                evidence = [ev_entry]
+            elif is_perm:
                 choices = [
                     {"value": "whole", "label": "可以公开使用", "detail": "整份资料可用于知识库与对外内容", "csvAnswer": "保留"},
                     {"value": "partial", "label": "仅部分可用", "detail": "请填写允许使用的范围或限制", "requiresCorrection": True, "csvAnswer": ""},
@@ -1224,10 +1393,10 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 "id": card_id,
                 "cusId": record["id"],
                 "answerId": answer_id,
-                "kind": "usage" if is_perm else "fact",
-                "product": "资料授权" if is_perm else "参数与事实核对",
-                "title": record["row"][0],
-                "question": sub["question"],
+                "kind": card_kind,
+                "product": card_product,
+                "title": card_title,
+                "question": card_question,
                 "ledgerQuestion": sub["question"],
                 "purpose": purpose,
                 "expectedAnswer": expected_answer,
@@ -1238,8 +1407,8 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 "choices": choices,
                 "evidence": evidence,
             }
-            if list_group:
-                entry["listGroup"] = list_group
+            if entry_list_group:
+                entry["listGroup"] = entry_list_group
             if source_path and not real_ev.get("sourceUrl"):
                 entry["sourcePath"] = source_path
             issues.append(entry)

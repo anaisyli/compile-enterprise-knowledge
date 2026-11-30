@@ -564,6 +564,124 @@ class StateTests(unittest.TestCase):
         # Custom human-typed stage is still preserved.
         self.assertIn("| P-001-CUS-003 | 特殊事项 | 1 项 | 等王总下周确认 |", merged)
 
+    def test_export_customer_webpage_inherits_triage_questions_splits_specific_pending_and_matches_page_ranges(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = Path(tmp) / "pkg"
+            (pkg / "审计记录").mkdir(parents=True, exist_ok=True)
+            write_json(pkg / "审计记录/triage-results.json", {
+                "items": [
+                    {
+                        "item_id": "doc_range",
+                        "client_review_items": [
+                            {"location": "第 12–15 页", "summary": "复涂和加厚系列", "question": "请提供各系列现行规格和寿命依据。"},
+                        ],
+                    },
+                    {
+                        "item_id": "doc_unmatched",
+                        "client_review_items": [
+                            {"location": "第 25–28 张幻灯片", "summary": "检测演示视频", "question": "这几段检测演示可以用在官网吗？"},
+                        ],
+                    },
+                    {
+                        "item_id": "doc_whole_q",
+                        "client_review_items": [
+                            {"location": "全文", "summary": "销量与性能表述", "question": "请标出可发布表述并补充数据来源。"},
+                        ],
+                    },
+                ]
+            })
+
+            write_json(self.build / "routes.json", {
+                "doc_range": {"display_name": "产品手册.pdf", "source_relpath": "A/产品手册.pdf", "package": str(pkg)},
+                "doc_unmatched": {"display_name": "培训课件.pptx", "source_relpath": "B/培训课件.pptx", "package": str(pkg)},
+                "doc_whole_q": {"display_name": "宣传稿.docx", "source_relpath": "A/宣传稿.docx", "package": str(pkg)},
+                "doc_plain": {"display_name": "整份案例.pdf", "source_relpath": "A/整份案例.pdf", "package": str(pkg)},
+            })
+            (self.build / "docs.jsonl").write_text(
+                "\n".join([
+                    json.dumps({"doc_id": "D_R", "item_id": "doc_range", "title": "产品手册"}, ensure_ascii=False),
+                    json.dumps({"doc_id": "D_U", "item_id": "doc_unmatched", "title": "培训课件"}, ensure_ascii=False),
+                    json.dumps({"doc_id": "D_W", "item_id": "doc_whole_q", "title": "宣传稿"}, ensure_ascii=False),
+                    json.dumps({"doc_id": "D_P", "item_id": "doc_plain", "title": "整份案例"}, ensure_ascii=False),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            (self.build / "blocks.jsonl").write_text(
+                "\n".join([
+                    json.dumps({"block_id": "r1", "doc_id": "D_R", "group": "第 1 页", "locator": "page 1", "status": "kept", "text": "封面标题：甲公司 2026"}, ensure_ascii=False),
+                    json.dumps({"block_id": "r12", "doc_id": "D_R", "group": "第 12 页", "locator": "page 12", "status": "pending_client", "text": "复涂系列常规厚度 16mm，寿命说明原文。"}, ensure_ascii=False),
+                    json.dumps({"block_id": "r13f", "doc_id": "D_R", "group": "第 13 页", "locator": "page 13 figure 0", "figure_description": True, "status": "pending_client", "text": "红色圆形装饰图标，内有硬币。"}, ensure_ascii=False),
+                    json.dumps({"block_id": "u1", "doc_id": "D_U", "group": "第 1 张幻灯片", "locator": "slide 1", "status": "pending_client", "text": "甲公司培训封面"}, ensure_ascii=False),
+                    json.dumps({"block_id": "w1", "doc_id": "D_W", "group": "第 1 段", "locator": "para 1", "status": "pending_client", "text": "甲公司宣传稿正文第一段。"}, ensure_ascii=False),
+                    json.dumps({"block_id": "p1", "doc_id": "D_P", "group": "第 1 页", "locator": "page 1", "status": "pending_client", "text": "整份案例真实原文摘录。"}, ensure_ascii=False),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            write_json(self.build / "governance.json", {
+                "project_id": "P-001",
+                "CUS": [
+                    {
+                        "id": "P-001-CUS-001", "key": "pending:doc_range", "row": ["《产品手册》1 处内容能否公开"],
+                        "items": [{"sub_id": "1", "client_id": "P-001-CUS-001.1", "key": "第 12–15 页", "item_id": "doc_range",
+                                   "name": "产品手册.pdf", "location": "第 12–15 页", "question": "《产品手册》第 12–15 页能否公开使用？"}],
+                    },
+                    {
+                        "id": "P-001-CUS-002", "key": "pending:doc_unmatched", "row": ["《培训课件》能否进知识库"],
+                        "items": [{"sub_id": "1", "client_id": "P-001-CUS-002.1", "key": "整份文件（待确认位置没找到：第 25–28 张幻灯片）",
+                                   "item_id": "doc_unmatched", "name": "培训课件.pptx", "location": "",
+                                   "question": "《培训课件》整份文件能否公开使用？"}],
+                    },
+                    {
+                        "id": "P-001-CUS-003", "key": "pending:doc_whole_q", "row": ["《宣传稿》能否进知识库"],
+                        "items": [{"sub_id": "1", "client_id": "P-001-CUS-003.1", "key": "整份文件", "item_id": "doc_whole_q",
+                                   "name": "宣传稿.docx", "location": "", "question": "《宣传稿》整份文件能否公开使用？"}],
+                    },
+                    {
+                        "id": "P-001-CUS-004", "key": "pending:doc_plain", "row": ["《整份案例》能否进知识库"],
+                        "items": [{"sub_id": "1", "client_id": "P-001-CUS-004.1", "key": "整份文件", "item_id": "doc_plain",
+                                   "name": "整份案例.pdf", "location": "", "question": "《整份案例》整份文件能否公开使用？"}],
+                    },
+                ],
+                "MAT": [], "ANM": [], "conflicts": [], "guards": [],
+            })
+
+            cus_path = gs.export_customer_webpage_json(
+                self.build, "B1", ["P-001-CUS-001", "P-001-CUS-002", "P-001-CUS-003", "P-001-CUS-004"]
+            )
+            issues = {i["cusId"]: i for i in json.loads(cus_path.read_text(encoding="utf-8"))["issues"]}
+
+            # 1) Page-range item: inherits triage question/title, leaves perm-docs, matches real page 12 text (no cover/figure).
+            c1 = issues["P-001-CUS-001"]
+            self.assertNotIn("listGroup", c1)
+            self.assertEqual(c1["kind"], "fact")
+            self.assertEqual(c1["title"], "复涂和加厚系列")
+            self.assertEqual(c1["question"], "请提供各系列现行规格和寿命依据。")
+            self.assertEqual(c1["ledgerQuestion"], "《产品手册》第 12–15 页能否公开使用？")
+            ex1 = c1["evidence"][0]["excerpt"]
+            self.assertIn("复涂系列常规厚度 16mm", ex1)
+            self.assertNotIn("封面标题", ex1)
+            self.assertNotIn("红色圆形装饰图标", ex1)
+
+            # 2) Unmatched slide range: rescued location, inherits triage summary/question, no slide-1 cover fallback.
+            c2 = issues["P-001-CUS-002"]
+            self.assertNotIn("listGroup", c2)
+            self.assertEqual(c2["sourceLocation"], "第 25–28 张幻灯片")
+            self.assertEqual(c2["title"], "检测演示视频")
+            self.assertEqual(c2["question"], "这几段检测演示可以用在官网吗？")
+            self.assertNotIn("甲公司培训封面", c2["evidence"][0]["excerpt"])
+            self.assertIn("第 25–28 张幻灯片", c2["evidence"][0]["excerpt"])
+
+            # 3) Whole-doc triage question: leaves perm-docs and inherits triage question.
+            c3 = issues["P-001-CUS-003"]
+            self.assertNotIn("listGroup", c3)
+            self.assertEqual(c3["title"], "销量与性能表述")
+            self.assertEqual(c3["question"], "请标出可发布表述并补充数据来源。")
+
+            # 4) Plain whole-file permission without specific triage question: stays in perm-docs checklist.
+            c4 = issues["P-001-CUS-004"]
+            self.assertEqual(c4["kind"], "usage")
+            self.assertEqual(c4["listGroup"]["id"], "perm-docs")
+
 
 if __name__ == "__main__":
     unittest.main()
