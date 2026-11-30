@@ -667,7 +667,8 @@ class StateTests(unittest.TestCase):
             self.assertNotIn("listGroup", c2)
             self.assertEqual(c2["sourceLocation"], "第 25–28 张幻灯片")
             self.assertEqual(c2["title"], "检测演示视频")
-            self.assertEqual(c2["question"], "这几段检测演示可以用在官网吗？")
+            self.assertEqual(c2["question"], "这几段检测演示可以公开使用吗？")
+            self.assertNotIn("官网", c2["question"])
             self.assertNotIn("甲公司培训封面", c2["evidence"][0]["excerpt"])
             self.assertIn("第 25–28 张幻灯片", c2["evidence"][0]["excerpt"])
 

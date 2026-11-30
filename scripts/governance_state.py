@@ -984,6 +984,30 @@ def _norm_loc(text: str) -> str:
     return cleaned
 
 
+PUBLIC_USE_REWRITES = (
+    (re.compile(r"可以用在官网(?:和宣传上)?"), "可以公开使用"),
+    (re.compile(r"能用在官网(?:和宣传上)?"), "能公开使用"),
+    (re.compile(r"可用于官网(?:和宣传上)?"), "可以公开使用"),
+    (re.compile(r"能用于官网(?:和宣传上)?"), "能公开使用"),
+    (re.compile(r"可以上官网"), "可以公开使用"),
+    (re.compile(r"能上官网"), "能公开使用"),
+    (re.compile(r"可以写进官网"), "可以公开使用"),
+    (re.compile(r"能写进官网"), "能公开使用"),
+    (re.compile(r"用在官网(?:和宣传上)?"), "公开使用"),
+    (re.compile(r"用于官网(?:和宣传上)?"), "公开使用"),
+    (re.compile(r"上官网"), "公开使用"),
+    (re.compile(r"写进官网"), "公开使用"),
+)
+
+
+def _normalize_public_use_wording(text: str) -> str:
+    """Replace channel-specific '上官网/用于官网' wording in customer questions with '公开使用'."""
+    out = text or ""
+    for pattern, repl in PUBLIC_USE_REWRITES:
+        out = pattern.sub(repl, out)
+    return out
+
+
 def _load_triage_review_items(build: Path, routes: dict[str, Any], config: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     """Load client_review_items per item_id from each screening package's triage-results.json."""
     pkg_dirs: list[Path] = []
@@ -1265,13 +1289,13 @@ def export_internal_webpage_json(build: Path, output: Path | None = None) -> Pat
 def _permission_list_group(record_key: str) -> dict[str, str] | None:
     if record_key == "website_cases":
         return {"id": "perm-website-cases", "title": "官网案例页授权清单",
-                "description": "请确认以下官网案例页的文字和配图能否纳入知识库与对外使用"}
+                "description": "请确认以下官网案例页的文字和配图能否公开使用"}
     if record_key.startswith("media:"):
         return {"id": "perm-media", "title": "图片与视频素材授权清单",
-                "description": "请确认以下图片/视频素材能否用于本项目官网与对外内容"}
+                "description": "请确认以下图片/视频素材能否公开使用"}
     if record_key.startswith("pending:"):
         return {"id": "perm-docs", "title": "资料文件授权清单",
-                "description": "请确认以下文档资料能否纳入知识库与对外使用"}
+                "description": "请确认以下文档资料能否公开使用"}
     return None
 
 
@@ -1327,7 +1351,7 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 ev_entry["excerpt"] = real_ev["excerpt"]
             doc_stem = Path(src_name).stem or src_name
             card_title = record["row"][0]
-            card_question = sub["question"]
+            card_question = _normalize_public_use_wording(sub["question"])
             card_kind = "usage" if is_perm else "fact"
             card_product = "资料授权" if is_perm else "参数与事实核对"
             if is_specific_pending:
@@ -1337,7 +1361,7 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                     else f"{doc_stem}（{src_loc}）"
                 )
                 if not has_custom_question and has_triage_question and triage_match:
-                    card_question = triage_match["question"]
+                    card_question = _normalize_public_use_wording(triage_match["question"])
                 card_kind = "fact"
                 card_product = doc_stem
                 choices = [
@@ -1354,20 +1378,20 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 evidence = [ev_entry]
             elif is_perm:
                 choices = [
-                    {"value": "whole", "label": "可以公开使用", "detail": "整份资料可用于知识库与对外内容", "csvAnswer": "保留"},
+                    {"value": "whole", "label": "可以公开使用", "detail": "整份资料可以公开使用", "csvAnswer": "保留"},
                     {"value": "partial", "label": "仅部分可用", "detail": "请填写允许使用的范围或限制", "requiresCorrection": True, "csvAnswer": ""},
                     {"value": "exclude", "label": "不使用", "detail": "整份排除，不对外引用", "csvAnswer": "不用"},
                     {"value": "pending", "label": "还需内部确认", "detail": "暂不确定，稍后答复", "csvAnswer": ""},
                 ]
                 fields = [{"key": "scope", "label": "允许使用的范围或限制", "placeholder": "请注明可用页码、章节或限制条件"}]
-                purpose = "确认该资料/素材是否可用于本项目官网及对外内容"
+                purpose = "确认该资料/素材是否可以公开使用"
                 expected_answer = "请选择“可以公开使用”“仅部分可用（注明范围）”或“不使用”"
                 evidence = [ev_entry]
             elif is_cert:
                 choices = [
                     {"value": "confirm", "label": "可以用这句话", "detail": "按拟用对外表述发布"},
                     {"value": "revise", "label": "请按我提供的说法写", "detail": "请填写您希望对外展示的说法或适用型号", "requiresCorrection": True},
-                    {"value": "exclude", "label": "这次先不提", "detail": "本次建站与文章暂不引用该项"},
+                    {"value": "exclude", "label": "这次先不提", "detail": "暂不公开引用该项"},
                     {"value": "pending", "label": "稍后回复", "detail": "还需内部核实，稍后答复"},
                 ]
                 fields = [{"key": "correct_value", "label": "您希望对外展示的说法", "placeholder": "请写明准确的对外表述或适用型号"}]
