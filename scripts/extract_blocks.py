@@ -686,11 +686,12 @@ def hold_pending_units(
     for location in locations:
         if answers.get(location) == "keep":
             continue
-        pages = PAGE_RANGE.search(location)
+        pages = list(PAGE_RANGE.finditer(location))
         wanted: set[str] = set()
         if pages:
-            first, last = int(pages.group(1)), int(pages.group(2) or pages.group(1))
-            wanted = {f"第 {page} 页" for page in range(first, last + 1)}
+            for match in pages:
+                first, last = int(match.group(1)), int(match.group(2) or match.group(1))
+                wanted.update(f"第 {page} 页" for page in range(first, last + 1))
         else:
             token = re.sub(r"第\s*\S+\s*章|一节|部分|章节|\s", "", location)
             wanted = {b["group"] for b in blocks if token and token in normalize_space(b["group"]).replace(" ", "")}
@@ -1086,10 +1087,14 @@ def main() -> int:
     website = build / "website"
     site_pages = load_json(website / "pages.json") if (website / "pages.json").is_file() else []
     first_segments = Counter(segments(p["url"])[0] for p in site_pages if len(segments(p["url"])) >= 2)
+    site_categories = config.get("categories", {})
     seen_paths: set[str] = set()
     for page in site_pages:
         parts = segments(page["url"])
-        same = SITE_COPY.sub("", "/".join(parts)).casefold()
+        category = site_categories.get(parts[0]) if parts else None
+        path_key = "/".join(parts).casefold()
+        # A configured product path can have a numeric suffix that identifies a different part.
+        same = path_key if category else SITE_COPY.sub("", path_key)
         listing = bool(page.get("is_listing")) or is_listing_page(page.get("title", "")) or (len(parts) == 1 and first_segments[parts[0]] >= 2)
         if listing or same in seen_paths:
             # A category listing repeats its products; a saved copy repeats its original.
@@ -1101,6 +1106,8 @@ def main() -> int:
         seen_paths.add(same)
         # Rules can improve after a crawl, so the page is judged again here without refetching.
         page["module"], page["kind"] = web_module(page["url"]), web_kind(page["url"], page.get("characters", 0))
+        if category and page["module"] == MODULES["other"]:
+            page["module"] = MODULES["product"]
         if page["kind"] == "noise":
             routes[page["page_id"]] = {"route": "skip", "reason": "website_noise",
                                        "asset": {"display_name": page["url"], "decision": "web", "resource_type": "website",
@@ -1120,8 +1127,8 @@ def main() -> int:
         name = strip_site_name(page["title"], config["own_terms"])
         # Product slugs are often single-segment URLs; check configured categories
         # first while keeping automatic two-segment classification as fallback.
-        if parts and (parts[0] in config.get("categories", {}) or len(parts) >= 2):
-            category = config.get("categories", {}).get(parts[0]) or parts[0].replace("-", " ").title()
+        if category or len(parts) >= 2:
+            category = category or parts[0].replace("-", " ").title()
             title, folder = f"{category}-{name}", f"官网页面/{safe_name(category)}"
         else:
             title, folder = f"官网-{name}", "官网页面/公司与服务"
