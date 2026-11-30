@@ -654,11 +654,20 @@ def finding_count(row: list[str], header: list[str]) -> int | None:
     return int(match.group(1)) if match else None
 
 
+MACHINE_DEFAULT_STAGES = {"等待客户回复", "准备客户话术", "待知识库专员判断", "等待材料或工具", "需核对", "待处理"}
+
+
 def decided_stage(stage: str) -> bool:
     """A stage the decision state wrote (待内部处理, 风险保留, 已发待答（批次 …）…) wins over the old ledger:
     what people wrote there was read into the state by governance_state.py sync."""
     from governance_state import LABELS
     return stage.split("（")[0].split(" → ")[0] in LABELS
+
+
+def is_machine_stage(stage: str) -> bool:
+    """True for stages written by governance_state.py or legacy machine defaults from governance.py."""
+    base = stage.split("（")[0].split(" → ")[0].strip()
+    return not base or decided_stage(stage) or stage == SOLVED_STAGE or base in MACHINE_DEFAULT_STAGES
 
 
 def merge_ledger(old_text: str, new_text: str) -> str:
@@ -696,10 +705,10 @@ def merge_ledger(old_text: str, new_text: str) -> str:
                 or (not old_fp and bool(new_fp) and "个没核实过的词" in new_rows[record_id][0] and (new_count or 0) > 10)
             )
             old_stage_text = old_rows[record_id][old_header.index("当前阶段")] if "当前阶段" in old_header else ""
-            # The state's stage wins only over a stage the state wrote; what a person typed keeps showing
-            # (sync reads it into the state, so counts and lists already follow it).
+            # The state's stage wins over any machine-generated stage (both state labels and legacy defaults);
+            # genuinely custom stages typed by a person keep showing.
             stage_decided = ("当前阶段" in new_header and decided_stage(cells[new_header.index("当前阶段")])
-                             and (not old_stage_text or decided_stage(old_stage_text) or old_stage_text == SOLVED_STAGE))
+                             and is_machine_stage(old_stage_text))
             if reopened and "当前阶段" in new_header and not stage_decided:
                 stage_idx = new_header.index("当前阶段")
                 cells[stage_idx] = f"{cells[stage_idx]}（有新增）"

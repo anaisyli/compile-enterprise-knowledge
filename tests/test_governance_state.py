@@ -541,6 +541,29 @@ class StateTests(unittest.TestCase):
         self.assertEqual(int_data["cusSummary"]["exportedGroups"], 1)
         self.assertEqual(int_data["cusSummary"]["sentGroups"], 0)
 
+    def test_merge_ledger_lets_closed_state_overwrite_legacy_machine_default_stage(self) -> None:
+        old_md = (
+            "# 客户确认台账\n\n"
+            "| CUS ID | 事项 | 涉及 | 当前阶段 | 负责人 |\n"
+            "| --- | --- | --- | --- | --- |\n"
+            "| P-001-CUS-001 | 案例能否公开 | 1 份 | 等待客户回复 | 内容运营 |\n"
+            "| P-001-CUS-002 | 型号确认 | 1 项 | 等待客户回复（有新增） | 内容运营 |\n"
+            "| P-001-CUS-003 | 特殊事项 | 1 项 | 等王总下周确认 | 内容运营 |\n"
+        )
+        new_md = (
+            "# 客户确认台账\n\n"
+            "| CUS ID | 事项 | 涉及 | 当前阶段 | 负责人 |\n"
+            "| --- | --- | --- | --- | --- |\n"
+            "| P-001-CUS-001 | 案例能否公开 | 1 份 | 已关闭 | 内容运营 |\n"
+            "| P-001-CUS-002 | 型号确认 | 1 项 | 已发待答（批次 B1） | 内容运营 |\n"
+            "| P-001-CUS-003 | 特殊事项 | 1 项 | 待汇总 | 内容运营 |\n"
+        )
+        merged = governance.merge_ledger(old_md, new_md)
+        self.assertIn("| P-001-CUS-001 | 案例能否公开 | 1 份 | 已关闭 |", merged)
+        self.assertIn("| P-001-CUS-002 | 型号确认 | 1 项 | 已发待答（批次 B1） |", merged)
+        # Custom human-typed stage is still preserved.
+        self.assertIn("| P-001-CUS-003 | 特殊事项 | 1 项 | 等王总下周确认 |", merged)
+
 
 if __name__ == "__main__":
     unittest.main()
