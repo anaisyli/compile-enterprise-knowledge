@@ -23,6 +23,8 @@ description: 编译并维护两层企业 Obsidian 知识库（来源层净化原
 - **来源级别不等于已核实：** T1 只说明来源是官方发布物，不保证每句话都对。所以有冲突或会过期的说法，整理页要写“需核实”。
 - **校验不能代替通读：** 校验器和筛查用同一套规则，规则没想到的东西它也发现不了，所以每轮都要独立通读。
 
+- **来源页排版**：复查经过脱敏的 OCR 来源页，确认审核提示独立成段，原文格式和表格结构完整。若正文样式延伸到审核提示，检查脱敏片段是否留下未配对的 HTML 标签，修正生成器后重建页面。删除整组示例时一并清理只用于引出该组示例的词。处理细节见[流水线合同](references/pipeline-contract.md)。
+
 ## 先确认输入
 
 - 每台电脑第一次用、或换了运行环境（比如在 Codex 的沙盒里）时，先运行 `python scripts/check_tools.py`。它会真的用 LibreOffice 转换一个小表格，看 pypdf、PyMuPDF 在不在，按输出里的 `fix` 处理。LibreOffice 在沙盒里转不了时，用不受沙盒限制的方式运行提取这一步；实在不行，把 .xls/.doc/.ppt 另存为 .xlsx/.docx/.pptx 再放进初筛包。
@@ -200,7 +202,8 @@ description: 编译并维护两层企业 Obsidian 知识库（来源层净化原
     - 消化完成后按“日常维护”的增量重跑规则刷新台账。只改筛查或审核状态用 `--from guard`。资料去向、抽块结构或识别结果变了就完整重跑。
 3. **只交压缩后的极简清单（可选一键导出离线决策页 JSON）**：`governance_state.py review --out <运行目录>` 生成 `governance-review.md`，先用一句话汇报“本轮已自动消化了哪些类型、多少条证据、归入风险保留多少项”，再把**真正剩下需要拍板的极少数清单 A** 和 **清单 B** 给用户看。加 `--webpage-json` 可同时导出 `internal-review-input.json`，交给 `customer-confirmation-webpage --mode internal` 生成离线内部决策页。
 4. **预览、落盘与撤销**：用户说“A1–A3 按建议，A4 转客户：……，B 全部导出，B5 先不问”（或从内部决策页导出 `governance-decisions.json`）后，可用 `governance_state.py collect --out <运行目录> --decisions <文件> --dry-run` 先看影响预览，确认后去掉 `--dry-run` 落盘；误放行或误关闭时用 `governance_state.py undo --out <运行目录> [--batch <批次>]` 一键回滚。需要按范围放行词项时用 `governance_state.py allow-term --out <运行目录> --term <词> --scope project|industry:<行业>|doc:<DOC编号>`。
-5. **客户问题按批次与闭环落实**：`governance_state.py cus-export --out <运行目录> [--items 编号,…] [--webpage-json]` 只导出“待汇总”的，授权许可和事实参数分两组（导出网页 JSON 时自动按**官网案例、资料授权、图片/视频授权**分别合并成清单页，不再摊开几十屏），状态变“已导出待发”。**提问收敛原则**：发给客户的只留能明确对应到标注单元格/原文改动的实质问题与必要授权，不强求客户补充额外细节，缺失的非关键说明不向客户提、也不阻塞发布。用户确认发出后 `cus-sent --batch <批次>`。收到客户回复（CSV / 网页反馈 JSON）后按**两步闭环**执行：
+5. **客户问题按批次与闭环落实**：`governance_state.py cus-export --out <运行目录> [--items 编号,…] [--webpage-json]` 只导出“待汇总”的，授权许可和事实参数分两组（导出网页 JSON 时按**题型 + 数量阈值**合并：**官网案例、资料授权、图片/视频授权及同文档满 3 项的分项纯公开授权**分别合并成清单页；1–2 项的授权与所有事实/参数/冲突/强表述题保留为独立单卡，不再摊开几十屏），状态变“已导出待发”。**提问收敛原则**：发给客户的只留能明确对应到标注单元格/原文改动的实质问题与必要授权，不强求客户补充额外细节，缺失的非关键说明不向客户提、也不阻塞发布。用户确认发出后 `cus-sent --batch <批次>`。收到客户回复（CSV / 网页反馈 JSON）后按**两步闭环**执行：
+   - **台账与网页对齐**：先在 CUS 收敛问题，再导出。导出的每条待答子题都要出现在客户页，逐条核对 CUS、CSV 和网页的正式答复编号与问题。现行性或公开范围待确认的画册、课件、宣传稿和官网页面，保留简洁的公开使用授权问题：同类纯公开授权（如多页画册案例、照片、Logo、多段演示视频）满 **≥ 3 项**时自动归入清单页（保留逐条「查看原件」缩放与独立编号），仅 **1–2 项**保持单卡。已有来源仍不足以判断的冲突、疑似印错和参数/强表述核实永远单独提问，并附原件定位和直接点选项。撤下旧问法时在台账记录原因和接续问题，客户答复状态以实际回传为准。对已经入来源层的资料，可在 `client_confirmation.additional` 用 `kind: "usage"` 登记公开范围。整份资料另设 `permission_scope: "whole_file"` 并提供唯一的来源 `item_ids`，这类答复以含范围的文本回传供后续核验。
    - **第 1 步（先看 4 桶解决状态）**：先跑 `apply_answers.py --answers <文件> --dry-run`，立刻把输出的 `resolution_summary` 汇报给用户看清——① `resolved_auto`（文件许可允许/拒绝，脚本自动落盘并清理被拒缓存）、② `omitted_or_unavailable`（客户明确“暂不采用/无法提供原稿”，应加写作护栏并关闭 CUS）、③ `facts_for_curation`（客户已给明确型号/数值/口径，应由 AI 落实进整理页与速查卡并关闭 CUS）、④ `still_unresolved`（客户选待定 + 清单漏答 + 旧编号未匹配），同时给出 `recommended_action`。
    - **第 2 步（确认后一并落地）**：用户确认后去掉 `--dry-run` 正式回填；紧接着由 AI 直接把第②桶（写护栏/剔除不采用项并关闭对应 CUS）和第③桶（起草并批量更新受影响的整理页与《公司-速查卡》，注明客户确认依据并关闭对应 CUS）一并落实，再按 `recommended_action`（`full_pipeline` / `--from guard` / `--from curate`）刷新并 `publish_vault.py --dry-run` 验收发布。老库看图记录会自动保留（`legacy_preserved`），**严禁绕过运行锁或在流水线运行时手工改写 `page-check/results.json` 或 OCR 缓存**。
 6. **可疑数值要挡住写作**：发现某个数值要客户确认（例如扭矩表 DN65 的 292），用 `governance_state.py flag-value --out <运行目录> --vault <知识库> --page <页名> --section <小板块> --row <行关键词> --column <列名> --value <原印值> --question "<问题>"` 登记，**不要手改台账**。它生成一个 CUS 问题和一条写作护栏：`kb_lookup.py pack`（含 `--full-tables`）把这一格换成“待客户核实，不可引用”并列进口径避坑，`check_article.py` 见到这个数值就报警。客户确认后按答复更新整理页，再 `collect` 关闭这个 CUS，护栏随之解除。

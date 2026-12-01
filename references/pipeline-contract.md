@@ -591,6 +591,7 @@
 
 - 用户明确要求整份文件进行平台对比时，可在 `reducto.full_document_item_ids` 列出对应编号；选了 `reducto` 处理方式的文件现在默认就是整份解析，缓存、样例门禁和批准范围照常生效。
 - 指定 `pdf_comparison`（`mineru_product_ids`、`reducto_product_ids`、`mineru_training_ids`）时，`render_kb.py` 在运行目录的 `平台提取对比/` 输出带平台标识的逐页原始提取稿和来源哈希清单；不混入原生文字层、不作为已核实知识发布。净化原文来源卡片及 OCR 内容同时标明平台。
+- OCR 或脱敏片段中的行内 HTML 加粗、斜体标签如果被切开，生成净化页时仅移除落单标签，保留文字、完整标签和表格结构。内部参考、提取平台与核对提示各自成段。删除完整举例名单时，在 `remove_text` 中一并圈定只为引出该名单的词和标点，避免留下悬空的 `such as`。
 - 人工已核对同名但内容不同的 Word/PDF，可以将 PDF 编号放入 `separate_format_items`，避免按另存格式去重；此选项不跳过来源哈希或其他校验。
 
 - 首次设置：每台电脑运行一次 `scripts/setup_reducto.cmd`，Key 存在 Windows 用户环境变量 `REDUCTO_API_KEY`。`reducto_client.py probe` 只看本机；`health-check` 在线验证 Key 不扣额度，加 `--parse` 解析一页测试 PDF。

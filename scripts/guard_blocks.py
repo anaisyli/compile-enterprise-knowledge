@@ -623,6 +623,28 @@ def apply_reviewed_removals(blocks: list[dict[str, Any]], removals: list[dict[st
     return result
 
 
+def apply_source_review(blocks: list[dict], reviews: dict) -> None:
+    """Apply reviewed restrictions to exact source blocks before the normal guard."""
+    for block in blocks:
+        review = reviews.get(block["block_id"])
+        if not review:
+            continue
+        if review["doc_id"] != block["doc_id"]:
+            raise ValueError(f"Source review document mismatch: {block['block_id']}")
+        if "transcript" in review:
+            if block["text"] != review["original"]:
+                raise ValueError(f"Source review transcript changed: {block['block_id']}")
+            block["text"] = review["transcript"]
+            block["source_review_note"] = review["note"]
+        if review.get("answer_ids"):
+            block["client_hold_ids"] = review["answer_ids"]
+            block["client_hold"] = review["note"]
+        else:
+            block.pop("client_hold", None)
+            if review.get("internal_only"):
+                block["internal_only"] = review["internal_only"]
+
+
 def main() -> int:
     args = parse_args()
     if not run_lock(Path(args.out).resolve(), "guard_blocks.py"):
@@ -636,6 +658,7 @@ def main() -> int:
     drop_blocks = set(decisions.get("drop_blocks", []))
 
     blocks = load_jsonl(build / "blocks-raw.jsonl")
+    apply_source_review(blocks, (config.get("client_confirmation") or {}).get("source_review", {}))
     before = len(blocks)
     blocks = deduplicate_blocks(blocks, keep_blocks, drop_blocks)
     duplicates = before - len(blocks)

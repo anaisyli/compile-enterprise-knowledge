@@ -180,13 +180,15 @@ def build(
     # ---- CUS: everything the client has to answer, grouped by cause
     pending: dict[tuple[str, str], int] = defaultdict(int)
     for block in blocks:
-        if block["status"] == "pending_client":
+        if block["status"] == "pending_client" and not block.get("client_hold_ids"):
             pending[(block["doc_id"], block["client_hold"])] += 1
     cases = sorted({doc_id for (doc_id, hold) in pending if hold == "官网客户案例页"})
     if cases:
         items = [{"key": docs[d]["item_id"], "item_id": docs[d]["item_id"], "location": "",
-                  "question": f"官网页面《{docs[d]['title']}》是客户案例，能否进知识库？"} for d in cases]
-        add("CUS", "website_cases", f"{len(cases)} 个官网客户案例页能否进知识库", f"{len(cases)} 页", "等待客户回复",
+                  "name": docs[d].get("original_name") or docs[d]["title"],
+                  "place": docs[d].get("package_path", ""),
+                  "question": f"《{docs[d]['title']}》中的案例文字和配图可以再次公开使用吗？"} for d in cases]
+        add("CUS", "website_cases", f"{len(cases)} 个官网案例页面的公开使用授权", f"{len(cases)} 页", "等待客户回复",
             "内容运营 → 客户",
             ["- 为什么问：页面讲的是具体客户的合作，公开使用要客户同意。",
              "- 回复前：页面已入来源层并标 🕒，整理页不引用。", "", "| 页面 |", "| --- |"]
@@ -259,13 +261,34 @@ def build(
                 [{"key": "all", "item_id": "", "location": "", "question": f"公司的{label}以哪个为准（{'、'.join(sorted(values))}）"}])
 
     for question in client_confirmation.get("additional", []):
-        related = [i for i in question.get("item_ids", []) if i in by_item]
-        items = [{"key": question["key"], "item_id": "", "location": question.get("location", ""),
-                  "question": question["question"], "name": "；".join(by_item[i]["original_name"] for i in related),
-                  "answer_type": "text", "related_item_ids": related}]
-        add("CUS", f"review:{question['key']}", question["question"], "1 项", "等待客户回复", "内容运营 → 客户",
-            ["- 为什么问：独立通读发现不同资料的说法需要客户说明；来源层保留各自原文，不替客户选定答案。", ""]
-            + [f"- {link(by_item[i])}" for i in related], items)
+        question_items = question.get("items") or [question]
+        items = []
+        details = []
+        related_all: list[str] = []
+        for question_item in question_items:
+            related = [i for i in question_item.get("item_ids", question.get("item_ids", [])) if i in by_item]
+            related_all.extend(related)
+            usage = question_item.get("kind", question.get("kind")) == "usage"
+            location = question_item.get("location", question.get("location", ""))
+            original_values = question_item.get("original_values", question.get("original_values", []))
+            item = {"key": question_item["key"], "item_id": "", "location": location,
+                    "question": question_item["question"],
+                    "name": "；".join(by_item[i]["original_name"] for i in related),
+                    "answer_type": "text", "related_item_ids": related, "original_values": original_values}
+            if usage and question_item.get("permission_scope", question.get("permission_scope")) == "whole_file" and len(related) == 1:
+                item.update(permission_scope="whole_file", location="整份文件",
+                            place=routes.get(related[0], {}).get("path", ""))
+            items.append(item)
+            details.append(f"- {question_item['question']}")
+            details.extend(f"  - {label}：{value}" for label, value in original_values)
+        key_prefix = "review-permission" if question.get("kind") == "usage" else "review"
+        title = question.get("title") or question.get("question") or "待确认事项"
+        reason = question.get("reason") or ("确认指定素材的公开使用范围。" if question.get("kind") == "usage" else
+            "独立通读发现不同资料的说法需要客户说明；来源层保留各自原文，不替客户选定答案。")
+        record_details = [f"- 为什么问：{reason}", *details, ""]
+        record_details.extend(f"- {link(by_item[i])}" for i in dict.fromkeys(related_all))
+        add("CUS", f"{key_prefix}:{question['key']}", title, f"{len(items)} 项", "等待客户回复",
+            "内容运营 → 客户", record_details, items)
 
     # ---- ANM: risks inside material that is already in use
     unverified: dict[str, set[str]] = defaultdict(set)
@@ -540,8 +563,13 @@ def build(
     registry.save()
     # Decisions people and agents made (governance-state.json) are laid over this build's findings:
     # stage = status, settled evidence stays settled, and questions already sent are not asked again.
-    from governance_state import load_state, overlay, write_client_sheet
+    from governance_state import load_state, overlay, records_of, write_client_sheet
     state = load_state(build_dir)
+    if client_confirmation.get("source_review") and (build_dir / "governance.json").is_file():
+        present = {record["id"] for record in records["CUS"]}
+        records["CUS"].extend(record for record in records_of(build_dir)["CUS"]
+                              if record["id"] not in present
+                              and state["items"].get(record["id"], {}).get("status") == "closed")
     decided = overlay(build_dir, records, state)
     for kind, (relative, title, purpose) in LEDGERS.items():
         write_text(build_dir / "vault" / relative, render_ledger(kind, title, purpose, project_id, today, records[kind]))
@@ -550,8 +578,15 @@ def build(
     # Only questions not yet exported: a batch that went to the client is not sent again.
     write_client_sheet(build_dir, records, state, routes=routes, friendly=bool(client_confirmation.get("friendly")))
     write_json(build_dir / "governance.json", {kind: [{k: v for k, v in r.items() if k != "details"} for r in rs] for kind, rs in records.items()})
-    cus_items = {f"{i['item_id']}:{i['location']}": r["id"] for r in records["CUS"] for i in r["items"]}
+    active_cus = {"draft", "exported", "sent"}
+    cus_items = {f"{i['item_id']}:{i['location']}": r["id"] for r in records["CUS"]
+                 if r.get("status") in active_cus for i in r["items"]}
     for record in records["CUS"]:
+        if record["key"] == "website_cases":
+            cus_items.update({f"{item['item_id']}:": item["sub_id"] for item in record["items"]})
+    for record in records["CUS"]:
+        if record.get("status") not in active_cus:
+            continue
         for item in record["items"]:
             for related in item.get("related_item_ids", []):
                 cus_items[f"{related}:review:{item['key']}"] = record["id"]
@@ -586,7 +621,12 @@ def render_ledger(kind: str, title: str, purpose: str, project_id: str, today: s
         # One line per list item: a literal "\n" in a detail must not hide the next heading.
         details = strip_fingerprints([part for line in record["details"] for part in str(line).replace("\\n", "\n").split("\n")])
         items = record.get("items", [])
-        if kind == "CUS" and record.get("key", "").startswith(("review:", "pending:")) and len(items) == 1:
+        if kind == "CUS" and record.get("key") == "website_cases":
+            details.extend(["", "| 答复编号 | 要确认的问题 | 原网址 |", "| --- | --- | --- |"])
+            for item in items:
+                question = item["question"].replace("|", "\\|")
+                details.append(f"| {item['sub_id']} | {question} | {item.get('place') or ''} |")
+        if kind == "CUS" and record.get("key", "").startswith(("review:", "review-permission:", "pending:")) and len(items) == 1:
             item = items[0]
             question = item.get("question")
             if item.get("answer_type") == "text" and question and question != record["row"][0]:

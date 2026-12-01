@@ -777,6 +777,118 @@ class StateTests(unittest.TestCase):
         self.assertEqual(len(ev_bulk), 1)
         self.assertNotIn("imagePath", ev_bulk[0])
 
+    def test_export_customer_webpage_groups_homogeneous_page_auth_above_threshold(self) -> None:
+        from PIL import Image
+
+        (self.build / "assets").mkdir(parents=True, exist_ok=True)
+        (self.build / "package-text").mkdir(parents=True, exist_ok=True)
+        page_images = {}
+        for pno in range(21, 25):
+            fname = f"brochure-p{pno}.png"
+            Image.new("RGB", (1200, 800), (242, 246, 250)).save(self.build / "assets" / fname)
+            page_images[str(pno)] = fname
+        write_json(self.build / "package-text/extract-status.json", {"items": {"doc_brochure": {"page_images": page_images}}})
+        write_json(self.build / "routes.json", {
+            "doc_brochure": {"display_name": "产品画册.pdf", "source_relpath": "A/产品画册.pdf"},
+            "doc_deck": {"display_name": "培训课件.pptx", "source_relpath": "A/培训课件.pptx"},
+            "doc_spec": {"display_name": "技术规格书.pdf", "source_relpath": "A/技术规格书.pdf"},
+        })
+        (self.build / "docs.jsonl").write_text(
+            "\n".join([
+                json.dumps({"doc_id": "DBR", "item_id": "doc_brochure", "title": "产品画册"}, ensure_ascii=False),
+                json.dumps({"doc_id": "DDK", "item_id": "doc_deck", "title": "培训课件"}, ensure_ascii=False),
+                json.dumps({"doc_id": "DSP", "item_id": "doc_spec", "title": "技术规格书"}, ensure_ascii=False),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        blocks = [
+            json.dumps({"block_id": f"br{pno}", "doc_id": "DBR", "group": f"第 {pno} 页", "locator": f"page {pno}",
+                        "status": "pending_client", "text": f"甲公司案例第 {pno} 页"}, ensure_ascii=False)
+            for pno in range(21, 25)
+        ] + [
+            json.dumps({"block_id": f"dk{pno}", "doc_id": "DDK", "group": f"第 {pno} 张幻灯片", "locator": f"slide {pno}",
+                        "status": "pending_client", "text": f"演示视频第 {pno} 页"}, ensure_ascii=False)
+            for pno in (10, 12)
+        ] + [
+            json.dumps({"block_id": f"sp{pno}", "doc_id": "DSP", "group": f"第 {pno} 页", "locator": f"page {pno}",
+                        "status": "pending_client", "text": f"规格书第 {pno} 页参数"}, ensure_ascii=False)
+            for pno in range(1, 5)
+        ]
+        (self.build / "blocks.jsonl").write_text("\n".join(blocks) + "\n", encoding="utf-8")
+        cus_records = [
+            {
+                "id": f"P-001-CUS-0{pno}", "key": "pending:doc_brochure", "row": [f"《产品画册》第 {pno} 页案例授权"],
+                "items": [{"sub_id": "1", "client_id": f"P-001-CUS-0{pno}.1", "key": f"第 {pno} 页", "item_id": "doc_brochure",
+                           "name": "产品画册.pdf", "location": f"第 {pno} 页",
+                           "question": f"《产品画册》第 {pno} 页客户案例照片和文字可以公开使用吗？"}],
+            }
+            for pno in range(21, 25)
+        ] + [
+            {
+                "id": f"P-001-CUS-1{idx}", "key": "pending:doc_deck", "row": [f"《培训课件》第 {pno} 张幻灯片视频授权"],
+                "items": [{"sub_id": "1", "client_id": f"P-001-CUS-1{idx}.1", "key": f"第 {pno} 张幻灯片", "item_id": "doc_deck",
+                           "name": "培训课件.pptx", "location": f"第 {pno} 张幻灯片",
+                           "question": f"《培训课件》第 {pno} 张幻灯片演示视频可以公开使用吗？"}],
+            }
+            for idx, pno in enumerate((10, 12), start=1)
+        ] + [
+            {
+                "id": "P-001-CUS-201", "key": "pending:doc_spec", "row": ["尺寸参数不一致"],
+                "items": [{"sub_id": "1", "client_id": "P-001-CUS-201.1", "key": "第 1 页", "item_id": "doc_spec",
+                           "name": "技术规格书.pdf", "location": "第 1 页",
+                           "original_values": [["中文版", "120 mm"], ["英文版", "125 mm"]],
+                           "question": "《技术规格书》第 1 页尺寸以哪个为准？"}],
+            },
+            {
+                "id": "P-001-CUS-202", "key": "pending:doc_spec", "row": ["允差单位疑为笔误"],
+                "items": [{"sub_id": "1", "client_id": "P-001-CUS-202.1", "key": "第 2 页", "item_id": "doc_spec",
+                           "name": "技术规格书.pdf", "location": "第 2 页",
+                           "question": "《技术规格书》第 2 页重量单位印成 kg/m³，是否为笔误？"}],
+            },
+            {
+                "id": "P-001-CUS-203", "key": "pending:doc_spec", "row": ["销量表述需提供依据"],
+                "items": [{"sub_id": "1", "client_id": "P-001-CUS-203.1", "key": "第 3 页", "item_id": "doc_spec",
+                           "name": "技术规格书.pdf", "location": "第 3 页",
+                           "question": "《技术规格书》第 3 页“行业第一”能否公开使用？如使用请补充数据来源。"}],
+            },
+            {
+                "id": "P-001-CUS-204", "key": "pending:doc_spec", "row": ["承重参数待核实"],
+                "items": [{"sub_id": "1", "client_id": "P-001-CUS-204.1", "key": "第 4 页", "item_id": "doc_spec",
+                           "name": "技术规格书.pdf", "location": "第 4 页",
+                           "question": "《技术规格书》第 4 页静载参数数值是否正确？"}],
+            },
+        ]
+        write_json(self.build / "governance.json", {
+            "project_id": "P-001", "CUS": cus_records, "MAT": [], "ANM": [], "conflicts": [], "guards": [],
+        })
+
+        chosen = [r["id"] for r in cus_records]
+        cus_path = gs.export_customer_webpage_json(self.build, "B1", chosen)
+        issues = {i["cusId"]: i for i in json.loads(cus_path.read_text(encoding="utf-8"))["issues"]}
+
+        # 1) 4 homogeneous brochure page-auth items -> grouped into 1 listGroup checklist, keeping compressed .jpg imagePath.
+        brochure_items = [issues[f"P-001-CUS-0{pno}"] for pno in range(21, 25)]
+        group_ids = {item["listGroup"]["id"] for item in brochure_items}
+        self.assertEqual(len(group_ids), 1)
+        gid = next(iter(group_ids))
+        self.assertTrue(gid.startswith("perm-pages-"))
+        for idx, item in enumerate(brochure_items, start=21):
+            self.assertEqual(item["kind"], "usage")
+            self.assertEqual(item["csvCategory"], gs.PERMISSION_CATEGORY)
+            self.assertEqual(item["answerId"], f"P-001-CUS-0{idx}.1")
+            self.assertEqual([c["label"] for c in item["choices"]], ["可以公开使用", "仅部分可用", "不使用", "稍后确认"])
+            self.assertTrue(item["evidence"][0]["imagePath"].endswith(".jpg"))
+            self.assertTrue((cus_path.parent / item["evidence"][0]["imagePath"]).is_file())
+
+        # 2) 2 homogeneous video-auth items (< 3 threshold) -> stay as individual cards without listGroup.
+        for cid in ("P-001-CUS-11", "P-001-CUS-12"):
+            self.assertNotIn("listGroup", issues[cid])
+
+        # 3) 4 fact/parameter/conflict/claim items on same document -> always individual fact cards without listGroup.
+        for cid in ("P-001-CUS-201", "P-001-CUS-202", "P-001-CUS-203", "P-001-CUS-204"):
+            self.assertEqual(issues[cid]["kind"], "fact")
+            self.assertNotIn("listGroup", issues[cid])
+
 
 if __name__ == "__main__":
     unittest.main()

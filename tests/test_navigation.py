@@ -185,6 +185,34 @@ class NavigationTests(unittest.TestCase):
         self.assertIn("Wide viewing angle\n\n| Spec | A |", rendered)
         self.assertIn("| Pitch | P1.25 |\n| Protection | IP31 |\n\n> ⚠ 含没核实的词：CCC", rendered)
 
+    def test_render_source_keeps_review_notes_outside_split_ocr_emphasis(self):
+        from guard_blocks import apply_reviewed_removals
+        from render_kb import render_doc
+
+        doc = {"doc_id": "DOC-1", "title": "Brochure", "tier": "T2", "module": "20_产品介绍",
+               "item_id": "item1", "source_sha256": "abc"}
+        text = "<b><i>Company profile</i></b>\n\n<b><i>Applicable manufacturers such as Example Co.</i></b>\n\n<b><i>Remark</i></b>"
+        block = {"block_id": "b1", "doc_id": "DOC-1", "kind": "text", "group": "第 2 页",
+                 "locator": "page 2 ocr", "ocr": True, "reader": "reducto", "status": "flagged",
+                 "flags": [{"type": "ai_read", "reader": "reducto"}],
+                 "internal_only": "成立时间待确认。", "text": text}
+        decision = {"block_id": "b1", "source_sha256": "abc", "text": " such as Example Co.",
+                    "reason": "third_party_name"}
+        pieces = apply_reviewed_removals([block], [decision], {"DOC-1": "abc"})
+        visible = [piece for piece in pieces if not piece.get("reviewed_removal")]
+        rendered = render_doc(doc, visible, "有效", [], {"ai_read": "ANM-001"}, {})
+
+        self.assertIn("<b><i>Company profile</i></b>\n\nApplicable manufacturers\n\n> ⚠ 内部参考", rendered)
+        self.assertIn("\n\n> 提取平台：Reducto", rendered)
+        self.assertIn("\n\n> ⚠ Reducto 识别", rendered)
+        self.assertIn("\n\n<b><i>Remark</i></b>", rendered)
+        self.assertNotIn("\n\n\n", rendered.split("## 第 2 页\n", 1)[1])
+        self.assertNotIn("Example Co.", rendered)
+        self.assertNotIn("such as", rendered)
+        self.assertNotIn("。。对外不引用", rendered)
+        self.assertEqual(rendered.count("<b>"), rendered.count("</b>"))
+        self.assertEqual(rendered.count("<i>"), rendered.count("</i>"))
+
     def test_render_doc_emits_missing_slide_picture_and_infers_drawing_model_from_title(self):
         from render_kb import PICTURE_FILES, render_doc
         PICTURE_FILES["slide4.png"] = "90_素材/页面图/slide4.png"

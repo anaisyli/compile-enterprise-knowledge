@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
+from governance_state import DONE_MEMBER, load_state, mark_answered
 from kb_common import BUILD_DIRECTORY, MANIFEST_NAME, POINTS_NAME, load_json, load_jsonl, run_lock, sha256_file, write_json, write_jsonl
 
 
@@ -31,7 +32,7 @@ KEEP = {"保留", "可以", "可用", "同意", "是", "keep", "yes", "y", "ok"}
 DROP = {"不用", "不可以", "删除", "不同意", "否", "drop", "no", "n"}
 JSON_KEEP_DECISIONS = {"keep", "yes", "whole", "approve", "allow"}
 JSON_DROP_DECISIONS = {"drop", "no", "exclude", "reject", "deny"}
-JSON_OMIT_DECISIONS = {"omit", "skip", "unavailable", "no_source", "not_used"}
+JSON_OMIT_DECISIONS = {"omit", "exclude", "skip", "unavailable", "no_source", "not_used"}
 JSON_PENDING_DECISIONS = {"pending", "defer", "tbd", "hold"}
 ANSWER_COLUMN = "回答（保留 / 不用 / 文字）"
 QUESTION_COLUMN = "要确认的问题"
@@ -374,18 +375,23 @@ def main() -> int:
                           "at": datetime.now().isoformat(timespec="seconds")})
             low_dec = row.get("_json_decision") or ""
             label_and_ans = f"{row.get('_json_decision_label', '')} {answer}"
+            decision_label = row.get("_json_decision_label") or answer.splitlines()[0].removeprefix("处理意见：").strip()
             summary_item = {
                 "id": record["id"],
                 "cus_id": row.get("_cus_id") or record["id"].rsplit(".", 1)[0],
                 "question": record.get("question") or row.get("_json_question") or "",
-                "decision": row.get("_json_decision_label") or low_dec or answer[:40],
+                "decision": decision_label,
                 **({"values": row["_json_values"]} if row.get("_json_values") else {}),
                 **({"note": row["_json_note"]} if row.get("_json_note") else {}),
                 **({"source": row["_source_name"]} if row.get("_source_name") else {}),
             }
-            if low_dec in JSON_PENDING_DECISIONS or any(k in label_and_ans for k in ("还需内部确认", "待定", "暂不确定")):
+            if low_dec in JSON_PENDING_DECISIONS or decision_label in {"稍后确认", "稍后回复"} or any(
+                k in label_and_ans for k in ("还需内部确认", "待定", "暂不确定")
+            ):
                 customer_pending.append(summary_item)
-            elif low_dec in JSON_OMIT_DECISIONS or any(k in label_and_ans for k in ("暂不采用", "无法提供", "不采用")):
+            elif low_dec in JSON_OMIT_DECISIONS or decision_label in {"不使用", "不公开使用", "不可公开使用"} or any(
+                k in label_and_ans for k in ("暂不采用", "无法提供", "不采用")
+            ):
                 omitted_or_unavailable.append(summary_item)
             else:
                 facts_for_curation.append(summary_item)
@@ -446,11 +452,15 @@ def main() -> int:
     unmatched = [u for u in unclear if "找不到" in (u.get("problem") or "")]
     # Deduplicate governance queue items by canonical sub_id to report unanswered CUS items cleanly.
     unique_queue = {rec["id"]: rec for rec in records.values() if rec.get("id")}
-    unanswered_in_queue = [
-        {"id": sub_id, "cus_id": sub_id.rsplit(".", 1)[0], "question": rec.get("question") or ""}
-        for sub_id, rec in sorted(unique_queue.items())
-        if sub_id not in seen_record_ids
-    ]
+    cus_state = load_state(build)["items"]
+    unanswered_in_queue = []
+    for sub_id, rec in sorted(unique_queue.items()):
+        cus_id = sub_id.rsplit(".", 1)[0]
+        item_state = cus_state.get(cus_id, {})
+        member_state = item_state.get("members", {}).get(sub_id, {})
+        if sub_id in seen_record_ids or item_state.get("status") in DONE_MEMBER or member_state.get("status") in DONE_MEMBER:
+            continue
+        unanswered_in_queue.append({"id": sub_id, "cus_id": cus_id, "question": rec.get("question") or ""})
     resolution_summary = {
         "counts": {
             "resolved_auto": len(resolved_auto),
@@ -485,8 +495,8 @@ def main() -> int:
         next_step = f"预演模式未写入任何文件；请先向用户汇报 resolution_summary（4 桶解决状态），确认后去掉 --dry-run 正式回填（预计后续动作：{recommended_action}）"
     else:
         if records:
-            from governance_state import mark_answered
-            mark_answered(build, [r["id"] for r in applied] + [n["id"] for n in notes])
+            pending_ids = {entry["id"] for entry in customer_pending}
+            mark_answered(build, [r["id"] for r in applied] + [n["id"] for n in notes if n["id"] not in pending_ids])
         if changed:
             backup = config_path.with_name(f"{config_path.stem}.{datetime.now():%Y%m%d-%H%M%S}.bak.json")
             shutil.copy2(config_path, backup)

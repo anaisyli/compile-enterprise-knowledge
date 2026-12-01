@@ -377,7 +377,7 @@ def share(per_doc: dict[str, list[dict[str, Any]]], docs: dict[str, dict[str, An
 
 
 def usable_block(block: dict[str, Any], docs: dict[str, dict[str, Any]], statuses: dict[str, str]) -> bool:
-    return (block["doc_id"] in docs and not block.get("figure_description") and block["status"] in USABLE
+    return (block["doc_id"] in docs and not block.get("figure_description") and not block.get("internal_only") and block["status"] in USABLE
             and statuses.get(block["doc_id"]) in USABLE_DOCS)
 
 
@@ -692,7 +692,8 @@ def prepare(out: Path, config: dict[str, Any]) -> dict[str, Any]:
         for name, section in list(sections.items()):
             # A 大类 page keeps its products as sections: one page per 大类 is the point of it.
             if (not topic.get("parent") and not topic.get("by_line") and not topic.get("by_product") and not topic.get("brief")
-                    and not topic.get("by_doc") and section["available"] > SPLIT_AT):
+                    and not topic.get("by_doc") and section["available"] > SPLIT_AT
+                    and name not in config.get("curation", {}).get("keep_sections", {}).get(topic["slug"], [])):
                 slug = f"{topic['slug']}-{safe_name(name)}"
                 topic["split"][name] = slug
                 parent_file = topic.get("file") or topic["title"]
@@ -793,7 +794,7 @@ def check(out: Path) -> dict[str, Any]:
         if not page_path.is_file() or not topic_path.is_file() or (current is not None and folder.name not in current):
             continue
         pages[folder.name] = (load_json(topic_path), page_path.read_text(encoding="utf-8"))
-    usable = lambda b: b in blocks and blocks[b]["status"] in USABLE and statuses.get(blocks[b]["doc_id"], "有效") in USABLE_DOCS
+    usable = lambda b: b in blocks and usable_block(blocks[b], docs, statuses)
     # Where every block went, across all pages: a repeat may point at another page's passage.
     placed: dict[str, set[str]] = defaultdict(set)
     for slug, (_, page) in pages.items():
@@ -852,7 +853,7 @@ def check(out: Path) -> dict[str, Any]:
             if not cited:
                 errors.append(f"第 {number} 行没有标出处")
                 continue
-            gone = [c for c in cited if c not in blocks or blocks[c]["status"] not in USABLE
+            gone = [c for c in cited if c not in blocks or blocks[c]["status"] not in USABLE or blocks[c].get("internal_only")
                     or statuses.get(blocks[c]["doc_id"], "有效") not in USABLE_DOCS]
             if gone:
                 errors.append(f"第 {number} 行引用的原文已不可用（资料删了、改了或这段被拦下）：{', '.join(gone)}；删掉或改写这一行")
@@ -970,7 +971,7 @@ def ledger_counts(pages: dict[str, tuple[dict[str, Any], str]], placed: dict[str
             "auto": {"noise": len(auto.get("noise", [])), "repeats": len(auto.get("repeats", {}))}}
 
 
-def build_pages(out: Path) -> dict[str, Any]:
+def build_pages(out: Path, config: dict[str, Any] | None = None) -> dict[str, Any]:
     build = out / BUILD_DIRECTORY
     docs = {d["doc_id"]: d for d in load_jsonl(build / "docs.jsonl")}
     published = load_json(build / "published.json")
@@ -1004,6 +1005,9 @@ def build_pages(out: Path) -> dict[str, Any]:
             return link
 
         body = REF.sub(cite, page)
+        pending_notes = (((config or {}).get("client_confirmation") or {}).get("curation_notes") or {}).get(slug, [])
+        if pending_notes:
+            body += "\n\n## 需核实\n\n" + "\n".join(f"- {note}" for note in pending_notes)
         if STYLE_TABLE in body:
             rows = ["| 款号 | 出处 |", "| --- | --- |"]
             for code, ids in topic.get("style_codes", {}).items():
@@ -1059,7 +1063,7 @@ def main() -> int:
     elif args.command == "check":
         report = check(out)
     else:
-        report = build_pages(out)
+        report = build_pages(out, config)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if args.command == "check":
         return 0 if all(r["ok"] for r in report.values()) else 1

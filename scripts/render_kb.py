@@ -79,6 +79,7 @@ NAME_MAP_CSV = "审计记录/知识库文件对照.csv"
 ALIAS_FOLDER = "审计记录/按知识库名字"
 MARKER_PLAN = "<!-- compile-enterprise-knowledge plan -->"
 TABLE_LOCATOR = re.compile(r"^table at \d+$| table \d+$|^sheet .+ \(visible\)$")
+INLINE_EMPHASIS = re.compile(r"<(/?)(b|i|em|strong)(?:\s+[^<>]*?)?>", re.IGNORECASE)
 SEARCH_STATE = {"read_ok": "全文文字可搜索", "partial": "部分内容可搜索", "needs_ocr": "未建立正文索引"}
 
 
@@ -92,6 +93,22 @@ def shown(name: str) -> str:
 
 def escape_cell(text: str) -> str:
     return literal_dimensions(str(text).replace("|", "\\|").replace("\n", " "))
+
+
+def remove_unpaired_emphasis(text: str) -> str:
+    """A cleaned fragment may contain only one half of an inline formatting pair."""
+    openings: list[re.Match[str]] = []
+    unpaired: list[re.Match[str]] = []
+    for tag in INLINE_EMPHASIS.finditer(text):
+        if not tag[1]:
+            openings.append(tag)
+        elif openings and openings[-1][2].casefold() == tag[2].casefold():
+            openings.pop()
+        else:
+            unpaired.append(tag)
+    for tag in sorted(openings + unpaired, key=lambda item: item.start(), reverse=True):
+        text = text[:tag.start()] + text[tag.end():]
+    return text
 
 
 def doc_path(doc: dict[str, Any]) -> str:
@@ -417,8 +434,13 @@ def render_doc(doc: dict[str, Any], blocks: list[dict[str, Any]], status: str, c
             pending_marked.add((block["group"], block["client_hold"]))
             hold = block["client_hold"]
             whole = hold.startswith("整份文件") or hold == "官网客户案例页"
-            cus = cus_ids.get(f"{doc['item_id']}:{'' if whole else hold}", "")
+            cus = "、".join(block.get("client_hold_ids") or []) or cus_ids.get(f"{doc['item_id']}:{'' if whole else hold}", "")
             parts.extend([f"> 🕒 待客户确认（{cus}）：{block['client_hold']}，回复前不要对外使用。", ""])
+        if block.get("internal_only"):
+            reason = block["internal_only"].rstrip().rstrip("。")
+            parts.extend([f"> ⚠ 内部参考：{reason}。对外不引用。", ""])
+        if block.get("source_review_note"):
+            parts.extend([f"> 原图核对：{block['source_review_note']}", ""])
         note = flag_note(block, anm_ids)
         platform_note = ""
         if block.get("ocr"):
@@ -513,6 +535,8 @@ def render_doc(doc: dict[str, Any], blocks: list[dict[str, Any]], status: str, c
             if defer_for_table and parts and parts[-1] == "":
                 parts.pop()
             rendered_body = merged_sheet_table(text, block.get('table_layout', {}))
+            if block.get("ocr") or block.get("part_of"):
+                rendered_body = remove_unpaired_emphasis(rendered_body).strip("\n")
             if rendered_body.strip():
                 parts.extend([ensure_table_spacing(rendered_body), ""])
             for img_name in block.get("images", []):
@@ -993,7 +1017,7 @@ def main() -> int:
     checks = page_check_notes(build, gov, set((config.get("client_confirmation") or {}).get("excluded_locations", [])))
     published, statuses = {}, {}
     # A page picture shows the whole page, so pages where sensitive content was removed do not get one.
-    unsafe = {(b["doc_id"], b["group"]) for b in blocks if is_sensitive_removal(b)}
+    unsafe = {(b["doc_id"], b["group"]) for b in blocks if is_sensitive_removal(b) or b.get("internal_only")}
     package_read_only = bool(config.get("package_read_only"))
     if package_read_only:
         print("⚠ 当前配置开启了 package_read_only: true，本地文档不会新建“打开原件”链接；如非刻意要求初筛包只读，请删掉该项。", file=sys.stderr)
@@ -1004,7 +1028,8 @@ def main() -> int:
     terms = load_json(build / "guard-terms.json") if (build / "guard-terms.json").is_file() else {}
     forbidden = compile_terms(terms.get("hard", []) + terms.get("soft", []))
     picture_status = {doc_id: doc_status(docs[doc_id], by_doc[doc_id], effective) for doc_id in order}
-    held = {(b["doc_id"], b["locator"]) for b in blocks if b["status"] in {"removed", "pending_client"}}
+    held = {(b["doc_id"], b["locator"]) for b in blocks
+            if b["status"] in {"removed", "pending_client"} or b.get("internal_only")}
     # Which product or solution each picture and video belongs to, by its folder names.
     media = load_media(build)
     products = product_catalog(config, media, {d: docs[d] for d in order}, forbidden)
@@ -1039,7 +1064,8 @@ def main() -> int:
     for doc_id in order:
         doc, members = docs[doc_id], by_doc[doc_id]
         status = doc_status(doc, members, effective)
-        links = sorted(set(issues.get(doc["item_id"], [])) | {gov["anm_ids"][f["type"]] for b in members for f in b.get("flags", []) if f["type"] in gov["anm_ids"]})
+        active = {answer_id for block in members for answer_id in block.get("client_hold_ids", [])}
+        links = sorted(set(issues.get(doc["item_id"], [])) | active | {gov["anm_ids"][f["type"]] for b in members for f in b.get("flags", []) if f["type"] in gov["anm_ids"]})
         method = method_of(doc_type(doc), load_decisions(build), doc["item_id"])
         done = False
         if method in {"mineru", "reducto"}:

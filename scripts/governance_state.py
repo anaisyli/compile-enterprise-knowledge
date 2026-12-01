@@ -51,7 +51,9 @@ DONE_MEMBER = {"closed", "risk_retained", "answered", "escalated_cus"}
 # Findings whose content stays in use with its ⚠: a mark, not a task.
 RETAINED_BY_DEFAULT = {"ai_read", "report_page", "reference_draft", "unverified_name_retained"}
 # Questions about whether material may be used at all, asked apart from questions about facts.
-PERMISSION = ("pending:", "website_cases", "media:", "images")
+PERMISSION = ("pending:", "website_cases", "media:", "images", "review-permission:")
+PERMISSION_CATEGORY = "一、资料公开与授权（能不能用）"
+FACT_CATEGORY = "二、事实与参数（以哪个为准）"
 # What list A recommends for each kind of finding, and the action "按建议" takes.
 RECOMMEND = {
     "ai_read": ("保留来源标记（风险保留）：内容照用并带 ⚠，引用前对照原图", "risk_retained"),
@@ -234,6 +236,11 @@ def write_guards(build: Path, state: dict[str, Any]) -> None:
     guards = [{k: v for k, v in value.items() if k in {"id", "page", "section", "row", "column", "value", "question"}}
               for value in state["disputed_values"]
               if state["items"].get(value["id"], {}).get("status", "draft") != "closed"]
+    config_path = build / "kb-config.json"
+    if config_path.is_file():
+        config = load_json(config_path)
+        guards.extend(g for g in (config.get("client_confirmation") or {}).get("writing_guards", [])
+                      if state["items"].get(g["id"], {}).get("status") in {"draft", "exported", "sent", "answered"})
     write_json(build / GUARDS, {"guards": guards})
 
 
@@ -274,11 +281,14 @@ def write_client_sheet(build: Path, records: dict[str, list[dict[str, Any]]], st
         config = load_json(build / "kb-config.json") if (build / "kb-config.json").is_file() else {}
         friendly = bool((config.get("client_confirmation") or {}).get("friendly"))
     for record in sorted(records["CUS"], key=lambda r: r["id"]):
-        status = state["items"].get(record["id"], {}).get("status", "draft")
+        item_state = state["items"].get(record["id"], {})
+        status = item_state.get("status", "draft")
         if (only is None and status != "draft") or (only is not None and record["id"] not in only):
             continue
-        group = "一、资料公开与授权（能不能用）" if record["key"].startswith(PERMISSION) else "二、事实与参数（以哪个为准）"
+        group = PERMISSION_CATEGORY if record["key"].startswith(PERMISSION) else FACT_CATEGORY
         for item in record.get("items", []):
+            if item_state.get("members", {}).get(item["sub_id"], {}).get("status") in DONE_MEMBER:
+                continue
             route = routes.get(item.get("item_id", ""), {})
             place = (item.get("location") or "整份文件") if friendly else (item.get("place") or route.get("path") or item.get("location") or "")
             rows.append([group, item.get("client_id", item["sub_id"]), item["question"],
@@ -600,7 +610,7 @@ def cus_sent(build: Path, batch: str) -> dict[str, Any]:
     state["cus_batches"][batch].update(status="sent", sent_at=today())
     for record_id in state["cus_batches"][batch]["items"]:
         item = state["items"].get(record_id)
-        if item and item["status"] == "exported":
+        if item and item["status"] == "exported" and item.get("batch") == batch:
             item["status"] = "sent"
             note(item, f"批次 {batch} 已发给客户")
     save_state(build, state)
@@ -975,7 +985,24 @@ def _removal_evidence_for_member(label: str, docs_by_title: dict[str, dict[str, 
 PAGE_RANGE_RE = re.compile(r"第?\s*(\d+)\s*(?:[–—~－\-至到]\s*(\d+)\s*)?(?:页|张幻灯片)")
 UNMATCHED_HOLD_RE = re.compile(r"^整份文件（待确认位置没找到：(.+)）$")
 GENERIC_PERM_QUESTION_RE = re.compile(r"^(?:《.+》(?:整份文件|第.+?)?)?能否(?:公开使用|进知识库)？$")
+PURE_PUBLIC_AUTH_RE = re.compile(
+    r"(?:(?:可以|能否|是否可以|是否允许|可否|能|哪些可|哪些可以)(?:直接)?(?:公开使用|公开展示|对外使用|对外展示|进知识库)|(?:公开使用|公开展示|对外使用|对外展示)吗)"
+)
+NON_PURE_AUTH_RE = re.compile(
+    r"以哪个为准|哪个为准|正确|应为|是否应为|笔误|印成|不一致|矛盾|冲突|差异|参数|数值|单位|规格|型号|尺寸|允差|误差|重量|密度|寿命|依据|数据来源|检测报告|测试报告|证明|核实|补充|标出|排名|领先|第一|销量|专利号|证书编号"
+)
+PAGE_AUTH_LISTGROUP_MIN = 3
 WHOLE_DOC_LOCS = {"", "整份文件", "整个文件", "全文"}
+
+
+def _is_pure_public_auth_question(question: str, original_values: list[Any] | None = None) -> bool:
+    """Return True only for pure public-use authorization prompts without fact/conflict checks."""
+    if original_values:
+        return False
+    text = (question or "").strip()
+    if not text or NON_PURE_AUTH_RE.search(text):
+        return False
+    return bool(PURE_PUBLIC_AUTH_RE.search(text))
 
 
 def _norm_loc(text: str) -> str:
@@ -1521,14 +1548,14 @@ def export_internal_webpage_json(build: Path, output: Path | None = None) -> Pat
     return target
 
 
-def _permission_list_group(record_key: str) -> dict[str, str] | None:
+def _permission_list_group(record_key: str, permission_scope: str = "") -> dict[str, str] | None:
     if record_key == "website_cases":
         return {"id": "perm-website-cases", "title": "官网案例页授权清单",
                 "description": "请确认以下官网案例页的文字和配图能否公开使用"}
     if record_key.startswith("media:"):
         return {"id": "perm-media", "title": "图片与视频素材授权清单",
                 "description": "请确认以下图片/视频素材能否公开使用"}
-    if record_key.startswith("pending:"):
+    if record_key.startswith("pending:") or permission_scope == "whole_file":
         return {"id": "perm-docs", "title": "资料文件授权清单",
                 "description": "请确认以下文档资料能否公开使用"}
     return None
@@ -1552,19 +1579,26 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
     project_id = config.get("project_id", "P-000")
     friendly = bool((config.get("client_confirmation") or {}).get("friendly"))
     issues: list[dict[str, Any]] = []
+    page_auth_buckets: dict[str, list[tuple[dict[str, Any], str, bool]]] = {}
     chosen_set = set(chosen_ids)
     for record in sorted(records.get("CUS", []), key=lambda r: r["id"]):
         if record["id"] not in chosen_set:
             continue
-        # Never export closed items even when re-exporting an older batch.
-        if state["items"].get(record["id"], {}).get("status") == "closed":
+        # An older batch must not pick up a group that has since moved to a different batch.
+        item_state = state["items"].get(record["id"], {})
+        if item_state.get("status") in {"closed", "risk_retained", "answered"}:
+            continue
+        if item_state.get("batch") and item_state["batch"] != batch:
             continue
         is_perm = record["key"].startswith(PERMISSION)
         is_pending_doc = record["key"].startswith("pending:")
-        list_group = _permission_list_group(record["key"]) if is_perm else None
         is_cert = (not is_perm) and bool(re.search(r"证书|认证|资质|检测报告|测试型号", f"{record['row'][0]} {record['key']}"))
         for idx, sub in enumerate(record.get("items", []), start=1):
+            if item_state.get("members", {}).get(sub["sub_id"], {}).get("status") in DONE_MEMBER:
+                continue
             item_id = (sub.get("item_id") or "").split(",")[0]
+            if not item_id and len(sub.get("related_item_ids") or []) == 1:
+                item_id = sub["related_item_ids"][0]
             route = routes.get(item_id, {})
             src_name = sub.get("name") or route.get("display_name") or record["row"][0]
             triage_match = _match_triage_review(triage_items.get(item_id, []), sub) if is_pending_doc else None
@@ -1579,8 +1613,11 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
             is_specific_pending = is_pending_doc and (
                 has_triage_question or has_custom_question or src_loc not in WHOLE_DOC_LOCS
             )
-            entry_list_group = None if is_specific_pending else list_group
-            raw_rel = (route.get("source_relpath") or route.get("path") or "").replace("\\", "/").lstrip("/")
+            permission_scope = sub.get("permission_scope", "")
+            entry_list_group = _permission_list_group(record["key"], permission_scope) if is_perm and not is_specific_pending else None
+            raw_rel = ((sub.get("place") if permission_scope == "whole_file" else "")
+                       or route.get("source_relpath") or route.get("path") or "")
+            raw_rel = (raw_rel or "").replace("\\", "/").lstrip("/")
             source_path = raw_rel if raw_rel and not re.match(r"^[A-Za-z]:", raw_rel) and ".." not in raw_rel.split("/") else None
             answer_id = sub.get("client_id", sub["sub_id"])
             card_id = record["id"] if len(record.get("items", [])) == 1 else f"{record['id']}-{idx}"
@@ -1627,12 +1664,18 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 if len(evidence) == 1 and "excerpt" not in evidence[0] and "imagePath" not in evidence[0]:
                     evidence[0]["excerpt"] = f"来源文件：{src_name}（{src_loc}），具体原件内容请对照原文件核对。"
             elif is_perm:
+                scoped = sub.get("answer_type") == "text"
                 choices = [
-                    {"value": "whole", "label": "可以公开使用", "detail": "整份资料可以公开使用", "csvAnswer": "保留"},
-                    {"value": "partial", "label": "仅部分可用", "detail": "请填写允许使用的范围或限制", "requiresCorrection": True, "csvAnswer": ""},
-                    {"value": "exclude", "label": "不使用", "detail": "整份排除，不对外引用", "csvAnswer": "不用"},
-                    {"value": "pending", "label": "还需内部确认", "detail": "暂不确定，稍后答复", "csvAnswer": ""},
+                    {"value": "whole", "label": "可以公开使用", "detail": "可以公开使用题目列明的内容" if scoped else "整份资料可以公开使用"},
+                    {"value": "partial", "label": "仅部分可用", "detail": "请填写允许使用的范围或限制", "requiresCorrection": True},
+                    {"value": "exclude", "label": "不使用", "detail": "本次不对外使用题目列明的内容" if scoped else "整份排除，不对外引用"},
+                    {"value": "pending", "label": "稍后确认", "detail": "暂不确定，稍后答复"},
                 ]
+                if not scoped:
+                    choices[0]["csvAnswer"] = "保留"
+                    choices[1]["csvAnswer"] = ""
+                    choices[2]["csvAnswer"] = "不用"
+                    choices[3]["csvAnswer"] = ""
                 fields = [{"key": "scope", "label": "允许使用的范围或限制", "placeholder": "请注明可用页码、章节或限制条件"}]
                 purpose = "确认该资料/素材是否可以公开使用"
                 expected_answer = "请选择“可以公开使用”“仅部分可用（注明范围）”或“不使用”"
@@ -1671,7 +1714,8 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 "ledgerQuestion": sub["question"],
                 "purpose": purpose,
                 "expectedAnswer": expected_answer,
-                "originalValues": [],
+                "originalValues": sub.get("original_values", []),
+                "csvCategory": PERMISSION_CATEGORY if is_perm else FACT_CATEGORY,
                 "sourceName": src_name,
                 "sourceLocation": src_loc,
                 "fields": fields,
@@ -1682,7 +1726,46 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 entry["listGroup"] = entry_list_group
             if source_path and not any(ev.get("sourceUrl") for ev in evidence):
                 entry["sourcePath"] = source_path
+            if (
+                entry_list_group is None
+                and not is_cert
+                and src_loc not in WHOLE_DOC_LOCS
+                and _is_pure_public_auth_question(card_question, sub.get("original_values"))
+            ):
+                doc_key = item_id or src_name
+                page_auth_buckets.setdefault(doc_key, []).append((entry, doc_stem, sub.get("answer_type") == "text"))
             issues.append(entry)
+    for doc_key, bucket in page_auth_buckets.items():
+        if len(bucket) < PAGE_AUTH_LISTGROUP_MIN:
+            continue
+        doc_stem = bucket[0][1]
+        digest = hashlib.sha1(doc_key.encode("utf-8")).hexdigest()[:8]
+        safe_ascii = re.sub(r"[^A-Za-z0-9._-]+", "-", doc_key).strip("-")[:24]
+        group_id = f"perm-pages-{safe_ascii}-{digest}" if safe_ascii else f"perm-pages-{digest}"
+        group_obj = {
+            "id": group_id,
+            "title": f"《{doc_stem}》分项公开授权清单",
+            "description": f"以下为《{doc_stem}》中同类分项公开使用授权，可先统一填写空白项，再逐条展开「查看原件」核对并修改例外；每条均保留独立编号。",
+        }
+        for entry, _, scoped in bucket:
+            entry["listGroup"] = group_obj
+            entry["kind"] = "usage"
+            entry["csvCategory"] = PERMISSION_CATEGORY
+            choices = [
+                {"value": "whole", "label": "可以公开使用", "detail": "可以公开使用该页/该项内容"},
+                {"value": "partial", "label": "仅部分可用", "detail": "请填写允许使用的范围或限制", "requiresCorrection": True},
+                {"value": "exclude", "label": "不使用", "detail": "暂不对外使用该页/该项内容"},
+                {"value": "pending", "label": "稍后确认", "detail": "暂不确定，稍后答复"},
+            ]
+            if not scoped:
+                choices[0]["csvAnswer"] = "保留"
+                choices[1]["csvAnswer"] = ""
+                choices[2]["csvAnswer"] = "不用"
+                choices[3]["csvAnswer"] = ""
+            entry["choices"] = choices
+            entry["fields"] = [{"key": "scope", "label": "允许使用的范围或限制", "placeholder": "请注明可用页码、章节或限制条件"}]
+            entry["purpose"] = "确认该资料/素材是否可以公开使用"
+            entry["expectedAnswer"] = "请选择“可以公开使用”“仅部分可用（注明范围）”或“不使用”"
     payload = {
         "schema": "customer-review-input.v1",
         "projectId": project_id,
@@ -1692,8 +1775,8 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
         "title": f"{config.get('company') or project_id} 资料确认（{batch}）",
         "exportPrefix": f"{project_id}-{batch}",
         "csv": {
-            "headers": ["编号", "要确认的问题", "原文件名", "在文件里的位置" if friendly else "在初筛包里的位置", "回答（保留 / 不用 / 文字）"],
-            "columns": ["answerId", "question", "sourceName", "sourceLocation", "answerText"],
+            "headers": ["类别", "编号", "要确认的问题", "原文件名", "在文件里的位置" if friendly else "在初筛包里的位置", "回答（保留 / 不用 / 文字）"],
+            "columns": ["csvCategory", "answerId", "question", "sourceName", "sourceLocation", "answerText"],
         },
         "issues": issues,
     }
