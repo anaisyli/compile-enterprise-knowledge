@@ -46,7 +46,7 @@ ROUND = re.compile(r"(?:(?<=[一-鿿])\d{1,2}|[\s_-]+\d{1,2}|[（(]\d+[)）]|[\s
 # A model code inside a name: DS50 in "DS50系列" (Chinese letters count as word characters, so no \b).
 MODEL_CODE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{1,4}\d{2,4}(?![0-9])")
 KIND_FOLDER = re.compile("|".join(p.pattern.replace("(?i)", "") for _, p in PICTURE_KINDS)
-                         + r"|实拍|规格书|说明书|视频|图片|照片|图$|^新建文件夹|^new folder|^未命名|^untitled|副本$|^copy of", re.I)
+                         + r"|实拍|规格书|说明书|视频|动画|cad|三视图|图片|照片|图$|^新建文件夹|^new folder|^未命名|^untitled|副本$|^copy of", re.I)
 RESOURCE = re.compile(r"(?i)画册|catalog|brochure|目录|规格书|规格|spec|datasheet|说明书|manual|guide|下载|download")
 UNPROCESSED = {"awaiting_sample": "等样例确认后提取", "unresolved_item": "D 类待决定", "no_extractable_content": "读不出文字",
                "image_needs_review": "图片还没识别文字", "media_awaiting_client": "整个文件夹待客户确认", "needs_libreoffice": "要 LibreOffice 才能读",
@@ -131,7 +131,7 @@ class Products:
     def from_folders(self, relpath: str) -> tuple[tuple[str, str, str], str] | None:
         """(category, sub, product) and the round's folder, for a file under the 产品 folder."""
         parts = parts_of(relpath)
-        root = next((i for i, p in enumerate(parts) if PRODUCT_ROOT.match(p)), None)
+        root = next((i for i in range(len(parts) - 1, -1, -1) if PRODUCT_ROOT.match(parts[i])), None)
         if root is None or root + 1 >= len(parts):
             return None
         named = [p for p in parts[root + 2:] if not NOT_A_NAME.match(p) and not KIND_FOLDER.search(p)]
@@ -141,10 +141,13 @@ class Products:
         # A person's names rename a level; they never flatten the levels below it.
         hit_model = (self.exact.get((squeeze(named[0]), squeeze(named[1]))) or self.by_alias([named[1]], self.configured)) if len(named) > 1 else None
         hit_sub = self.by_alias([named[0]], self.configured) if named else None
+        hit_cat = self.by_alias([parts[root + 1]], self.configured)
         if hit_model:
             key = hit_model
         elif hit_sub:
             key = hit_sub if not model or hit_sub[2] else (hit_sub[0], hit_sub[1], model)
+        elif hit_cat:
+            key = hit_cat if not sub or hit_cat[2] else (hit_cat[0], hit_cat[1], sub)
         else:
             key = (category, sub, model)
             if model and re.fullmatch(r"\d{1,3}", model):

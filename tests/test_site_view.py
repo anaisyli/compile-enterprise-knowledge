@@ -205,6 +205,24 @@ class SiteViewTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             site_view.update(out, vault)
 
+    def test_compound_product_root_and_animation_folders_map_to_products(self) -> None:
+        self.media.extend([
+            media("mc1", "产品资料/外贸资料-20261101/产品及效果图及视频/智能机型A/动画/demo.mp4", kind="video"),
+            media("mc2", "产品资料/外贸资料-20261101/产品及效果图及视频/垂直机型B/视频/demo2.mp4", kind="video"),
+        ])
+        site = self.build_site()
+        self.assertTrue((site / "产品" / "建站-产品-智能机型A.md").is_file())
+        self.assertTrue((site / "产品" / "建站-产品-垂直机型B.md").is_file())
+        self.assertIn("demo.mp4", (site / "产品" / "建站-产品-智能机型A.md").read_text(encoding="utf-8"))
+        self.assertNotIn("demo.mp4", (site / "建站-待归类 To Sort.md").read_text(encoding="utf-8"))
+
+        configured_site = self.build_site({
+            "products": [{"name": "智能机型A", "category": "设备大类", "aliases": ["智能机型A"]}],
+        })
+        configured_page = configured_site / "产品" / "建站-产品-设备大类-智能机型A.md"
+        self.assertTrue(configured_page.is_file())
+        self.assertIn("demo.mp4", configured_page.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

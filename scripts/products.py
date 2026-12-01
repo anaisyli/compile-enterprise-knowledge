@@ -33,7 +33,7 @@ from typing import Any
 from kb_common import BUILD_DIRECTORY, SKILL_VERSION, frontmatter, load_config, load_json, load_jsonl, run_lock, safe_name, write_json, write_text
 
 
-PRODUCT_ROOT = re.compile(r"(?i)^(?:产品|产品资料|产品图片|产品图|products?)$")
+PRODUCT_ROOT = re.compile(r"(?i)^(?:产品(?:资料|图片|图|介绍|目录|(?:及|与|和)[^/]{1,20})?|products?)$")
 SOLUTION = re.compile(r"(?i)solutions?\b|解决方案")
 # Folder names that say what kind of picture, not which product.
 PICTURE_KINDS = [
@@ -123,7 +123,7 @@ def proposed(config: dict[str, Any], media: list[dict[str, Any]], docs: dict[str
     english = {cn: slug.replace("-", " ") for slug, cn in config.get("categories", {}).items()}
     for entry in media:
         parts = parts_of(entry["relpath"])
-        root = next((i for i, p in enumerate(parts) if PRODUCT_ROOT.match(p)), None)
+        root = next((i for i in range(len(parts) - 1, -1, -1) if PRODUCT_ROOT.match(parts[i])), None)
         if root is not None and root + 1 < len(parts):
             category = parts[root + 1]
             # The first folder under the category that names something; 分类图片 and the like are skipped,
