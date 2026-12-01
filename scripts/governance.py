@@ -287,8 +287,11 @@ def build(
             "独立通读发现不同资料的说法需要客户说明；来源层保留各自原文，不替客户选定答案。")
         record_details = [f"- 为什么问：{reason}", *details, ""]
         record_details.extend(f"- {link(by_item[i])}" for i in dict.fromkeys(related_all))
-        add("CUS", f"{key_prefix}:{question['key']}", title, f"{len(items)} 项", "等待客户回复",
+        record_key = question.get("registry_key") or f"{key_prefix}:{question['key']}"
+        add("CUS", record_key, title, f"{len(items)} 项", "等待客户回复",
             "内容运营 → 客户", record_details, items)
+        if question.get("csv_category"):
+            records["CUS"][-1]["csv_category"] = question["csv_category"]
 
     # ---- ANM: risks inside material that is already in use
     unverified: dict[str, set[str]] = defaultdict(set)

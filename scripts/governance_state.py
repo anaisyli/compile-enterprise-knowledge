@@ -112,6 +112,11 @@ def kind_of(record: dict[str, Any]) -> str:
     return record["key"].split(":", 1)[0]
 
 
+def is_permission_record(record: dict[str, Any]) -> bool:
+    category = record.get("csv_category")
+    return category == PERMISSION_CATEGORY if category else record["key"].startswith(PERMISSION)
+
+
 def default_status(ledger: str, record: dict[str, Any]) -> str:
     if ledger == "CUS":
         return "draft"
@@ -285,7 +290,7 @@ def write_client_sheet(build: Path, records: dict[str, list[dict[str, Any]]], st
         status = item_state.get("status", "draft")
         if (only is None and status != "draft") or (only is not None and record["id"] not in only):
             continue
-        group = PERMISSION_CATEGORY if record["key"].startswith(PERMISSION) else FACT_CATEGORY
+        group = PERMISSION_CATEGORY if is_permission_record(record) else FACT_CATEGORY
         for item in record.get("items", []):
             if item_state.get("members", {}).get(item["sub_id"], {}).get("status") in DONE_MEMBER:
                 continue
@@ -355,7 +360,7 @@ def review(build: Path) -> Path:
     letter = 0
     for group, test in (("一、资料公开与授权（能不能用）", True), ("二、事实与参数（以哪个为准）", False)):
         rows = [r for r in sorted(records["CUS"], key=lambda r: r["id"])
-                if state["items"].get(r["id"], {}).get("status") == "draft" and r["key"].startswith(PERMISSION) == test]
+                if state["items"].get(r["id"], {}).get("status") == "draft" and is_permission_record(r) == test]
         if not rows:
             continue
         lines.extend([f"### {group}", ""])
@@ -633,6 +638,40 @@ def mark_answered(build: Path, sub_ids: list[str]) -> int:
             note(item, "客户已回复，待核验")
     save_state(build, state)
     return marked
+
+
+def close_resolved_members(
+    build: Path,
+    sub_ids: list[str],
+    reason: str = "客户明确授权/拒绝，已由脚本自动落盘并关闭",
+) -> dict[str, list[str]]:
+    """Close CUS sub-items (and parent groups when every member is closed) after binary resolution."""
+    state = load_state(build)
+    wanted = {str(s) for s in sub_ids if s}
+    closed_members: list[str] = []
+    closed_groups: list[str] = []
+    if not wanted:
+        return {"closed_members": closed_members, "closed_groups": closed_groups}
+    for item in state["items"].values():
+        if item.get("ledger") != "CUS":
+            continue
+        for key, member in item.get("members", {}).items():
+            if key in wanted and member.get("status") != "closed":
+                member["status"] = "closed"
+                closed_members.append(key)
+        if (
+            item.get("members")
+            and all(m.get("status") == "closed" for m in item["members"].values())
+            and item.get("status") != "closed"
+        ):
+            item["status"] = "closed"
+            note(item, reason)
+            closed_groups.append(item["id"])
+    if closed_members or closed_groups:
+        save_state(build, state)
+        if (build / "governance.json").is_file():
+            rewrite(build, state)
+    return {"closed_members": closed_members, "closed_groups": closed_groups}
 
 
 def sync(build: Path, vault: Path) -> dict[str, Any]:
@@ -1520,7 +1559,7 @@ def export_internal_webpage_json(build: Path, output: Path | None = None) -> Pat
             "title": record["row"][0],
             "status": CUSTOMER.get(st, st),
             "batchId": state["items"].get(record["id"], {}).get("batch", ""),
-            "kind": "授权许可" if record["key"].startswith(PERMISSION) else "事实参数",
+            "kind": "授权许可" if is_permission_record(record) else "事实参数",
             "evidenceCount": len(record.get("items", [])) or 1,
         })
 
@@ -1590,7 +1629,7 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
             continue
         if item_state.get("batch") and item_state["batch"] != batch:
             continue
-        is_perm = record["key"].startswith(PERMISSION)
+        is_perm = is_permission_record(record)
         is_pending_doc = record["key"].startswith("pending:")
         is_cert = (not is_perm) and bool(re.search(r"证书|认证|资质|检测报告|测试型号", f"{record['row'][0]} {record['key']}"))
         for idx, sub in enumerate(record.get("items", []), start=1):

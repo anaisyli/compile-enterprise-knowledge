@@ -46,6 +46,42 @@ class StateTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp.cleanup()
 
+    def test_additional_questions_can_rebuild_existing_parent_and_answer_ids(self) -> None:
+        write_json(self.build / "governance-ids.json", {
+            "CUS": {"pending:source-doc": 10},
+            "sub:pending:source-doc": {"authorization_a": 1, "authorization_b": 2},
+            "client_question": {
+                "P-999-CUS-010.1": 10,
+                "P-999-CUS-010.2": 15,
+            },
+        })
+        confirmation = {
+            "friendly": True,
+            "additional": [{
+                "key": "authorization_review",
+                "registry_key": "pending:source-doc",
+                "csv_category": gs.FACT_CATEGORY,
+                "title": "两项授权期限",
+                "items": [
+                    {"key": "authorization_a", "question": "第一项授权是否续期？", "item_ids": []},
+                    {"key": "authorization_b", "question": "第二项授权是否续期？", "item_ids": []},
+                ],
+            }],
+        }
+
+        governance.build(
+            "P-999", self.build, {}, {}, [], [], {}, [], {}, (True, ""), {},
+            client_confirmation=confirmation,
+        )
+
+        records = json.loads((self.build / "governance.json").read_text(encoding="utf-8"))
+        record = next(item for item in records["CUS"] if item["key"] == "pending:source-doc")
+        self.assertEqual(record["id"], "P-999-CUS-010")
+        self.assertEqual([item["sub_id"] for item in record["items"]], ["P-999-CUS-010.1", "P-999-CUS-010.2"])
+        self.assertEqual([item["client_id"] for item in record["items"]], ["问题010", "问题015"])
+        self.assertEqual(record["row"][1], "2 项")
+        self.assertEqual(record["csv_category"], gs.FACT_CATEGORY)
+
     def run_overlay(self) -> tuple[dict, dict]:
         records = findings()
         summary = gs.overlay(self.build, records)

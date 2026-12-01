@@ -162,6 +162,44 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(noise, {bid(0), bid(1), bid(2), bid(5)})
         self.assertEqual(repeats, {bid(7): bid(6), bid(8): bid(6)})
 
+    def test_curation_notes_auto_hide_closed_cus_entries(self) -> None:
+        self.prepare()
+        slug = self.folder().name
+        self.write(self.full_page())
+        (self.build / "governance-state.json").write_text(json.dumps({
+            "schema": "governance-state.v2",
+            "items": {
+                "P-001-CUS-001": {"id": "P-001-CUS-001", "ledger": "CUS", "status": "closed", "members": {}},
+                "P-001-CUS-002": {
+                    "id": "P-001-CUS-002", "ledger": "CUS", "status": "sent",
+                    "members": {
+                        "P-001-CUS-002.1": {"status": "closed"},
+                        "P-001-CUS-002.2": {"status": "sent"},
+                    },
+                },
+            },
+        }, ensure_ascii=False), encoding="utf-8")
+        config = {
+            "client_confirmation": {
+                "curation_notes": {
+                    slug: [
+                        {"id": "P-001-CUS-001", "text": "已整组关闭，应隐藏"},
+                        {"id": "P-001-CUS-002.1", "text": "子项已关闭，应隐藏"},
+                        {"id": "P-001-CUS-002.2", "text": "仍待确认，应保留展示"},
+                        "手工兼容字符串提示",
+                    ],
+                },
+            },
+        }
+        built = curate.build_pages(self.out, config)
+        self.assertFalse(built["failed"], built["failed"])
+        text = next((self.build / curate.KNOWLEDGE).rglob("*.md")).read_text(encoding="utf-8")
+        self.assertIn("## 需核实", text)
+        self.assertNotIn("已整组关闭，应隐藏", text)
+        self.assertNotIn("子项已关闭，应隐藏", text)
+        self.assertIn("仍待确认，应保留展示", text)
+        self.assertIn("手工兼容字符串提示", text)
+
 
 if __name__ == "__main__":
     unittest.main()

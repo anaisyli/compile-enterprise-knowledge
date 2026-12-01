@@ -113,6 +113,157 @@ class FeedbackJsonTests(unittest.TestCase):
         self.assertEqual(notes[0]["id"], "P-999-CUS-006-legacy-question-7")
         self.assertIn("catalog.pdf", notes[0]["note"])
 
+    def test_auto_resolves_source_review_whole_file_auto_close_and_affected_pages(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            run = Path(temp) / "run"
+            build = run / "04_知识库构建"
+            (build / "curation" / "products").mkdir(parents=True)
+            (build / "curation" / "brief").mkdir(parents=True)
+            (build / "package-text").mkdir(parents=True)
+            (build / "package-text" / "doc_whole.json").write_text("{}", encoding="utf-8")
+
+            (build / "docs.jsonl").write_text(
+                "\n".join([
+                    json.dumps({"doc_id": "D_SR", "item_id": "doc_sr", "module": "20_产品介绍", "title": "产品手册"}),
+                    json.dumps({"doc_id": "D_WF", "item_id": "doc_whole", "module": "20_产品介绍", "title": "培训课件"}),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            (build / "blocks.jsonl").write_text(
+                "\n".join([
+                    json.dumps({"block_id": "b_keep", "doc_id": "D_SR"}),
+                    json.dumps({"block_id": "b_drop", "doc_id": "D_SR"}),
+                    json.dumps({"block_id": "b_part", "doc_id": "D_SR"}),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            (build / "curation" / "products" / "topic.json").write_text(json.dumps({
+                "slug": "products", "title": "产品介绍", "module": "20_产品介绍", "blocks": ["b_keep"],
+            }, ensure_ascii=False), encoding="utf-8")
+            (build / "curation" / "brief" / "topic.json").write_text(json.dumps({
+                "slug": "brief", "title": "公司速查卡", "module": "00_总览", "blocks": [],
+            }, ensure_ascii=False), encoding="utf-8")
+
+            config = Path(temp) / "kb-config.json"
+            config.write_text(json.dumps({
+                "project_id": "P-999",
+                "client_answers": {},
+                "client_answers_units": {},
+                "client_confirmation": {
+                    "source_review": {
+                        "b_keep": {"doc_id": "D_SR", "answer_ids": ["P-999-CUS-001.1"], "note": "案例页待确认"},
+                        "b_drop": {"doc_id": "D_SR", "answer_ids": ["P-999-CUS-001.2"], "note": "旧照片待确认"},
+                        "b_part": {"doc_id": "D_SR", "answer_ids": ["P-999-CUS-001.3"], "note": "部分授权待确认"},
+                    },
+                    "curation_notes": {
+                        "brief": [{"id": "P-999-CUS-001", "text": "速查卡待核实"}],
+                    },
+                },
+            }, ensure_ascii=False), encoding="utf-8")
+
+            (build / "governance.json").write_text(json.dumps({
+                "CUS": [
+                    {
+                        "id": "P-999-CUS-001", "key": "review-permission:sr",
+                        "row": ["分段授权", "3 项", "等待客户回复", "内容运营 → 客户"],
+                        "updated": "2026-12-01",
+                        "details": [],
+                        "items": [
+                            {"sub_id": "P-999-CUS-001.1", "item_id": "", "location": "第 1 页",
+                             "answer_type": "text", "related_item_ids": ["doc_sr"], "question": "第 1 页可以公开使用吗？"},
+                            {"sub_id": "P-999-CUS-001.2", "item_id": "", "location": "第 2 页",
+                             "answer_type": "text", "related_item_ids": ["doc_sr"], "question": "第 2 页可以公开使用吗？"},
+                            {"sub_id": "P-999-CUS-001.3", "item_id": "", "location": "第 3 页",
+                             "answer_type": "text", "related_item_ids": ["doc_sr"], "question": "第 3 页可以公开使用吗？"},
+                        ],
+                    },
+                    {
+                        "id": "P-999-CUS-002", "key": "review-permission:wf",
+                        "row": ["整份资料授权", "1 项", "等待客户回复", "内容运营 → 客户"],
+                        "updated": "2026-12-01",
+                        "details": [],
+                        "items": [{
+                            "sub_id": "P-999-CUS-002.1", "item_id": "", "location": "整份文件",
+                            "permission_scope": "whole_file", "answer_type": "text",
+                            "related_item_ids": ["doc_whole"], "question": "整份可以公开使用吗？",
+                        }],
+                    },
+                ],
+                "MAT": [],
+                "ANM": [],
+            }, ensure_ascii=False), encoding="utf-8")
+            (build / "governance-state.json").write_text(json.dumps({
+                "schema": "governance-state.v2",
+                "items": {
+                    "P-999-CUS-001": {
+                        "id": "P-999-CUS-001", "ledger": "CUS", "status": "sent", "notes": [],
+                        "members": {
+                            "P-999-CUS-001.1": {"status": "sent"},
+                            "P-999-CUS-001.2": {"status": "sent"},
+                            "P-999-CUS-001.3": {"status": "sent"},
+                        },
+                    },
+                    "P-999-CUS-002": {
+                        "id": "P-999-CUS-002", "ledger": "CUS", "status": "sent", "notes": [],
+                        "members": {"P-999-CUS-002.1": {"status": "sent"}},
+                    },
+                },
+                "cus_batches": {}, "disputed_values": [],
+            }, ensure_ascii=False), encoding="utf-8")
+
+            feedback = Path(temp) / "feedback.json"
+            feedback.write_text(json.dumps({
+                "schema": "customer-feedback.v1",
+                "answers": [
+                    {"cusId": "P-999-CUS-001", "answerId": "P-999-CUS-001.1", "decision": "whole",
+                     "values": {}, "applicability": "", "note": "", "sourceLocation": "第 1 页"},
+                    {"cusId": "P-999-CUS-001", "answerId": "P-999-CUS-001.2", "decision": "exclude",
+                     "values": {}, "applicability": "", "note": "", "sourceLocation": "第 2 页"},
+                    {"cusId": "P-999-CUS-001", "answerId": "P-999-CUS-001.3", "decision": "partial",
+                     "decisionLabel": "仅部分可用", "answerText": "仅部分可用",
+                     "values": {"scope": "仅保留上半段"}, "applicability": "", "note": "", "sourceLocation": "第 3 页"},
+                    {"cusId": "P-999-CUS-002", "answerId": "P-999-CUS-002.1", "decision": "exclude",
+                     "values": {}, "applicability": "", "note": "", "sourceLocation": "整份文件"},
+                ],
+            }, ensure_ascii=False), encoding="utf-8")
+
+            result = subprocess.run([
+                sys.executable, str(ROOT / "scripts" / "apply_answers.py"),
+                "--out", str(run), "--config", str(config), "--answers", str(feedback),
+                "--auto-close-resolved",
+            ], capture_output=True, text=True, encoding="utf-8", check=False)
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = json.loads(result.stdout)
+            updated_config = json.loads(config.read_text(encoding="utf-8"))
+            updated_state = json.loads((build / "governance-state.json").read_text(encoding="utf-8"))
+
+            # 1) source_review: keep removes block lock, exclude converts to internal_only, partial keeps lock untouched.
+            sr = updated_config["client_confirmation"]["source_review"]
+            self.assertNotIn("b_keep", sr)
+            self.assertNotIn("answer_ids", sr["b_drop"])
+            self.assertIn("P-999-CUS-001.2", sr["b_drop"]["internal_only"])
+            self.assertEqual(sr["b_part"]["answer_ids"], ["P-999-CUS-001.3"])
+
+            # 2) whole_file review-permission writes client_answers and removes denied package-text cache.
+            self.assertEqual(updated_config["client_answers"]["doc_whole"], "drop")
+            self.assertFalse((build / "package-text" / "doc_whole.json").exists())
+
+            # 3) --auto-close-resolved closes clean binary CUS items/members and marks partial answered.
+            self.assertEqual(
+                output["auto_closed"]["closed_members"],
+                ["P-999-CUS-001.1", "P-999-CUS-001.2", "P-999-CUS-002.1"],
+            )
+            self.assertEqual(output["auto_closed"]["closed_groups"], ["P-999-CUS-002"])
+            self.assertEqual(updated_state["items"]["P-999-CUS-002"]["status"], "closed")
+            self.assertEqual(updated_state["items"]["P-999-CUS-001"]["status"], "answered")
+            self.assertEqual(updated_state["items"]["P-999-CUS-001"]["members"]["P-999-CUS-001.3"]["status"], "answered")
+
+            # 4) affected_curation_pages identifies both products (via blocks/module) and brief (via curation_notes).
+            slugs = {entry["slug"]: entry["reasons"] for entry in output["resolution_summary"]["affected_curation_pages"]}
+            self.assertIn("关联原文块变更", slugs["products"])
+            self.assertIn("需核实条目关联", slugs["brief"])
+
 
 if __name__ == "__main__":
     unittest.main()

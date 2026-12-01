@@ -971,11 +971,38 @@ def ledger_counts(pages: dict[str, tuple[dict[str, Any], str]], placed: dict[str
             "auto": {"noise": len(auto.get("noise", [])), "repeats": len(auto.get("repeats", {}))}}
 
 
+def _active_curation_notes(raw_notes: list[Any], cus_items: dict[str, Any]) -> list[str]:
+    """Filter curation_notes entries: keep plain strings and dicts whose linked CUS is not closed."""
+    active: list[str] = []
+    for entry in raw_notes:
+        if isinstance(entry, str):
+            text = entry.strip()
+            if text:
+                active.append(text)
+        elif isinstance(entry, dict):
+            text = (entry.get("text") or "").strip()
+            cid = (entry.get("id") or entry.get("cus_id") or "").strip()
+            if cid:
+                parent_id = cid.rsplit(".", 1)[0]
+                parent = cus_items.get(parent_id, {})
+                if (
+                    parent.get("status") == "closed"
+                    or parent.get("members", {}).get(cid, {}).get("status") == "closed"
+                    or cus_items.get(cid, {}).get("status") == "closed"
+                ):
+                    continue
+            if text:
+                active.append(text)
+    return active
+
+
 def build_pages(out: Path, config: dict[str, Any] | None = None) -> dict[str, Any]:
     build = out / BUILD_DIRECTORY
     docs = {d["doc_id"]: d for d in load_jsonl(build / "docs.jsonl")}
     published = load_json(build / "published.json")
     blocks = {b["block_id"]: b for b in load_jsonl(build / "blocks.jsonl")}
+    state_path = build / "governance-state.json"
+    cus_items = (load_json(state_path).get("items") or {}) if state_path.is_file() else {}
     results = check(out)
     written = []
     usage: dict[str, Any] = {}
@@ -1005,7 +1032,10 @@ def build_pages(out: Path, config: dict[str, Any] | None = None) -> dict[str, An
             return link
 
         body = REF.sub(cite, page)
-        pending_notes = (((config or {}).get("client_confirmation") or {}).get("curation_notes") or {}).get(slug, [])
+        pending_notes = _active_curation_notes(
+            (((config or {}).get("client_confirmation") or {}).get("curation_notes") or {}).get(slug, []),
+            cus_items,
+        )
         if pending_notes:
             body += "\n\n## 需核实\n\n" + "\n".join(f"- {note}" for note in pending_notes)
         if STYLE_TABLE in body:

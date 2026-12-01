@@ -24,13 +24,13 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from governance_state import DONE_MEMBER, load_state, mark_answered
+from governance_state import DONE_MEMBER, close_resolved_members, load_state, mark_answered
 from kb_common import BUILD_DIRECTORY, MANIFEST_NAME, POINTS_NAME, load_json, load_jsonl, run_lock, sha256_file, write_json, write_jsonl
 
 
 KEEP = {"保留", "可以", "可用", "同意", "是", "keep", "yes", "y", "ok"}
 DROP = {"不用", "不可以", "删除", "不同意", "否", "drop", "no", "n"}
-JSON_KEEP_DECISIONS = {"keep", "yes", "whole", "approve", "allow"}
+JSON_KEEP_DECISIONS = {"keep", "yes", "whole", "approve", "allow", "public_use"}
 JSON_DROP_DECISIONS = {"drop", "no", "exclude", "reject", "deny"}
 JSON_OMIT_DECISIONS = {"omit", "exclude", "skip", "unavailable", "no_source", "not_used"}
 JSON_PENDING_DECISIONS = {"pending", "defer", "tbd", "hold"}
@@ -218,6 +218,9 @@ def read_feedback_json(path: Path) -> list[dict[str, Any]]:
                              "_json_question": entry.get("question") or "",
                              "_source_name": entry.get("sourceName") or "",
                              "_source_location": entry.get("sourceLocation") or "",
+                             "_has_values": has_values,
+                             "_has_applicability": bool(applicability),
+                             "_raw_note": note,
                              "_force_note": (low in {"partial", "pending", "exception", "revise"} | JSON_OMIT_DECISIONS | JSON_PENDING_DECISIONS
                                              or has_values or bool(applicability)) and not whole_item_permission})
     return rows
@@ -231,9 +234,110 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--release-awaiting-overrides", action="store_true",
                         help="For an explicitly confirmed build CSV, remove its obsolete awaiting-client route overrides")
     parser.add_argument("--previous-config", help="Optional config backup from before these CUS answers, to recover exact folder membership after resolution")
+    parser.add_argument("--auto-close-resolved", action="store_true",
+                        help="Automatically close CUS items fully settled by clean binary permission answers without extra notes")
     parser.add_argument("--dry-run", action="store_true",
                         help="Preview config changes, unmatched IDs, and denied-item cache cleanup without writing")
     return parser.parse_args()
+
+
+def _apply_source_review_answer(
+    config: dict[str, Any],
+    matched_ids: set[str],
+    decision: str,
+    answer_label: str,
+) -> list[str]:
+    """Unlock or mark internal_only on source_review blocks when a clean binary answer arrives."""
+    reviews = (config.get("client_confirmation") or {}).get("source_review")
+    if not isinstance(reviews, dict):
+        return []
+    affected: list[str] = []
+    for block_id, review in list(reviews.items()):
+        if not isinstance(review, dict):
+            continue
+        ans_ids = review.get("answer_ids")
+        if not isinstance(ans_ids, list) or not any(aid in matched_ids for aid in ans_ids):
+            continue
+        remaining = [aid for aid in ans_ids if aid not in matched_ids]
+        if decision == "keep":
+            if remaining:
+                review["answer_ids"] = remaining
+            else:
+                review.pop("answer_ids", None)
+                if not review.get("transcript") and not review.get("internal_only"):
+                    reviews.pop(block_id, None)
+        elif decision == "drop":
+            if remaining:
+                review["answer_ids"] = remaining
+            else:
+                review.pop("answer_ids", None)
+            review["internal_only"] = f"客户确认不公开使用（{answer_label}）"
+        affected.append(block_id)
+    return affected
+
+
+def _find_affected_curation_pages(
+    build: Path,
+    config: dict[str, Any],
+    item_ids: set[str],
+    block_ids: set[str],
+    cus_ids: set[str],
+) -> list[dict[str, Any]]:
+    """Identify curation topic slugs touched by answered items, blocks, or curation_notes."""
+    docs = load_jsonl(build / "docs.jsonl") if (build / "docs.jsonl").is_file() else []
+    blocks_file = build / "blocks.jsonl" if (build / "blocks.jsonl").is_file() else (build / "blocks-raw.jsonl")
+    blocks = load_jsonl(blocks_file) if blocks_file.is_file() else []
+    doc_module = {d.get("doc_id"): d.get("module") for d in docs if d.get("doc_id")}
+    doc_ids: set[str] = {d["doc_id"] for d in docs if d.get("doc_id") and d.get("item_id") in item_ids}
+    blocks_by_doc: dict[str, set[str]] = {}
+    for b in blocks:
+        did = b.get("doc_id")
+        bid = b.get("block_id")
+        if did and bid:
+            blocks_by_doc.setdefault(did, set()).add(bid)
+            if bid in block_ids:
+                doc_ids.add(did)
+    affected_doc_blocks = set(block_ids)
+    for did in doc_ids:
+        affected_doc_blocks.update(blocks_by_doc.get(did, set()))
+    affected_modules = {doc_module[d] for d in doc_ids if doc_module.get(d)}
+
+    note_slugs: set[str] = set()
+    curation_notes = (config.get("client_confirmation") or {}).get("curation_notes") or {}
+    if isinstance(curation_notes, dict):
+        for slug, entries in curation_notes.items():
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                if isinstance(entry, dict):
+                    cid = (entry.get("id") or entry.get("cus_id") or "").strip()
+                    if cid and (cid in cus_ids or cid.rsplit(".", 1)[0] in cus_ids):
+                        note_slugs.add(slug)
+
+    affected: list[dict[str, Any]] = []
+    seen_slugs: set[str] = set()
+    curation_dir = build / "curation"
+    if curation_dir.is_dir():
+        for topic_path in sorted(curation_dir.glob("*/topic.json")):
+            slug = topic_path.parent.name
+            try:
+                topic = load_json(topic_path)
+            except (OSError, ValueError):
+                continue
+            reasons: list[str] = []
+            topic_blocks = set(topic.get("blocks") or [])
+            if topic_blocks & affected_doc_blocks:
+                reasons.append("关联原文块变更")
+            if topic.get("module") and topic.get("module") in affected_modules:
+                reasons.append("同模块新增/变更资料")
+            if slug in note_slugs:
+                reasons.append("需核实条目关联")
+            if reasons:
+                seen_slugs.add(slug)
+                affected.append({"slug": slug, "title": topic.get("title") or slug, "reasons": reasons})
+    for slug in sorted(note_slugs - seen_slugs):
+        affected.append({"slug": slug, "title": slug, "reasons": ["需核实条目关联"]})
+    return affected
 
 
 def cleanup_denied_caches(build: Path, denied_items: set[str], *, dry_run: bool = False) -> dict[str, Any]:
@@ -326,6 +430,10 @@ def main() -> int:
     facts_for_curation: list[dict[str, Any]] = []
     customer_pending: list[dict[str, Any]] = []
     seen_record_ids: set[str] = set()
+    affected_item_ids: set[str] = set()
+    affected_block_ids: set[str] = set()
+    affected_cus_ids: set[str] = set()
+    auto_closable_ids: list[str] = []
     for row in rows:
         answer = (row.get(ANSWER_COLUMN) or row.get("回答") or "").strip()
         answer_id = row.get("编号", "")
@@ -364,8 +472,59 @@ def main() -> int:
                                       "at": datetime.now().isoformat(timespec="seconds")})
             continue
         decision = normalized(answer)
-        binary_permission = bool(row.get("_binary_permission"))
-        if (not record.get("item_id")
+        low_dec = row.get("_json_decision") or ""
+        effective_item_id = record.get("item_id") or ""
+        if (
+            not effective_item_id
+            and record.get("permission_scope") == "whole_file"
+            and len(record.get("related_item_ids") or []) == 1
+        ):
+            effective_item_id = record["related_item_ids"][0]
+        binary_permission = bool(row.get("_binary_permission")) or (
+            record.get("permission_scope") == "whole_file" and decision in {"keep", "drop"}
+        )
+        matched_ids = {i for i in (record["id"], record.get("client_id"), answer_id) if i}
+        clean_sr_decision = (
+            decision
+            if (
+                decision in {"keep", "drop"}
+                and not row.get("_has_values")
+                and not row.get("_has_applicability")
+                and low_dec not in ({"partial", "pending", "exception", "revise"} | JSON_PENDING_DECISIONS)
+            )
+            else (
+                "drop"
+                if (low_dec in JSON_OMIT_DECISIONS and not row.get("_has_values") and not row.get("_has_applicability"))
+                else None
+            )
+        )
+        sr_blocks = (
+            _apply_source_review_answer(config, matched_ids, clean_sr_decision, record["id"])
+            if clean_sr_decision
+            else []
+        )
+        if sr_blocks:
+            affected_block_ids.update(sr_blocks)
+            affected_item_ids.update(i for i in (record.get("related_item_ids") or []) if i)
+            affected_cus_ids.update({record["id"], record["id"].rsplit(".", 1)[0]})
+            if not effective_item_id:
+                if row.get("_json_note"):
+                    notes.append({"id": record["id"], "question": record["question"], "answer": answer,
+                                  "note": row["_json_note"], "from": "客户确认网页 JSON",
+                                  "at": datetime.now().isoformat(timespec="seconds")})
+                applied.append({"id": record["id"], "decision": clean_sr_decision, "source_review_blocks": sr_blocks})
+                resolved_auto.append({
+                    "id": record["id"],
+                    "cus_id": row.get("_cus_id") or record["id"].rsplit(".", 1)[0],
+                    "decision": "允许（已解除来源块锁定）" if clean_sr_decision == "keep" else "拒绝（已转为内部参考不公开）",
+                    "question": record.get("question") or row.get("_json_question") or "",
+                    **({"source": row["_source_name"]} if row.get("_source_name") else {}),
+                    **({"note": row["_json_note"]} if row.get("_json_note") else {}),
+                })
+                if not row.get("_raw_note") and not row.get("_has_values") and not row.get("_has_applicability"):
+                    auto_closable_ids.append(record["id"])
+                continue
+        if (not effective_item_id
                 or (record.get("answer_type") == "text" and not binary_permission)
                 or row.get("_force_note")):
             # Which fabric, which year, or partial scope from webpage JSON: a person/AI applies to curated pages.
@@ -373,7 +532,6 @@ def main() -> int:
                           **({"note": row["_json_note"]} if row.get("_json_note") else {}),
                           **({"from": "客户确认网页 JSON"} if row.get("_from_json") else {}),
                           "at": datetime.now().isoformat(timespec="seconds")})
-            low_dec = row.get("_json_decision") or ""
             label_and_ans = f"{row.get('_json_decision_label', '')} {answer}"
             decision_label = row.get("_json_decision_label") or answer.splitlines()[0].removeprefix("处理意见：").strip()
             summary_item = {
@@ -393,8 +551,12 @@ def main() -> int:
                 k in label_and_ans for k in ("暂不采用", "无法提供", "不采用")
             ):
                 omitted_or_unavailable.append(summary_item)
+                affected_item_ids.update(i for i in (record.get("related_item_ids") or []) if i)
+                affected_cus_ids.update({record["id"], record["id"].rsplit(".", 1)[0]})
             else:
                 facts_for_curation.append(summary_item)
+                affected_item_ids.update(i for i in (record.get("related_item_ids") or []) if i)
+                affected_cus_ids.update({record["id"], record["id"].rsplit(".", 1)[0]})
             continue
         if decision is None:
             unclear.append({"id": record["id"], "answer": answer})
@@ -407,10 +569,12 @@ def main() -> int:
             confirmations = config.setdefault("client_answer_confirmations", {})
             for item_id in [i for i, value in confirmations.items() if value.get("cus_id") == record["id"]]:
                 del confirmations[item_id]
-        for item_id in record["item_id"].split(","):
-            (config.get("screening_answer_origins") or {}).pop(answer_key(item_id, record.get("location") or ""), None)
-            if record.get("location"):
-                config["client_answers_units"].setdefault(item_id, {})[record["location"]] = decision
+        loc = record.get("location") or ""
+        unit_scoped = bool(loc) and loc not in WHOLE_FILE
+        for item_id in effective_item_id.split(","):
+            (config.get("screening_answer_origins") or {}).pop(answer_key(item_id, loc), None)
+            if unit_scoped:
+                config["client_answers_units"].setdefault(item_id, {})[loc] = decision
             else:
                 if args.release_awaiting_overrides:
                     override = (config.get("route_overrides") or {}).get(item_id) or {}
@@ -421,15 +585,20 @@ def main() -> int:
                 # We asked this one ourselves (ask_client); now that it is answered, the answer decides.
                 if item_id in (config.get("ask_client") or {}):
                     del config["ask_client"][item_id]
-        applied.append({"id": record["id"], "decision": decision})
-        resolved_auto.append({
-            "id": record["id"],
-            "cus_id": row.get("_cus_id") or record["id"].rsplit(".", 1)[0],
-            "decision": "允许" if decision == "keep" else "拒绝（清理缓存）",
-            "question": record.get("question") or row.get("_json_question") or "",
-            **({"source": row["_source_name"]} if row.get("_source_name") else {}),
-            **({"note": row["_json_note"]} if row.get("_json_note") else {}),
-        })
+            affected_item_ids.add(item_id)
+        affected_cus_ids.update({record["id"], record["id"].rsplit(".", 1)[0]})
+        if not sr_blocks:
+            applied.append({"id": record["id"], "decision": decision})
+            resolved_auto.append({
+                "id": record["id"],
+                "cus_id": row.get("_cus_id") or record["id"].rsplit(".", 1)[0],
+                "decision": "允许" if decision == "keep" else "拒绝（清理缓存）",
+                "question": record.get("question") or row.get("_json_question") or "",
+                **({"source": row["_source_name"]} if row.get("_source_name") else {}),
+                **({"note": row["_json_note"]} if row.get("_json_note") else {}),
+            })
+        if not row.get("_raw_note") and not row.get("_has_values") and not row.get("_has_applicability"):
+            auto_closable_ids.append(record["id"])
 
     # Answered questions wait for a person to verify (已答待核验); unanswered ones stay with their batch.
     original_config = load_json(config_path)
@@ -438,6 +607,10 @@ def main() -> int:
         config.get("route_overrides") != original_config.get("route_overrides")
     )
     unit_changed = config.get("client_answers_units") != original_config.get("client_answers_units")
+    source_review_diff = (
+        (config.get("client_confirmation") or {}).get("source_review")
+        != (original_config.get("client_confirmation") or {}).get("source_review")
+    )
     denied_items = {
         item_id for item_id, dec in (config.get("client_answers") or {}).items()
         if dec == "drop" and original_config.get("client_answers", {}).get(item_id) != "drop"
@@ -446,8 +619,13 @@ def main() -> int:
     for row_applied in applied:
         if row_applied.get("decision") == "drop":
             rec = records.get(row_applied["id"])
-            if rec and rec.get("item_id") and not rec.get("location"):
-                denied_items.update(i for i in rec["item_id"].split(",") if i)
+            if rec and (not rec.get("location") or rec.get("location") in WHOLE_FILE):
+                iid = rec.get("item_id") or (
+                    rec["related_item_ids"][0]
+                    if rec.get("permission_scope") == "whole_file" and len(rec.get("related_item_ids") or []) == 1
+                    else ""
+                )
+                denied_items.update(i for i in iid.split(",") if i)
     cache_cleanup = cleanup_denied_caches(build, denied_items, dry_run=args.dry_run)
     unmatched = [u for u in unclear if "找不到" in (u.get("problem") or "")]
     # Deduplicate governance queue items by canonical sub_id to report unanswered CUS items cleanly.
@@ -461,9 +639,12 @@ def main() -> int:
         if sub_id in seen_record_ids or item_state.get("status") in DONE_MEMBER or member_state.get("status") in DONE_MEMBER:
             continue
         unanswered_in_queue.append({"id": sub_id, "cus_id": cus_id, "question": rec.get("question") or ""})
+    affected_pages = _find_affected_curation_pages(build, config, affected_item_ids, affected_block_ids, affected_cus_ids)
+    auto_closable_sorted = sorted(set(auto_closable_ids))
     resolution_summary = {
         "counts": {
             "resolved_auto": len(resolved_auto),
+            "auto_closable": len(auto_closable_sorted),
             "omitted_or_unavailable": len(omitted_or_unavailable),
             "facts_for_curation": len(facts_for_curation),
             "customer_pending": len(customer_pending),
@@ -471,6 +652,8 @@ def main() -> int:
             "unmatched_ids": len(unmatched),
         },
         "resolved_auto": resolved_auto,
+        "auto_closable_ids": auto_closable_sorted,
+        "affected_curation_pages": affected_pages,
         "omitted_or_unavailable": omitted_or_unavailable,
         "facts_for_curation": facts_for_curation,
         "still_unresolved": {
@@ -482,21 +665,29 @@ def main() -> int:
     if whole_item_changed or cache_cleanup["removed_files"] or cache_cleanup["removed_page_checks"]:
         recommended_action = "full_pipeline"
         next_step = "涉及许可/入库去向变更，请重跑 run_pipeline.py，再按 resolution_summary 落实整理页修订与护栏后发布"
-    elif unit_changed or changed:
+    elif unit_changed or source_review_diff or changed:
         recommended_action = "from_guard"
-        next_step = "仅涉及片段级答复，可用 run_pipeline.py --from guard 轻量刷新，再落实整理页修订后发布"
+        next_step = "涉及片段级/来源块答复，可用 run_pipeline.py --from guard 轻量刷新，再落实受影响整理页修订后发布"
     elif facts_for_curation or omitted_or_unavailable:
         recommended_action = "curate_and_guard"
         next_step = "无文件去向变更；请按 resolution_summary 落实整理页新口径与不采用项护栏，关闭对应 CUS 后 --from curate 发布"
     else:
         recommended_action = "none"
         next_step = "没有新的配置或整理层变更，无需重跑"
+    auto_closed = {"closed_members": [], "closed_groups": []}
     if args.dry_run:
         next_step = f"预演模式未写入任何文件；请先向用户汇报 resolution_summary（4 桶解决状态），确认后去掉 --dry-run 正式回填（预计后续动作：{recommended_action}）"
     else:
+        if args.auto_close_resolved and auto_closable_sorted and records:
+            auto_closed = close_resolved_members(build, auto_closable_sorted)
+        closed_set = set(auto_closed["closed_members"])
         if records:
             pending_ids = {entry["id"] for entry in customer_pending}
-            mark_answered(build, [r["id"] for r in applied] + [n["id"] for n in notes if n["id"] not in pending_ids])
+            mark_ids = [r["id"] for r in applied if r["id"] not in closed_set] + [
+                n["id"] for n in notes if n["id"] not in pending_ids and n["id"] not in closed_set
+            ]
+            if mark_ids:
+                mark_answered(build, mark_ids)
         if changed:
             backup = config_path.with_name(f"{config_path.stem}.{datetime.now():%Y%m%d-%H%M%S}.bak.json")
             shutil.copy2(config_path, backup)
@@ -511,6 +702,7 @@ def main() -> int:
         "dry_run": bool(args.dry_run),
         "applied": len(applied),
         "config_changed": bool(changed),
+        "auto_closed": auto_closed,
         "recommended_action": recommended_action,
         "notes_for_people": len(notes),
         "unclear": unclear,
