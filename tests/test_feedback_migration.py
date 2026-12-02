@@ -176,6 +176,7 @@ class ApplyAnswersPreflightAndCleanupTests(unittest.TestCase):
         counts = preview["resolution_summary"]["counts"]
         self.assertEqual(counts, {
             "resolved_auto": 1,
+            "auto_closable": 1,
             "omitted_or_unavailable": 1,
             "facts_for_curation": 1,
             "customer_pending": 1,

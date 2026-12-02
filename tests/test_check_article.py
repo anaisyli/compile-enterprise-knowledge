@@ -73,6 +73,13 @@ class CheckTests(unittest.TestCase):
         self.assertIn("口径避坑", text)
         self.assertIn("不挡交付", text)
 
+    def test_a_superseded_value_warns_but_the_current_one_passes(self) -> None:
+        pack = PACK.replace("- 保修期：", "- 〔产品系列-YFD71F〕已更新：Design 现行为 API609（正文已采用）；原写 API 598，已被取代，不要再用。\n- 保修期：")
+        current = check_article.check("Designed to API 609.", pack, ["YFD"], [], None)
+        self.assertEqual((current["missing"], current["risky"]), ([], []))
+        old = check_article.check("Designed to API 598.", pack, ["YFD"], [], None)
+        self.assertEqual([i["text"] for i in old["risky"]], ["API 598"])
+
     def test_a_clean_article_says_so(self) -> None:
         self.assertIn("没有发现问题", check_article.report(self.run_check("YFD71F, DN50, API609.")))
 

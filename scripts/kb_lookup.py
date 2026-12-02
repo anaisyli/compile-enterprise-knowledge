@@ -764,7 +764,7 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
                         raw_lines = filter_page_checks(page, picked_on_page, all_picked_codes, raw_lines)
                     checks.extend(f"- 〔{page.stem}〕{line}" for line in raw_lines)
         if checks:
-            lines.extend(["## 三、口径避坑（下面的说法有冲突或待核实：不要写成确定的事实，不写具体数字）", "", *dict.fromkeys(checks), ""])
+            lines.extend(["## 三、口径避坑（下面的说法有冲突或待核实：不要写成确定的事实，不写具体数字；“已更新”条目的现行值照正文写，旧值不要再写）", "", *dict.fromkeys(checks), ""])
         if gap_rows or problems:
             lines.extend(["## 四、缺口", ""])
             for problem in problems:

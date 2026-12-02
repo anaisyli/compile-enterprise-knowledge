@@ -98,6 +98,20 @@ class LayerTests(Base):
         self.assertIn("产品画册-Catalog#第 2 页", built)
         self.assertIn("整理页：由 AI 按原文归纳", built)
 
+    def test_a_superseded_value_stays_on_record_with_both_sources(self) -> None:
+        self.pipeline()
+        run("curate.py", "prepare", "--out", str(self.out), "--config", str(self.config))
+        a, b = self.block_id("Established in 2004"), self.block_id("成立于2012")
+        page = (f"# 公司概况\n\n## 一句话说明\n\n- 公司成立于 2004 年。{{{{src:{a}}}}}\n\n## 需核实\n\n"
+                f"- 已更新：成立年份 现行为 2004 年（正文已采用）{{{{src:{a}}}}}；原写 2012 年{{{{src:{b}}}}}，已被取代，不要再用。\n")
+        self.assertEqual(self.curate(page).returncode, 0)
+        # The old value still has to be in the source it cites.
+        page = page.replace(f"{{{{src:{b}}}}}", "")
+        self.assertEqual(self.curate(page).returncode, 1)
+        readme = (self.build / "curation/company/README.md").read_text(encoding="utf-8")
+        self.assertIn("已更新", readme)
+        self.assertIn("文件修改时间", readme)
+
     def test_first_publish_to_a_new_vault_has_no_withdrawn_records(self) -> None:
         self.pipeline()
         self.pipeline()

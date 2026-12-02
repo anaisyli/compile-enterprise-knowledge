@@ -1078,10 +1078,12 @@ def main() -> int:
                 if unmatched:
                     for block in item_blocks:
                         block.setdefault("client_hold", "整份文件（待确认位置没找到：" + "；".join(unmatched) + "）")
-        if doc and route.get("pending_all") and config["client_answers"].get(item_id) != "keep":
+        asked_again = item_id in (config.get("ask_client") or {})
+        if doc and route.get("pending_all") and (asked_again or config["client_answers"].get(item_id) != "keep"):
             for block in item_blocks:
                 block["client_hold"] = "整份文件"
-        release_resolved_whole_file(item_blocks, item_id, config.get("client_answers", {}))
+        if not asked_again:
+            release_resolved_whole_file(item_blocks, item_id, config.get("client_answers", {}))
         if doc:
             doc["units"] = len(units)
             doc["pages"] = status.get(item_id, {}).get("pages")
