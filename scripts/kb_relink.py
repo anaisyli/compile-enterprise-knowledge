@@ -76,12 +76,37 @@ def moved_link(link: str, pairs: dict[str, Path]) -> str | None:
     return None
 
 
+def _walk_vault(vault: Path) -> tuple[set[str], set[str], list[tuple[str, Path]]]:
+    """Single-pass walk over active vault files, pruning 60_版本归档, 70_构建状态, and .obsidian."""
+    names: set[str] = set()
+    stems: set[str] = set()
+    md_pages: list[tuple[str, Path]] = []
+    archive_prefix = ARCHIVE.as_posix()
+    state_prefix = "05_数据与审核/70_构建状态"
+    for dirpath, dirnames, filenames in os.walk(vault):
+        rel_dir = Path(dirpath).relative_to(vault).as_posix()
+        if rel_dir == ".":
+            dirnames[:] = [d for d in dirnames if d != ".obsidian"]
+        else:
+            dirnames[:] = [
+                d for d in dirnames
+                if f"{rel_dir}/{d}" not in {archive_prefix, state_prefix} and d != ".obsidian"
+            ]
+        for fname in filenames:
+            names.add(fname)
+            if fname.casefold().endswith(".md"):
+                path = Path(dirpath) / fname
+                rel = path.relative_to(vault).as_posix()
+                stems.add(path.stem)
+                md_pages.append((rel, path))
+    md_pages.sort(key=lambda pair: pair[0])
+    return names, stems, md_pages
+
+
 def relink_pages(vault: Path, pairs: dict[str, Path], dry_run: bool) -> list[str]:
     changed = []
-    for page in sorted(vault.rglob("*.md")):
-        key = page.relative_to(vault).as_posix()
-        if key.startswith(ARCHIVE.as_posix()):
-            continue  # Old versions stay as they were archived.
+    _, _, md_pages = _walk_vault(vault)
+    for key, page in md_pages:
         text = page.read_text(encoding="utf-8")
         new = FILE_LINK.sub(lambda m: moved_link(m.group(0), pairs) or m.group(0), text)
         if new != text:
@@ -96,26 +121,43 @@ def remake_aliases(package: Path, dry_run: bool) -> tuple[int, list[str]]:
     table = package / NAME_MAP_CSV
     if not table.is_file():
         return 0, [f"{package.name}：没有 {NAME_MAP_CSV}，打开原件的链接没法重建"]
+    alias_dir = package / ALIAS_FOLDER
+    package_files: set[str] = set()
+    alias_files: set[str] = set()
+    for dirpath, dirnames, filenames in os.walk(package):
+        rel_dir = Path(dirpath).relative_to(package).as_posix()
+        if rel_dir == ALIAS_FOLDER:
+            alias_files.update(filenames)
+            dirnames[:] = []
+            continue
+        for fname in filenames:
+            rel = fname if rel_dir == "." else f"{rel_dir}/{fname}"
+            package_files.add(rel.replace("\\", "/").casefold())
     made, problems = 0, []
     with table.open(encoding="utf-8-sig", newline="") as handle:
         for row in csv.DictReader(handle):
             name, location = row.get("知识库名字", ""), row.get("初筛包里的位置（原名）", "")
             if not name or not location:
                 continue
-            source = package / location
-            alias = package / ALIAS_FOLDER / f"{name}{Path(location).suffix}"
-            if not source.is_file():
+            norm_loc = location.replace("\\", "/").lstrip("/").casefold()
+            if norm_loc not in package_files:
                 problems.append(f"原文件不在：{location}")
                 continue
+            source = package / location
+            alias_name = f"{name}{Path(location).suffix}"
+            alias = alias_dir / alias_name
             if dry_run:
                 made += 1
                 continue
             try:
                 is_legacy = source.suffix.casefold() in {".xls", ".doc", ".ppt"}
-                if alias.exists() and not is_legacy and not alias.samefile(source):
+                exists = alias_name in alias_files
+                if exists and not is_legacy and not alias.samefile(source):
                     if alias.stat().st_size != source.stat().st_size or sha256_file(alias) != sha256_file(source):
                         alias.unlink()
-                if not alias.exists():
+                        alias_files.discard(alias_name)
+                        exists = False
+                if not exists:
                     alias.parent.mkdir(parents=True, exist_ok=True)
                     if is_legacy:
                         shutil.copy2(source, alias)
@@ -125,6 +167,7 @@ def remake_aliases(package: Path, dry_run: bool) -> tuple[int, list[str]]:
                         except OSError:
                             # SMB shares may disallow remote hard links; copy so 打开原件 still works.
                             shutil.copy2(source, alias)
+                    alias_files.add(alias_name)
                 made += 1
             except OSError as exc:
                 problems.append(f"建不了 {alias.name}（{exc.strerror or type(exc).__name__}）")
@@ -204,21 +247,21 @@ def main() -> int:
 
 def check_links(vault: Path) -> dict[str, Any]:
     """Every file: link and every [[link]] in the vault: does it open on this computer?"""
-    names = {p.name for p in vault.rglob("*") if p.is_file()}
-    stems = {p.stem for p in vault.rglob("*.md")}
+    names, stems, md_pages = _walk_vault(vault)
+    exists_cache: dict[str, bool] = {}
     files = broken = wiki = wiki_broken = 0
     examples: list[str] = []
-    for page in vault.rglob("*.md"):
-        key = page.relative_to(vault).as_posix()
-        if key.startswith(ARCHIVE.as_posix()):
-            continue
+    for key, page in md_pages:
         text = page.read_text(encoding="utf-8", errors="replace")
         for match in FILE_LINK.finditer(text):
             files += 1
-            if not Path(link_path(match.group(0))).exists():
+            target_path = link_path(match.group(0))
+            if target_path not in exists_cache:
+                exists_cache[target_path] = Path(target_path).exists()
+            if not exists_cache[target_path]:
                 broken += 1
                 if len(examples) < 10:
-                    examples.append(f"{key} → {link_path(match.group(0))}")
+                    examples.append(f"{key} → {target_path}")
         for match in WIKI_LINK.finditer(text):
             link_target = match.group(1)
             if link_target is None:

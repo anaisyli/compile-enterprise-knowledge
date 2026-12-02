@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -125,10 +126,23 @@ def rename_project(vault: Path, new_id: str, *, dry_run: bool = False) -> dict[s
 
     md_updated: list[str] = []
     project_info_rel = PROJECT_INFO.as_posix()
-    for page in sorted(vault.rglob("*.md")):
-        rel = page.relative_to(vault).as_posix()
-        if rel.startswith(ARCHIVE.as_posix()) or rel.startswith(f"{STATE_DIR}/") or rel.startswith(f"{TASKS_DIR}/"):
-            continue
+    skip_dirs = {ARCHIVE.as_posix(), STATE_DIR, TASKS_DIR}
+    active_md: list[tuple[str, Path]] = []
+    for dirpath, dirnames, filenames in os.walk(vault):
+        rel_dir = Path(dirpath).relative_to(vault).as_posix()
+        if rel_dir == ".":
+            dirnames[:] = [d for d in dirnames if d not in {TASKS_DIR, ".obsidian"}]
+        else:
+            dirnames[:] = [
+                d for d in dirnames
+                if f"{rel_dir}/{d}" not in skip_dirs and d != ".obsidian"
+            ]
+        for fname in filenames:
+            if fname.casefold().endswith(".md"):
+                page = Path(dirpath) / fname
+                active_md.append((page.relative_to(vault).as_posix(), page))
+    active_md.sort(key=lambda pair: pair[0])
+    for rel, page in active_md:
         raw = page.read_text(encoding="utf-8", errors="replace")
         new_text = rewrite_markdown(raw, is_project_info=(rel == project_info_rel))
         if new_text != raw:
