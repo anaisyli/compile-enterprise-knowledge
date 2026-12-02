@@ -162,6 +162,30 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(noise, {bid(0), bid(1), bid(2), bid(5)})
         self.assertEqual(repeats, {bid(7): bid(6), bid(8): bid(6)})
 
+    def test_customer_reply_supports_new_value_without_accepting_old_value_in_question(self) -> None:
+        self.prepare()
+        group = "P-001-CUS-007"
+        answer_id = f"{group}.1"
+        state = {"items": {group: {"members": {answer_id: {"status": "answered"}}}}}
+        state_path = self.build / "governance-state.json"
+        state_path.write_text(json.dumps(state), encoding="utf-8")
+        ledger = {"CUS": [{"id": group, "row": ["喷嘴规格"]}]}
+        (self.build / "governance.json").write_text(json.dumps(ledger), encoding="utf-8")
+        jsonl(self.build / "client-notes.jsonl", [{"id": answer_id, "question": "F301 原印 6507，实际规格？",
+                                                "answer": "客户确认 6508。", "from": "客户确认网页 JSON"}])
+        page = self.full_page() + f"\n- F301 的规格为 6508。 {{{{cus:{answer_id}}}}}\n"
+        self.write(page)
+        built = curate.build_pages(self.out)
+        self.assertFalse(built["failed"], built["failed"])
+        text = next((self.build / curate.KNOWLEDGE).rglob("*.md")).read_text(encoding="utf-8")
+        self.assertIn(f"[[01_待客户补充事项#{group}｜喷嘴规格|客户确认 {answer_id}]]", text)
+        self.write(page.replace("6508", "6507"))
+        self.assertIn("6507 在引用的原文里找不到", " ".join(curate.check(self.out)[self.folder().name]["errors"]))
+        self.write(page)
+        state["items"][group]["members"][answer_id]["status"] = "sent"
+        state_path.write_text(json.dumps(state), encoding="utf-8")
+        self.assertIn("找不到可引用的客户回复", " ".join(curate.check(self.out)[self.folder().name]["errors"]))
+
     def test_curation_notes_auto_hide_closed_cus_entries(self) -> None:
         self.prepare()
         slug = self.folder().name

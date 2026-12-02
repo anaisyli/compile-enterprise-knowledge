@@ -39,6 +39,8 @@ CITATION = re.compile(r"\{\{src:([0-9a-f]{12})\}\}")
 # Three ways a page gives a block its place: written ({{src}}), the source's own table ({{表}}),
 # or a one-line pointer to the source ({{见原文}}).
 REF = re.compile(r"\{\{(src|表|见原文):([0-9a-f]{12})\}\}")
+CUSTOMER_REF = re.compile(r"\{\{cus:([A-Z]-\d{3}-CUS-\d{3}\.\d+)\}\}")
+QUESTION_MODEL = re.compile(r"\b[A-Z]+\d{3,}[A-Z]?\b")
 TABLE_REF = re.compile(r"^\{\{表:([0-9a-f]{12})\}\}$")
 ALIAS_LINE = re.compile(r"^别名[:：]\s*(.*)$")
 STYLE_TABLE = "{{款号表}}"
@@ -120,7 +122,8 @@ TEMPLATE = """# 整理页写作规则
 
 ## 二、每段原文都要有去处（脚本逐段核对，没有去处就不通过）
 
-1. **写进**：写成要点，结尾标出处 `{{src:块编号}}`，一条可以标多个。
+1. **写进**：写成要点，结尾标出处 `{{src:块编号}}`，一条可以标多个。经 `apply_answers.py` 读回的客户网页答复可用
+   `{{cus:答复编号}}` 引用，在正式页链接到 CUS 台账。原件印值与客户答复冲突时，用客户答复支持修订后的口径。
 2. **原样表**：原文里的表格不要自己重抄，单独一行写 `{{表:块编号}}`，脚本把原表原样放进来；
    超过 25 行的长表会自动变成“表头 + 行数 + 原文位置”。表的上一行用一句话说明这是什么表（也标出处）。
 3. **指针**：写文章很少用到的长内容（超长工程尺寸表、法兰孔位、长篇历史叙述、隐私和 Cookie 政策），
@@ -773,12 +776,34 @@ def content_lines(page: str) -> list[tuple[int, str]]:
     return found
 
 
+def customer_evidence(build: Path) -> dict[str, tuple[str, str]]:
+    """Map verified feedback imported by apply_answers to its CUS ledger heading."""
+    state_path = build / "governance-state.json"
+    ledger_path = build / "governance.json"
+    if not state_path.is_file() or not ledger_path.is_file():
+        return {}
+    state = load_json(state_path).get("items", {})
+    headings = {record["id"]: f"{record['id']}｜{record['row'][0]}"
+                for record in load_json(ledger_path).get("CUS", [])}
+    evidence = {}
+    for note in load_jsonl(build / "client-notes.jsonl"):
+        answer_id = note.get("id", "")
+        parent = answer_id.rsplit(".", 1)[0]
+        member = state.get(parent, {}).get("members", {}).get(answer_id, {})
+        if (parent in headings and member.get("status") in {"answered", "closed"}
+                and note.get("from") == "客户确认网页 JSON" and note.get("answer")):
+            models = QUESTION_MODEL.findall(note.get("question") or "")
+            evidence[answer_id] = (" ".join([note["answer"], *models]), headings[parent])
+    return evidence
+
+
 def check(out: Path) -> dict[str, Any]:
     build = out / BUILD_DIRECTORY
     blocks = {b["block_id"]: b for b in load_jsonl(build / "blocks.jsonl")}
     statuses = load_json(build / "statuses.json") if (build / "statuses.json").is_file() else {}
     docs = {d["doc_id"]: d for d in load_jsonl(build / "docs.jsonl")} if (build / "docs.jsonl").is_file() else {}
     config = load_json(build / "kb-config.json") if (build / "kb-config.json").is_file() else {}
+    feedback = customer_evidence(build)
     curation_setting = config.get("curation") if isinstance(config.get("curation"), dict) else {}
     strict = curation_setting.get("ledger", "required") != "warn"
     skipped = config.get("skip_topics", {}) if isinstance(config.get("skip_topics"), dict) else {}
@@ -850,8 +875,13 @@ def check(out: Path) -> dict[str, Any]:
                 errors.append(f"第 {number} 行表格占位符 {{{{表:块编号}}}} 必须单独一行")
         for number, line in content_lines(page):
             cited = [block_id for _, block_id in REF.findall(line)]
-            if not cited:
+            customer_ids = CUSTOMER_REF.findall(line)
+            if not cited and not customer_ids:
                 errors.append(f"第 {number} 行没有标出处")
+                continue
+            unavailable = [cid for cid in customer_ids if cid not in feedback]
+            if unavailable:
+                errors.append(f"第 {number} 行找不到可引用的客户回复：{'、'.join(unavailable)}")
                 continue
             gone = [c for c in cited if c not in blocks or blocks[c]["status"] not in USABLE or blocks[c].get("internal_only")
                     or statuses.get(blocks[c]["doc_id"], "有效") not in USABLE_DOCS]
@@ -869,8 +899,9 @@ def check(out: Path) -> dict[str, Any]:
             if table and not tables_in(blocks[table.group(1)]["text"]):
                 errors.append(f"第 {number} 行的 {table.group(1)} 里没有表格；不是表格的原文用要点写")
                 continue
-            source = squeezed(" ".join(blocks[c]["text"] for c in cited))
-            bare = REF.sub("", line)
+            evidence = [blocks[c]["text"] for c in cited] + [feedback[cid][0] for cid in customer_ids]
+            source = squeezed(" ".join(evidence))
+            bare = CUSTOMER_REF.sub("", REF.sub("", line))
             missing = [t for t in CHECKED_TOKEN.findall(bare) if squeezed(t) not in source]
             if missing:
                 errors.append(f"第 {number} 行的 {'、'.join(missing[:5])} 在引用的原文里找不到")
@@ -881,7 +912,7 @@ def check(out: Path) -> dict[str, Any]:
                 if pattern.search(bare):
                     errors.append(f"第 {number} 行含禁止内容（{name}）")
         if topic.get("brief"):
-            body = REF.sub("", "\n".join(text for _, text in content_lines(page)))
+            body = CUSTOMER_REF.sub("", REF.sub("", "\n".join(text for _, text in content_lines(page))))
             if len(body) > BRIEF_CHARS:
                 errors.append(f"速查卡正文 {len(body)} 字，超过 {BRIEF_CHARS} 字；只留最关键的事实")
         # A page that cites a handful of the documents it was given is a summary, not the knowledge.
@@ -1003,6 +1034,7 @@ def build_pages(out: Path, config: dict[str, Any] | None = None) -> dict[str, An
     blocks = {b["block_id"]: b for b in load_jsonl(build / "blocks.jsonl")}
     state_path = build / "governance-state.json"
     cus_items = (load_json(state_path).get("items") or {}) if state_path.is_file() else {}
+    feedback = customer_evidence(build)
     results = check(out)
     written = []
     usage: dict[str, Any] = {}
@@ -1031,7 +1063,10 @@ def build_pages(out: Path, config: dict[str, Any] | None = None) -> dict[str, An
                 return render_table(block["text"], link, bool(block.get("flags")))
             return link
 
-        body = REF.sub(cite, page)
+        body = CUSTOMER_REF.sub(
+            lambda match: f"[[01_待客户补充事项#{feedback[match[1]][1]}|客户确认 {match[1]}]]",
+            REF.sub(cite, page),
+        )
         pending_notes = _active_curation_notes(
             (((config or {}).get("client_confirmation") or {}).get("curation_notes") or {}).get(slug, []),
             cus_items,
@@ -1046,7 +1081,8 @@ def build_pages(out: Path, config: dict[str, Any] | None = None) -> dict[str, An
                 rows.append(f"| {code} | {links} |")
             body = body.replace(STYLE_TABLE, "\n".join(rows) if len(rows) > 2 else "")
         used = [d for d in sources if d in published]
-        public = all(docs[d]["tier"] == "T1" for d in used) and not any(blocks[i].get("flags") for i in numbers)
+        public = (all(docs[d]["tier"] == "T1" for d in used) and not any(blocks[i].get("flags") for i in numbers)
+                  and not CUSTOMER_REF.search(page))
         # T1 and T2 are the tiers an article may read (see TIERS); anything else stays for CRM and agents.
         article = all(docs[d]["tier"] in {"T1", "T2"} for d in used)
         uses = ["article", "website", "crm", "agent"] if public else ["article", "crm", "agent"] if article else ["crm", "agent"]

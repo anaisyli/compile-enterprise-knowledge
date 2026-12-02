@@ -32,7 +32,7 @@ from kb_common import (BUILD_DIRECTORY, SKILL_VERSION, file_extension, frontmatt
                        run_lock, safe_name, site_view_enabled, write_json, write_jsonl, write_text)
 from guard_blocks import HARD_PATTERNS
 from kb_state import STATE, config_base, json_object, merge_settings
-from products import NOT_A_NAME, OTHER_PICTURES, PICTURE_KINDS, PRODUCT_ROOT, VIDEO, parts_of, picture_kind, squeeze
+from products import NOT_A_NAME, OTHER_PICTURES, PICTURE_KINDS, PRODUCT_ROOT, VIDEO, WEBSITE_SKIP, clean_title, parts_of, picture_kind, site_suffix, squeeze
 from pictures import CONFIRMED_MEDIA, retained_record
 
 ROOT = "03_正式知识/80_建站资料"
@@ -186,6 +186,37 @@ def write_site(build: Path, config: dict[str, Any], routes: dict[str, Any], docs
         return MASKED if risky(name, forbidden) else name
     pages: dict[Any, dict[str, list]] = defaultdict(lambda: defaultdict(list))
     reasons: dict[str, str] = {}
+    website_categories = set((config.get("categories") or {}).values())
+    section_categories = {
+        squeeze(word)
+        for words in (config.get("site_sections") or {}).values()
+        for word in words
+    }
+    web_suffix = site_suffix([d.get("original_name") or d["title"] for d in docs.values() if d.get("origin") == "website"])
+
+    def strip_brand(title: str) -> str:
+        cleaned = clean_title(title, web_suffix)
+        return re.sub(r"\s*[|｜]\s*[^|｜]{1,40}$", "", cleaned).strip() or cleaned
+
+    def site_path(doc: dict[str, Any], route: dict[str, Any]) -> str:
+        relpath = route.get("source_relpath") or doc.get("package_path") or ""
+        original_name = doc.get("original_name") or doc["title"]
+        if doc.get("origin") == "website":
+            folder = doc.get("folder", "").split("/", 1)[-1]
+            clean_name = strip_brand(original_name)
+            if (
+                folder in website_categories
+                and folder not in WEBSITE_SKIP
+                and squeeze(folder) not in section_categories
+                and not section_of(folder)
+            ):
+                return f"产品/{folder}/{clean_name}/__website_page__"
+            if clean_name.casefold() == "products":
+                return "产品/产品总目录/Products 网站页/__website_page__"
+            return f"官网/{folder}/{original_name}.html"
+        if doc.get("folder") == "产品画册" and not tree.from_folders(relpath):
+            return f"产品/产品画册/{Path(original_name).stem}/__document__"
+        return relpath
 
     def place(item: dict[str, Any], relpath: str, title: str = "") -> None:
         """Put one thing on its page(s): a product, a section, or 待归类."""
@@ -225,10 +256,8 @@ def write_site(build: Path, config: dict[str, Any], routes: dict[str, Any], docs
     for doc_id in order:
         doc = docs[doc_id]
         route = routes.get(doc["item_id"], {})
-        relpath = route.get("source_relpath") or doc.get("package_path") or ""
+        relpath = site_path(doc, route)
         web = doc.get("origin") == "website"
-        if web:
-            relpath = f"官网/{doc.get('folder', '').split('/', 1)[-1]}/{doc.get('original_name') or doc['title']}.html"
         displayed_status = "待客户确认" if route.get("reason") == "awaiting_client" else statuses.get(doc_id, "")
         item = {"what": "web" if web else "docs", "title": doc["title"], "stem": Path(doc["file_name"]).stem,
                 "status": displayed_status, "original": originals.get(doc_id) or (doc.get("package_path") if web else ""),
@@ -240,9 +269,7 @@ def write_site(build: Path, config: dict[str, Any], routes: dict[str, Any], docs
         if entry["use"] == "内部" or not entry["doc_id"] or entry["doc_id"] not in docs:
             continue  # Folder-kept pictures come below with their folders; quotes and page shots stay out.
         doc = docs[entry["doc_id"]]
-        relpath = routes.get(doc["item_id"], {}).get("source_relpath") or doc.get("package_path") or ""
-        if doc.get("origin") == "website":
-            relpath = f"官网/{doc.get('folder', '').split('/', 1)[-1]}/{doc.get('original_name') or doc['title']}.html"
+        relpath = site_path(doc, routes.get(doc["item_id"], {}))
         place({"what": "pictures", "file": entry["file"], "alt": entry["alt"], "use": entry["use"],
                "kind": picture_kind(entry["file"], "image")}, relpath, doc.get("original_name") or doc["title"])
     for entry in media:

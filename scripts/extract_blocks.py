@@ -708,6 +708,17 @@ def hold_pending_units(
     return held, unmatched
 
 
+def release_resolved_whole_file(blocks: list[dict[str, Any]], item_id: str,
+                                answers: dict[str, str] | None = None) -> None:
+    """Do not reapply an old file-wide CUS after its explicit client_answers decision."""
+    if (answers or {}).get(item_id) != "keep":
+        return
+    for block in blocks:
+        if block.get("client_hold", "").startswith("整份文件"):
+            block.pop("client_hold", None)
+            block.pop("client_answer", None)
+
+
 def drawing_targets(archive: zipfile.ZipFile, source: str, relation_type: str) -> dict[str, str]:
     folder, name = source.rsplit("/", 1)
     rels = f"{folder}/_rels/{name}.rels"
@@ -1067,9 +1078,10 @@ def main() -> int:
                 if unmatched:
                     for block in item_blocks:
                         block.setdefault("client_hold", "整份文件（待确认位置没找到：" + "；".join(unmatched) + "）")
-        if doc and route.get("pending_all"):
+        if doc and route.get("pending_all") and config["client_answers"].get(item_id) != "keep":
             for block in item_blocks:
                 block["client_hold"] = "整份文件"
+        release_resolved_whole_file(item_blocks, item_id, config.get("client_answers", {}))
         if doc:
             doc["units"] = len(units)
             doc["pages"] = status.get(item_id, {}).get("pages")

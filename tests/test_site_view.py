@@ -223,6 +223,44 @@ class SiteViewTests(unittest.TestCase):
         self.assertTrue(configured_page.is_file())
         self.assertIn("demo.mp4", configured_page.read_text(encoding="utf-8"))
 
+    def test_website_product_categories_strip_generic_brand_and_keep_sections(self) -> None:
+        self.docs.update({
+            "W1": {"doc_id": "W1", "item_id": "w_prod", "origin": "website", "title": "阀门-Model X",
+                   "original_name": "Model X | DemoBrand", "file_name": "阀门-Model X.md",
+                   "folder": "官网页面/阀门", "package_path": "https://example.com/valves/model-x"},
+            "W2": {"doc_id": "W2", "item_id": "w_all", "origin": "website", "title": "官网-Products",
+                   "original_name": "Products | DemoBrand", "file_name": "官网-Products.md",
+                   "folder": "官网页面/公司与服务", "package_path": "https://example.com/products"},
+            "W3": {"doc_id": "W3", "item_id": "w_case", "origin": "website", "title": "案例-客户项目",
+                   "original_name": "客户项目 | DemoBrand", "file_name": "案例-客户项目.md",
+                   "folder": "官网页面/案例", "package_path": "https://example.com/case/project"},
+            "W4": {"doc_id": "W4", "item_id": "w_about", "origin": "website", "title": "关于我们-企业介绍",
+                   "original_name": "企业介绍 | DemoBrand", "file_name": "关于我们-企业介绍.md",
+                   "folder": "官网页面/关于我们", "package_path": "https://example.com/about"},
+        })
+        write_site(
+            self.build,
+            {"categories": {"valves": "阀门", "case": "案例", "about": "关于我们"}},
+            self.routes,
+            self.docs,
+            ["D1", "D2", "W1", "W2", "W3", "W4"],
+            {"D1": "有效", "D2": "有效", "W1": "有效", "W2": "有效", "W3": "有效", "W4": "有效"},
+            {"D1": "file:///D:/包/审计记录/按知识库名字/规格书.pdf"},
+            self.media,
+            self.pictures,
+            re.compile("Acme"),
+            lambda s: s,
+        )
+        site = self.build / "vault" / SITE
+        self.assertTrue((site / "产品" / "建站-产品-阀门-Model X.md").is_file())
+        self.assertTrue((site / "产品" / "建站-产品-产品总目录-Products 网站页.md").is_file())
+        cases_page = (site / "建站-案例 Cases.md").read_text(encoding="utf-8")
+        about_page = (site / "建站-关于我们-企业介绍 Company Profile.md").read_text(encoding="utf-8")
+        self.assertIn("案例-客户项目", cases_page)
+        self.assertIn("关于我们-企业介绍", about_page)
+        self.assertFalse((site / "产品" / "建站-产品-案例-客户项目 | DemoBrand.md").exists())
+        self.assertFalse((site / "产品" / "建站-产品-关于我们-企业介绍 | DemoBrand.md").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

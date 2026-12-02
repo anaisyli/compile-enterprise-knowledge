@@ -130,6 +130,53 @@ class MinerUTests(Base):
                 self.assertEqual(strip_repeated_lines(blocks), 0)
                 self.assertTrue(all("www.example.com" in b["text"] for b in blocks))
 
+    def test_site_wide_content_keeps_one_source_copy(self) -> None:
+        from guard_blocks import strip_site_furniture
+
+        shared = "<table><tr><td>Replace filters and clean the fuel system.</td></tr></table>"
+        blocks = [
+            {"doc_id": f"WEB-page-{page}", "kind": "text", "locator": "section 4",
+             "text": f"Product page {page}\n{shared}"}
+            for page in range(8)
+        ]
+
+        removed = strip_site_furniture(blocks)
+
+        self.assertEqual(removed, 7)
+        self.assertEqual(sum(shared in block["text"] for block in blocks), 1)
+        self.assertTrue(all(f"Product page {page}" in block["text"] for page, block in enumerate(blocks)))
+
+    def test_explicit_file_wide_keep_releases_previous_hold(self) -> None:
+        from extract_blocks import release_resolved_whole_file
+
+        blocks = [
+            {"client_hold": "整份文件", "client_answer": "drop"},
+            {"client_hold": "第 3 页", "client_answer": "drop"},
+        ]
+        release_resolved_whole_file(blocks, "item-1", {"item-1": "keep"})
+
+        self.assertNotIn("client_hold", blocks[0])
+        self.assertNotIn("client_answer", blocks[0])
+        self.assertEqual(blocks[1]["client_hold"], "第 3 页")
+
+    def test_pending_source_holds_keep_the_customer_answer_id(self) -> None:
+        from render_kb import attach_customer_review_ids
+
+        blocks = [
+            {"doc_id": "DOC-1", "status": "pending_client", "client_hold": "整份文件", "client_hold_ids": []},
+            {"doc_id": "DOC-1", "status": "pending_client", "client_hold": "PDF 第 2 页", "client_hold_ids": []},
+            {"doc_id": "DOC-1", "status": "pending_client", "client_hold": "整份文件", "client_hold_ids": ["P-TEST-CUS-1"]},
+        ]
+        docs = {"DOC-1": {"item_id": "item-1"}}
+        cus_ids = {"item-1:": "P-TEST-CUS-1", "item-1:PDF 第 2 页": "P-TEST-CUS-2"}
+
+        attached = attach_customer_review_ids(blocks, docs, cus_ids)
+
+        self.assertEqual(attached, 2)
+        self.assertEqual(blocks[0]["client_hold_ids"], ["P-TEST-CUS-1"])
+        self.assertEqual(blocks[1]["client_hold_ids"], ["P-TEST-CUS-2"])
+        self.assertEqual(blocks[2]["client_hold_ids"], ["P-TEST-CUS-1"])
+
     def test_image_footnotes_keep_style_labels(self) -> None:
         result = self.root / "result"
         result.mkdir()

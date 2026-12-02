@@ -912,6 +912,26 @@ def is_sensitive_removal(block: dict[str, Any]) -> bool:
     return True
 
 
+def attach_customer_review_ids(blocks: list[dict[str, Any]], docs: dict[str, dict[str, Any]],
+                              cus_ids: dict[str, str]) -> int:
+    """Persist the CUS ID used by source rendering on pending blocks with a document-level hold."""
+    attached = 0
+    for block in blocks:
+        if block.get("status") != "pending_client" or block.get("client_hold_ids"):
+            continue
+        doc = docs.get(block.get("doc_id", ""))
+        hold = block.get("client_hold", "")
+        if not doc or not hold:
+            continue
+        whole_file = hold.startswith("整份文件") or hold == "官网客户案例页"
+        location = "" if whole_file else hold
+        answer_id = cus_ids.get(f"{doc['item_id']}:{location}")
+        if answer_id:
+            block["client_hold_ids"] = [answer_id]
+            attached += 1
+    return attached
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Render the source layer, ledgers, register, and exports.")
     parser.add_argument("--out", required=True, help="Run directory")
@@ -1008,6 +1028,8 @@ def main() -> int:
                            own_domains={d.casefold() for d in config.get("own_domains", [])},
                            own_contacts=config.get("own_contacts", []),
                            client_confirmation=config.get("client_confirmation"))
+    if attach_customer_review_ids(blocks, docs, gov["cus_ids"]):
+        write_jsonl(build / "blocks.jsonl", blocks)
     cleanup_record(build, blocks, docs)
     issues: dict[str, list[str]] = defaultdict(list)
     for item_key, record_id in gov["cus_items"].items():

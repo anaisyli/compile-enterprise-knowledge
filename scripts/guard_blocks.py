@@ -475,7 +475,7 @@ def strip_repeated_lines(blocks: list[dict[str, Any]]) -> int:
 
 
 def strip_site_furniture(blocks: list[dict[str, Any]]) -> int:
-    """Menus and footers outside <nav>/<footer> repeat on nearly every page of a website."""
+    """Deduplicate exact site-wide lines while retaining one source copy of each line."""
     pages: dict[str, list[dict[str, Any]]] = {}
     for block in blocks:
         if block["doc_id"].startswith("WEB-"):
@@ -488,11 +488,20 @@ def strip_site_furniture(blocks: list[dict[str, Any]]) -> int:
     )
     repeated = {line for line, count in counts.items() if count / len(pages) >= SITE_REPEAT_SHARE}
     removed = 0
+    retained: set[str] = set()
     for members in pages.values():
         for block in members:
             lines = block["text"].splitlines()
-            kept = [line for line in lines if normalize_space(line) not in repeated]
-            removed += len(lines) - len(kept)
+            kept = []
+            for line in lines:
+                normalized = normalize_space(line)
+                if normalized not in repeated:
+                    kept.append(line)
+                elif normalized not in retained:
+                    retained.add(normalized)
+                    kept.append(line)
+                else:
+                    removed += 1
             block["text"] = "\n".join(kept).strip()
     return removed
 
