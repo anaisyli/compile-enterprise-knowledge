@@ -249,6 +249,8 @@ def check_links(vault: Path) -> dict[str, Any]:
     """Every file: link and every [[link]] in the vault: does it open on this computer?"""
     names, stems, md_pages = _walk_vault(vault)
     exists_cache: dict[str, bool] = {}
+    wiki_path_cache: dict[str, bool] = {}
+    vault_prefix = f"{vault.name}/"
     files = broken = wiki = wiki_broken = 0
     examples: list[str] = []
     for key, page in md_pages:
@@ -267,11 +269,19 @@ def check_links(vault: Path) -> dict[str, Any]:
             if link_target is None:
                 continue
             wiki += 1
-            target = link_target.strip().split("/")[-1]
+            raw_target = link_target.strip().replace("\\", "/")
+            target = raw_target.split("/")[-1]
             if target not in names and target not in stems:
-                wiki_broken += 1
-                if len(examples) < 10:
-                    examples.append(f"{key} → [[{target}]]")
+                rel = raw_target[len(vault_prefix):] if raw_target.startswith(vault_prefix) else raw_target
+                found = False
+                if "/" in rel:
+                    if rel not in wiki_path_cache:
+                        wiki_path_cache[rel] = (vault / rel).is_file() or (vault / f"{rel}.md").is_file()
+                    found = wiki_path_cache[rel]
+                if not found:
+                    wiki_broken += 1
+                    if len(examples) < 10:
+                        examples.append(f"{key} → [[{target}]]")
     return {"file_links": files, "broken": broken, "wiki_links": wiki, "wiki_broken": wiki_broken, "examples": examples}
 
 

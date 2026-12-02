@@ -96,6 +96,23 @@ class RelinkTests(unittest.TestCase):
         self.assertEqual((report["wiki_links"], report["wiki_broken"]), (4, 1))
         self.assertEqual(report["examples"], ["a.md → [[gone]]"])
 
+    def test_check_accepts_explicit_archive_paths_and_rejects_missing_ones(self) -> None:
+        from kb_relink import check_links
+        with tempfile.TemporaryDirectory() as folder:
+            vault = Path(folder) / "P-001_示例公司知识库"
+            arch = vault / "05_数据与审核/60_版本归档/10_正式知识历史/20261118-151601"
+            arch.mkdir(parents=True)
+            (arch / "00_版本说明.md").write_text("# 版本说明\n", encoding="utf-8")
+            (vault / "01_工作台").mkdir(parents=True)
+            (vault / "01_工作台/30_版本与变更入口.md").write_text(
+                "- 归档：[[P-001_示例公司知识库/05_数据与审核/60_版本归档/10_正式知识历史/20261118-151601/00_版本说明|版本说明]]\n"
+                "- 缺失：[[P-001_示例公司知识库/05_数据与审核/60_版本归档/10_正式知识历史/20261118-999999/00_版本说明|缺失]]\n",
+                encoding="utf-8",
+            )
+            report = check_links(vault)
+        self.assertEqual((report["wiki_links"], report["wiki_broken"]), (2, 1))
+        self.assertEqual(report["examples"], ["01_工作台/30_版本与变更入口.md → [[00_版本说明]]"])
+
 
 if __name__ == "__main__":
     unittest.main()
