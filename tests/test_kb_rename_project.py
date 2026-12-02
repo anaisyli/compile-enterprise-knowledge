@@ -34,12 +34,15 @@ class RenameProjectTests(unittest.TestCase):
             encoding="utf-8",
         )
         (source / "说明书.md").write_text("# 说明书\n\n## 第 1 页\n\n> 🕒 待客户确认（P-010-CUS-001.1）\n", encoding="utf-8")
+        (source / "其他-P-010-CUS-002-客户答复.md").write_text("# 客户答复\n\n确认口径。\n", encoding="utf-8")
         (ledger / "01_待客户补充事项.md").write_text(
             "# 待客户补充事项\n\n- 项目ID：P-010\n\n### P-010-CUS-001｜参数核实\n",
             encoding="utf-8",
         )
         (vault / "03_正式知识/10_客户知识/10_公司概述/公司-概况.md").write_text(
-            "# 公司概况\n\n- 口径 [[P-010_示例公司知识库/05_数据与审核/30_异常与待决定/10_待客户补充/01_待客户补充事项#P-010-CUS-001｜参数核实|客户确认 P-010-CUS-001.1]]\n",
+            "# 公司概况\n\n"
+            "- 口径 [[P-010_示例公司知识库/05_数据与审核/30_异常与待决定/10_待客户补充/01_待客户补充事项#P-010-CUS-001｜参数核实|客户确认 P-010-CUS-001.1]]\n"
+            "- 原件 [[P-010_示例公司知识库/02_源资料/10_净化原文/公司资料/其他-P-010-CUS-002-客户答复|答复原件]]\n",
             encoding="utf-8",
         )
         (archive / "old.md").write_text("归档快照：P-010-CUS-001 保留原编号 [[P-010_示例公司知识库/02_源资料/10_净化原文/公司资料/说明书]]\n", encoding="utf-8")
@@ -118,6 +121,7 @@ class RenameProjectTests(unittest.TestCase):
 
             overview_page = (new_vault / "03_正式知识/10_客户知识/10_公司概述/公司-概况.md").read_text(encoding="utf-8")
             self.assertIn("[[P-001_示例公司知识库/05_数据与审核/30_异常与待决定/10_待客户补充/01_待客户补充事项#P-001-CUS-001｜参数核实|客户确认 P-001-CUS-001.1]]", overview_page)
+            self.assertIn("[[P-001_示例公司知识库/02_源资料/10_净化原文/公司资料/其他-P-010-CUS-002-客户答复|答复原件]]", overview_page)
 
             info = (new_vault / "01_工作台/10_项目基础信息.md").read_text(encoding="utf-8")
             self.assertIn("- 项目ID：P-001", info)
