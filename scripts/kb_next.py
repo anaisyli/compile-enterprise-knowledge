@@ -808,7 +808,8 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
             "plan_generated": bool(plan_digest and load_json(plan_path).get("package_digests") == manifests),
             "instruction": (
                 "先运行 kb_next.py plan（只算页数和自动分流，不提取）；如有未决定的 D 类文件，AI 快速初判建议捞回/丢弃/问客户；"
-                "把分流表、总页数、D 类建议和未处理文件清点一次给用户确认，用户同意后运行 kb_next.py apply-plan。"
+                "必须附上 04_知识库构建/stage1-plan.md 完整路径，并在回复里直接列出逐文件分流明细表（含文件名、页数、推荐引擎、改判理由）、"
+                "D 类初判明细表、未处理/特殊文件清点与执行节奏建议给用户确认（禁止只给几句话摘要），用户同意后运行 kb_next.py apply-plan。"
             ),
             "next_chat_prompt": next_prompt("阶段 2：批量提取"),
         }
