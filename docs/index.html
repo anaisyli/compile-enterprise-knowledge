@@ -1,0 +1,1835 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>企业知识库 Skill 使用 SOP（面向优化师）</title>
+  <style>
+    :root {
+      --bg: #f5f7fa;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --primary: #2563eb;
+      --primary-light: #eff6ff;
+      --primary-border: #bfdbfe;
+      --green: #059669;
+      --green-bg: #ecfdf5;
+      --green-border: #a7f3d0;
+      --amber: #b45309;
+      --amber-bg: #fffbeb;
+      --amber-border: #fde68a;
+      --red: #b91c1c;
+      --red-bg: #fef2f2;
+      --red-border: #fecaca;
+      --teal: #0f766e;
+      --teal-bg: #f0fdfa;
+      --teal-border: #99f6e4;
+      --code-bg: #0f172a;
+      --code-text: #e2e8f0;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 6px 18px rgba(15, 23, 42, 0.03);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      font-size: 15px;
+    }
+
+    a { color: var(--primary); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 0.87em;
+      background: #f1f5f9;
+      color: #0f172a;
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid #e2e8f0;
+      word-break: break-word;
+    }
+
+    /* Top bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      color: var(--text);
+      flex-wrap: wrap;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--primary-light);
+      color: var(--primary);
+      border: 1px solid var(--primary-border);
+      white-space: nowrap;
+    }
+    .badge.green {
+      background: var(--green-bg);
+      color: var(--green);
+      border-color: var(--green-border);
+    }
+    .badge.teal {
+      background: var(--teal-bg);
+      color: var(--teal);
+      border-color: var(--teal-border);
+    }
+    .badge.amber {
+      background: var(--amber-bg);
+      color: var(--amber);
+      border-color: var(--amber-border);
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--text-secondary);
+      flex-wrap: wrap;
+    }
+    .btn-ghost {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      transition: all 0.15s;
+    }
+    .btn-ghost:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+      background: var(--surface-soft);
+    }
+
+    /* Layout */
+    .layout {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 24px;
+      display: grid;
+      grid-template-columns: 256px minmax(0, 1fr);
+      gap: 28px;
+      align-items: start;
+    }
+
+    /* Sidebar TOC */
+    .sidebar {
+      position: sticky;
+      top: 74px;
+      max-height: calc(100vh - 96px);
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: var(--shadow);
+    }
+    .sidebar-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin: 0 0 10px;
+    }
+    .toc {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .toc a {
+      display: block;
+      padding: 6px 10px;
+      border-radius: 8px;
+      color: var(--text-secondary);
+      font-size: 13.5px;
+      font-weight: 500;
+      transition: all 0.15s;
+    }
+    .toc a:hover {
+      background: var(--surface-soft);
+      color: var(--text);
+      text-decoration: none;
+    }
+    .toc a.active {
+      background: var(--primary-light);
+      color: var(--primary);
+      font-weight: 600;
+    }
+    .toc .toc-sub {
+      padding-left: 22px;
+      font-size: 12.5px;
+      font-weight: 400;
+    }
+
+    /* Main content */
+    .main {
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+      min-width: 0;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px 28px;
+      box-shadow: var(--shadow);
+      scroll-margin-top: 76px;
+    }
+    .card [id] {
+      scroll-margin-top: 76px;
+    }
+    .hero {
+      background: linear-gradient(135deg, #ffffff 0%, #f0f6ff 100%);
+      border-color: var(--primary-border);
+    }
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: 26px;
+      line-height: 1.3;
+      letter-spacing: -0.01em;
+    }
+    .hero p {
+      margin: 0;
+      color: var(--text-secondary);
+    }
+    .hero-meta {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* Quick fill bar */
+    .quickfill {
+      background: #f8fafc;
+      border: 1px dashed var(--primary-border);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+    }
+    .quickfill-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .quickfill-title {
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--text);
+    }
+    .quickfill-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+    }
+    .field input {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      font-size: 13px;
+      background: #fff;
+      color: var(--text);
+      outline: none;
+    }
+    .field input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    /* Visual Flow Diagram */
+    .flow-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: stretch;
+      gap: 8px;
+      margin: 14px 0 18px;
+      padding: 14px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .flow-node {
+      flex: 1 1 130px;
+      min-width: 125px;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      color: var(--text);
+      transition: all 0.15s;
+    }
+    .flow-node:hover {
+      border-color: var(--primary);
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.12);
+      text-decoration: none;
+      transform: translateY(-1px);
+    }
+    .flow-node.optional {
+      border-style: dashed;
+      background: #fafafa;
+    }
+    .flow-stage {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--primary);
+    }
+    .flow-node.optional .flow-stage { color: var(--teal); }
+    .flow-title {
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+    .flow-role {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      line-height: 1.35;
+    }
+    .flow-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+      font-weight: 700;
+      font-size: 14px;
+      padding: 0 2px;
+      user-select: none;
+    }
+    .flow-back-note {
+      width: 100%;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      padding-top: 6px;
+      border-top: 1px dashed var(--border);
+      margin-top: 4px;
+    }
+
+    /* Checklist */
+    .progress-wrap {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .progress-bar {
+      flex: 1;
+      height: 8px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--green);
+      transition: width 0.25s ease;
+    }
+    .progress-text {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .checklist {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .checklist li label {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.15s;
+      background: #fff;
+    }
+    .checklist li label:hover { background: var(--surface-soft); }
+    .checklist input[type="checkbox"] {
+      margin-top: 4px;
+      width: 16px;
+      height: 16px;
+      accent-color: var(--green);
+      flex-shrink: 0;
+    }
+    .checklist li.done label {
+      background: var(--green-bg);
+      border-color: var(--green-border);
+      color: #065f46;
+    }
+    .checklist li.done > label > span { text-decoration: line-through; opacity: 0.85; }
+
+    /* Headings & Sections */
+    .step-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3px 10px;
+      border-radius: 8px;
+      background: var(--primary);
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .step-num.once { background: #64748b; }
+    .step-num.end { background: var(--teal); }
+    .step-num.warn { background: var(--amber); }
+    h2 {
+      margin: 0;
+      font-size: 20px;
+      line-height: 1.35;
+    }
+    h3 {
+      margin: 22px 0 10px;
+      font-size: 16px;
+      color: var(--text);
+      border-left: 3px solid var(--primary);
+      padding-left: 10px;
+    }
+    h4 {
+      margin: 16px 0 8px;
+      font-size: 14.5px;
+      color: var(--text-secondary);
+    }
+    p { margin: 8px 0 12px; }
+    ul, ol { margin: 8px 0 12px; padding-left: 20px; }
+    li { margin: 5px 0; }
+
+    .meta-line {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      padding: 10px 14px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+      margin-bottom: 14px;
+    }
+    .meta-line strong { color: var(--text); }
+
+    /* Callouts */
+    .callout {
+      padding: 13px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      margin: 14px 0;
+      font-size: 14px;
+    }
+    .callout.info {
+      background: var(--primary-light);
+      border-color: var(--primary-border);
+    }
+    .callout.warn {
+      background: var(--amber-bg);
+      border-color: var(--amber-border);
+      color: #78350f;
+    }
+    .callout.danger {
+      background: var(--red-bg);
+      border-color: var(--red-border);
+      color: #7f1d1d;
+    }
+    .callout.ok {
+      background: var(--green-bg);
+      border-color: var(--green-border);
+      color: #064e3b;
+    }
+
+    /* Prompt boxes with copy button */
+    .prompt-box {
+      position: relative;
+      margin: 10px 0 16px;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid #1e293b;
+      background: var(--code-bg);
+    }
+    .prompt-box.light-quote {
+      border: 1px solid var(--primary-border);
+      background: #f8fafc;
+    }
+    .prompt-box.light-quote .prompt-bar {
+      background: #e0ecff;
+      color: #1e3a8a;
+    }
+    .prompt-box.light-quote pre {
+      color: var(--text);
+      font-family: inherit;
+    }
+    .prompt-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 14px;
+      background: #1e293b;
+      color: #94a3b8;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .copy-btn {
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .copy-btn:hover { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .copy-btn.copied { background: var(--green); border-color: var(--green); color: #fff; }
+    .copy-btn.inline {
+      background: var(--surface-soft);
+      color: var(--text-secondary);
+      border-color: var(--border-strong);
+      padding: 3px 9px;
+      font-size: 12px;
+    }
+    .copy-btn.inline:hover {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .prompt-box pre {
+      margin: 0;
+      padding: 14px 16px;
+      color: var(--code-text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13.5px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* Tables */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      margin: 12px 0;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      background: #fff;
+    }
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface-soft);
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+    }
+    tr:last-child td { border-bottom: none; }
+    .prompt-cell {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .prompt-cell pre.inline-tpl {
+      margin: 0;
+      font-family: inherit;
+      font-size: 13.5px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--text);
+      flex: 1;
+    }
+
+    /* Scoped Tabs */
+    .tab-group { margin: 12px 0; }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin: 10px 0 12px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--text-secondary);
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .tab-btn:hover { border-color: var(--border-strong); color: var(--text); }
+    .tab-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .redline-list {
+      list-style: none;
+      padding: 0;
+      margin: 10px 0 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .redline-list li {
+      margin: 0;
+      padding: 12px 14px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--amber);
+      border-radius: 9px;
+      font-size: 14px;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 13px;
+      padding: 12px 0 36px;
+    }
+
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; padding: 14px; }
+      .sidebar { position: static; max-height: none; }
+      .quickfill-grid { grid-template-columns: 1fr; }
+      .card { padding: 18px; }
+      .flow-arrow { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span>📚 企业知识库 Skill 使用 SOP</span>
+        <span class="badge">面向优化师</span>
+        <span class="badge green">7 步全流程指南</span>
+      </div>
+      <div class="topbar-actions">
+        <a href="https://github.com/anaisyli/compile-enterprise-knowledge" target="_blank" rel="noopener">compile-enterprise-knowledge</a>
+        <span>·</span>
+        <a href="https://github.com/anaisyli/customer-confirmation-webpage" target="_blank" rel="noopener">customer-confirmation-webpage</a>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <p class="sidebar-title">SOP 导航目录</p>
+      <ul class="toc" id="toc">
+        <li><a href="#overview" class="active">一、全流程总览与速查</a></li>
+        <li><a href="#skill-1">1 · 资料收集清单</a></li>
+        <li><a href="#skill-2">2 · 建库前资料缺口体检</a></li>
+        <li><a href="#skill-3">3 · 原始资料初筛</a></li>
+        <li><a href="#skill-4">4 · 全量建库与日常维护</a></li>
+        <li><a href="#skill-4-env" class="toc-sub">4.1 建库前环境准备（1次）</a></li>
+        <li><a href="#skill-4-vault" class="toc-sub">4.2 知识库目录内容</a></li>
+        <li><a href="#skill-4-next" class="toc-sub">4.3 5 个磁盘断点建库</a></li>
+        <li><a href="#skill-4-maint" class="toc-sub">4.4 日常维护与月度体检</a></li>
+        <li><a href="#skill-4-share" class="toc-sub">4.5 共享盘分工与修链接</a></li>
+        <li><a href="#skill-5">5 · 离线决策网页（阶段 4）</a></li>
+        <li><a href="#writing">6 · 接入写作与日常写作</a></li>
+        <li><a href="#restore">7 · 降AI还原与知识复核</a></li>
+        <li><a href="#redlines">四、协作注意事项与红线</a></li>
+      </ul>
+    </aside>
+
+    <main class="main">
+      <!-- Hero -->
+      <section class="card hero">
+        <h1>企业知识库 Skill 使用 SOP（面向优化师）</h1>
+        <p>
+          <strong>协作模式：</strong>常规项目由<strong>优化师</strong>自主完成初筛、全量建库、客户确认与日常维护；复杂项目由<strong>知识库专员</strong>建库交付（优化师修链接后使用）。知识库专员同时负责环境排障、Skill 规则迭代与大项目抽检兜底。
+        </p>
+        <div class="hero-meta">
+          <span class="badge">文档对象：优化师</span>
+          <span class="badge teal">编写视角：知识库专员</span>
+          <span class="badge green">支持一键填入项目路径并复制全部 Prompt</span>
+        </div>
+      </section>
+
+      <!-- Quick Fill -->
+      <section class="quickfill">
+        <div class="quickfill-head">
+          <span class="quickfill-title">⚡ 项目参数快捷填入（选填：输入后下方所有 Prompt 实时替换，仅保存在本机浏览器）</span>
+          <button type="button" class="btn-ghost" id="clearVarsBtn">清空重填</button>
+        </div>
+        <div class="quickfill-grid">
+          <div class="field">
+            <label for="varWebsite">客户官网</label>
+            <input id="varWebsite" type="text" placeholder="如：https://www.example.com" />
+          </div>
+          <div class="field">
+            <label for="varProject">项目名</label>
+            <input id="varProject" type="text" placeholder="如：示例公司（替换 &lt;项目名&gt;）" />
+          </div>
+          <div class="field">
+            <label for="varPackage">初筛包路径</label>
+            <input id="varPackage" type="text" placeholder="如：D:\SEO-Runs\示例公司\02_初筛包" />
+          </div>
+          <div class="field">
+            <label for="varVault">知识库路径</label>
+            <input id="varVault" type="text" placeholder="如：D:\Obsidian\P-001_示例公司知识库" />
+          </div>
+          <div class="field">
+            <label for="varWriter">写作 Skill 名称</label>
+            <input id="varWriter" type="text" placeholder="如：seo-blog-writer" />
+          </div>
+          <div class="field">
+            <label for="varOut">文章交付输出目录</label>
+            <input id="varOut" type="text" placeholder="如：D:\Articles\示例公司" />
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 1: Overview -->
+      <section class="card" id="overview">
+        <div class="step-header">
+          <span class="step-num">全流程总览</span>
+          <h2>一、全流程总览与角色分工</h2>
+        </div>
+
+        <div class="flow-wrap" aria-label="全流程交互流程图">
+          <a class="flow-node" href="#skill-1">
+            <span class="flow-stage">1. 资料收集清单</span>
+            <span class="flow-title">generate-enterprise-knowledge-checklist</span>
+            <span class="flow-role">【优化师】</span>
+          </a>
+          <div class="flow-arrow">→</div>
+          <a class="flow-node" href="#skill-2">
+            <span class="flow-stage">2. 资料缺口体检</span>
+            <span class="flow-title">audit-enterprise-knowledge</span>
+            <span class="flow-role">【优化师】</span>
+          </a>
+          <div class="flow-arrow">→</div>
+          <a class="flow-node" href="#skill-3">
+            <span class="flow-stage">3. 原始资料初筛</span>
+            <span class="flow-title">prepare-seo-knowledge-materials</span>
+            <span class="flow-role">【业务线下 / 常规优化师 / 复杂专员】</span>
+          </a>
+          <div class="flow-arrow">→</div>
+          <a class="flow-node" href="#skill-4">
+            <span class="flow-stage">4. 全量建库与维护</span>
+            <span class="flow-title">compile-enterprise-knowledge</span>
+            <span class="flow-role">【常规自建 / 复杂交付+修链接】</span>
+          </a>
+          <div class="flow-arrow">→</div>
+          <a class="flow-node" href="#skill-5">
+            <span class="flow-stage">5. 客户确认网页</span>
+            <span class="flow-title">customer-confirmation-webpage</span>
+            <span class="flow-role">【优化师收发回填 / 复杂专员协助】</span>
+          </a>
+          <div class="flow-arrow">→</div>
+          <a class="flow-node" href="#writing">
+            <span class="flow-stage">6. 接入写作与日常写作</span>
+            <span class="flow-title">任意写作 Skill + writer-guide.md</span>
+            <span class="flow-role">【优化师】</span>
+          </a>
+          <div class="flow-arrow">⇢</div>
+          <a class="flow-node optional" href="#restore">
+            <span class="flow-stage">7. 降AI后还原（可选）</span>
+            <span class="flow-title">restore-humanized-article</span>
+            <span class="flow-role">【优化师】</span>
+          </a>
+          <div class="flow-back-note">
+            🔁 步骤 5 回传客户 <code>JSON / CSV</code> 后使用 <code>--from guard</code> 回到步骤 4 刷新正式知识库；点击上方任意环节可直接跳转详解。
+          </div>
+        </div>
+
+        <h3>全流程 Skill 速查表</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>阶段</th>
+                <th>Skill 名称</th>
+                <th>主要使用者</th>
+                <th>核心用途</th>
+                <th>产出物 / 交接物</th>
+                <th>GitHub 仓库</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>1. 资料收集</strong></td>
+                <td><code>generate-enterprise-knowledge-checklist</code></td>
+                <td><strong>优化师</strong></td>
+                <td>根据客户官网所属行业生成资料收集清单，让客户照单准备资料</td>
+                <td>Word 版资料收集清单</td>
+                <td><a href="https://github.com/anaisyli/generate-enterprise-knowledge-checklist" target="_blank" rel="noopener">查看仓库</a></td>
+              </tr>
+              <tr>
+                <td><strong>2. 资料收集</strong></td>
+                <td><code>audit-enterprise-knowledge</code></td>
+                <td><strong>优化师</strong></td>
+                <td>正式建库前，对客户现有资料+官网做缺口与可读取性体检</td>
+                <td>网页版缺口体检报告（内部看）</td>
+                <td><a href="https://github.com/anaisyli/audit-enterprise-knowledge" target="_blank" rel="noopener">查看仓库</a></td>
+              </tr>
+              <tr>
+                <td><strong>3. 资料初筛</strong></td>
+                <td><code>prepare-seo-knowledge-materials</code></td>
+                <td><strong>业务人员</strong>（线下邮箱初筛）<br /><strong>优化师</strong>（常规项目统一初筛）<br /><strong>知识库专员</strong>（复杂项目兜底）</td>
+                <td>业务线下取料筛完带回初筛包；优化师合并客户直发资料统一初筛</td>
+                <td>标准 <code>02_初筛包</code></td>
+                <td><a href="https://github.com/anaisyli/prepare-seo-knowledge-materials" target="_blank" rel="noopener">查看仓库</a></td>
+              </tr>
+              <tr>
+                <td><strong>4. 全量建库</strong></td>
+                <td><code>compile-enterprise-knowledge</code></td>
+                <td><strong>优化师</strong>（常规项目自建/维护）<br /><strong>知识库专员</strong>（复杂项目建库交付）</td>
+                <td><code>kb_next.py</code> 5 个磁盘断点 + Agent 自定节奏建库（小项目直通、大项目分段）+ 月度维护（专员交付时修链接）</td>
+                <td><code>02_初筛包</code> + Obsidian 知识库</td>
+                <td><a href="https://github.com/anaisyli/compile-enterprise-knowledge" target="_blank" rel="noopener">查看仓库</a></td>
+              </tr>
+              <tr>
+                <td><strong>5. 离线决策网页</strong></td>
+                <td><code>customer-confirmation-webpage</code></td>
+                <td><strong>优化师</strong>（常规项目收发/回填）<br /><strong>知识库专员</strong>（复杂项目协助）</td>
+                <td>双模式硬隔离：生成<strong>内部待办决策页</strong>（<code>--mode internal</code>）与<strong>客户确认页</strong>（<code>--mode customer</code>），导出 JSON/CSV 回填知识库</td>
+                <td><code>内部决策/</code> HTML ↔ <code>governance-decisions.json</code><br /><code>交付客户/</code> HTML ↔ 客户 JSON/CSV</td>
+                <td><a href="https://github.com/anaisyli/customer-confirmation-webpage" target="_blank" rel="noopener">查看仓库</a></td>
+              </tr>
+              <tr>
+                <td><strong>6. 写作应用</strong></td>
+                <td>任意写作 Skill（接入 <code>writer-guide.md</code>）</td>
+                <td><strong>优化师</strong></td>
+                <td>一次性接入知识库后，日常按大纲自动取料、写作、标引用与核对</td>
+                <td>纯净文章交付包 + 知识库写作记录与引用追溯</td>
+                <td>复用 <a href="https://github.com/anaisyli/compile-enterprise-knowledge" target="_blank" rel="noopener">compile-enterprise-knowledge</a></td>
+              </tr>
+              <tr>
+                <td><strong>7. 降AI后还原</strong></td>
+                <td><code>restore-humanized-article</code></td>
+                <td><strong>优化师</strong></td>
+                <td>把 Phrasly 等工具降AI后的 DOCX 套回原文骨架与链接，对照资料包找回走样知识点，出两版+质量报告，定稿后同步更新写作记录与台账</td>
+                <td><code>最小改动版</code> &amp; <code>整句回原文版</code> DOCX + <code>质量报告.md</code> / <code>修改说明.md</code></td>
+                <td><a href="https://github.com/anaisyli/restore-humanized-article" target="_blank" rel="noopener">查看仓库</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Skill 1 -->
+      <section class="card" id="skill-1">
+        <div class="step-header">
+          <span class="step-num">Skill 1</span>
+          <h2>生成客户资料收集清单（资料收集阶段）</h2>
+        </div>
+        <div class="meta-line">
+          <span><strong>Skill 名称：</strong><code>generate-enterprise-knowledge-checklist</code></span>
+          <span><strong>使用角色：</strong>优化师</span>
+          <span><strong>推荐工具：</strong>优先使用 <strong>Codex</strong>（WorkBuddy 实测质量尚不太稳定）</span>
+          <span><strong>仓库：</strong><a href="https://github.com/anaisyli/generate-enterprise-knowledge-checklist" target="_blank" rel="noopener">GitHub ↗</a></span>
+        </div>
+
+        <h3>1. 它是什么 / 能力边界</h3>
+        <ul>
+          <li>根据客户官网识别行业与产品结构，生成一份可发给客户的 <strong>Word 版行业知识库资料收集清单</strong>，用于引导客户准备资料。</li>
+          <li><strong>注意边界</strong>：本 Skill <strong>仅用于生成资料收集清单</strong>，不是直接生成完整的行业知识库。</li>
+        </ul>
+
+        <h3>2. 操作步骤与 Prompt</h3>
+        <p><strong>第一步：生成 Word 清单</strong> — 安装 Skill 后，输入客户官网地址即可生成 Word 清单。如果手头有<strong>产品分类截图、产品目录</strong>等资料，建议一并提供，帮助 AI 更准确地整理产品分类。</p>
+        <div class="prompt-box">
+          <div class="prompt-bar">
+            <span>Prompt · 第一步：生成 Word 清单</span>
+            <button type="button" class="copy-btn">复制</button>
+          </div>
+          <pre data-template="根据官网〈客户官网地址〉生成企业知识库资料清单。">根据官网〈客户官网地址〉生成企业知识库资料清单。</pre>
+        </div>
+
+        <p><strong>第二步：用 ChatGPT 审核清单（强烈建议）</strong> — 清单生成后，建议将 Word 文件直接上传给 <strong>ChatGPT</strong> 审核一遍，重点排查行业知识准确性、英文术语规范及标题编号问题。</p>
+        <div class="prompt-box">
+          <div class="prompt-bar">
+            <span>Prompt · 第二步：上传 Word 给 ChatGPT 审核</span>
+            <button type="button" class="copy-btn">复制</button>
+          </div>
+          <pre data-template="请审核这份【填写行业名称】行业知识库资料清单，重点检查以下问题：
+1. 行业适配性：是否存在不适用于该行业的通用知识、资料收集要求或其他不相关内容。
+2. 基础语言错误：是否存在中英文拼写、语法、标点、语病或编号标注错误。
+3. 专业术语：英文行业术语、产品名称及专业表达是否准确、规范，是否存在误译或术语不统一的问题。
+4. 专业知识准确性：是否存在不符合该行业实际情况的技术描述、产品分类、应用场景或其他专业知识错误。
+5. 文档结构：标题层级是否规范，章节编号是否连续，目录与正文是否一致，有无重复、遗漏或层级混乱的问题。
+请逐项列出发现的问题，注明原文位置、问题原因及修改建议；对于无法确认的专业内容，请标记为“待确认”，不要自行编造或补充未经核实的信息。不要直接重写全文。">请审核这份【填写行业名称】行业知识库资料清单，重点检查以下问题：
+1. 行业适配性：是否存在不适用于该行业的通用知识、资料收集要求或其他不相关内容。
+2. 基础语言错误：是否存在中英文拼写、语法、标点、语病或编号标注错误。
+3. 专业术语：英文行业术语、产品名称及专业表达是否准确、规范，是否存在误译或术语不统一的问题。
+4. 专业知识准确性：是否存在不符合该行业实际情况的技术描述、产品分类、应用场景或其他专业知识错误。
+5. 文档结构：标题层级是否规范，章节编号是否连续，目录与正文是否一致，有无重复、遗漏或层级混乱的问题。
+请逐项列出发现的问题，注明原文位置、问题原因及修改建议；对于无法确认的专业内容，请标记为“待确认”，不要自行编造或补充未经核实的信息。不要直接重写全文。</pre>
+        </div>
+
+        <p><strong>第三步：修改并发送客户</strong> — 根据 ChatGPT 的审核意见修改完善清单，确认没有明显问题后即可发给客户准备资料。</p>
+      </section>
+
+      <!-- Skill 2 -->
+      <section class="card" id="skill-2">
+        <div class="step-header">
+          <span class="step-num">Skill 2</span>
+          <h2>建库前资料缺口体检（资料收集阶段）</h2>
+        </div>
+        <div class="meta-line">
+          <span><strong>Skill 名称：</strong><code>audit-enterprise-knowledge</code></span>
+          <span><strong>使用角色：</strong>优化师</span>
+          <span><strong>实测工具：</strong>已在 <strong>WorkBuddy</strong> 实测可用（也支持 Codex / Claude Code）</span>
+          <span><strong>仓库：</strong><a href="https://github.com/anaisyli/audit-enterprise-knowledge" target="_blank" rel="noopener">GitHub ↗</a></span>
+        </div>
+
+        <h3>1. 它是什么 / 能力边界</h3>
+        <p>用于<strong>正式整理知识库之前的前期辅助检查</strong>，主要完成四项工作：</p>
+        <ol>
+          <li><strong>模块覆盖度检查</strong>：按照公司概述、产品介绍、解决方案、合作案例、行业知识、FAQ 等模块，检查现有资料覆盖情况，识别<strong>已具备 / 比较薄弱 / 存在缺口</strong>的模块。</li>
+          <li><strong>待办与风险整理</strong>：整理需要客户进一步确认或补充的内容（CUS），以及需要内部判断的风险和问题（ANM）。</li>
+          <li><strong>不可读文件识别</strong>：识别目前无法自动读取或处理的源文件（无法 OCR 的扫描件/图片、未转写视频、压缩包、设计稿等），列出具体文件及原因（MAT）。</li>
+          <li><strong>输出网页报告</strong>：自动生成一份<strong>网页形式的检查报告</strong>，方便快速评估客户资料完整度及后续处理事项。</li>
+        </ol>
+        <div class="callout warn">
+          <strong>注意边界：</strong>
+          <ul style="margin-bottom:0">
+            <li>本 Skill <strong>不会直接修改客户原始资料</strong>，也<strong>不会自动完成正式建库</strong>。</li>
+            <li>生成的网页报告属于<strong>内部材料</strong>（包含资料路径与原文摘录），<strong>不要直接发给客户</strong>；如需追问客户，仅整理其中的 CUS 问题清单即可。</li>
+          </ul>
+        </div>
+
+        <h3>2. 常用 Prompt 示例（按项目情况选用）</h3>
+        <div class="tab-group">
+          <div class="tabs">
+            <button type="button" class="tab-btn active" data-tab="audit-common">最常用组合</button>
+            <button type="button" class="tab-btn" data-tab="audit-single">只看官网 / 本地 / 多文件夹</button>
+            <button type="button" class="tab-btn" data-tab="audit-cus">补充行业 &amp; 提 CUS 清单</button>
+            <button type="button" class="tab-btn" data-tab="audit-special">跳过 OCR / JS 官网</button>
+          </div>
+
+          <div class="tab-panel active" id="audit-common">
+            <p><strong>本地资料 + 官网一起体检（最常用）：</strong></p>
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 本地资料 + 官网体检</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="用 audit-enterprise-knowledge 看一下 D:\客户资料\示例公司 和 https://www.example.com ，出一份缺口报告。">用 audit-enterprise-knowledge 看一下 D:\客户资料\示例公司 和 https://www.example.com ，出一份缺口报告。</pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="audit-single">
+            <p><strong>只看官网：</strong></p>
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 只看官网</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="帮我看看 https://www.example.com 做知识库还缺什么，出个网页报告。">帮我看看 https://www.example.com 做知识库还缺什么，出个网页报告。</pre>
+            </div>
+            <p><strong>只看本地资料：</strong></p>
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 只看本地资料</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="D:\客户资料\示例公司 这批资料能建成什么样的知识库？哪些文件读不了？">D:\客户资料\示例公司 这批资料能建成什么样的知识库？哪些文件读不了？</pre>
+            </div>
+            <p><strong>多个文件夹 + 官网一起体检：</strong></p>
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 多文件夹 + 官网</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="把 D:\客户资料\画册、D:\客户资料\邮件附件 和官网 https://www.example.com 一起做个知识库体检。">把 D:\客户资料\画册、D:\客户资料\邮件附件 和官网 https://www.example.com 一起做个知识库体检。</pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="audit-cus">
+            <p><strong>补充行业与公司名（判断更精准）：</strong></p>
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 补充行业与重点参数</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="这是一家【行业/公司类型】，公司叫“【公司名】”，参数要看【型号、材质、公差等重点】。资料在 D:\客户资料\示例公司，官网 https://www.example.com ，做个缺口分析。">这是一家【行业/公司类型】，公司叫“【公司名】”，参数要看【型号、材质、公差等重点】。资料在 D:\客户资料\示例公司，官网 https://www.example.com ，做个缺口分析。</pre>
+            </div>
+            <p><strong>直接提取要发给客户的问题清单：</strong></p>
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 提取 CUS 问题清单</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="按 audit-enterprise-knowledge 的结果，把 CUS 里要问客户的问题整理成一张清单，我要发给客户。">按 audit-enterprise-knowledge 的结果，把 CUS 里要问客户的问题整理成一张清单，我要发给客户。</pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="audit-special">
+            <p><strong>扫描件/图片较多，想快速跳过 OCR 或限制页数：</strong></p>
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 跳过 OCR 快速预览</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="资料里扫描件和图片很多，OCR 最多识别 800 页。
+这次不用做 OCR，先快速看一下。">资料里扫描件和图片很多，OCR 最多识别 800 页。
+这次不用做 OCR，先快速看一下。</pre>
+            </div>
+            <p><strong>官网是 JS 页面/被拦截，改用浏览器保存的页面：</strong></p>
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 使用本地保存的官网页面</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="官网是 JS 页面，我把页面存在 D:\官网保存 了，用这些页面做体检。">官网是 JS 页面，我把页面存在 D:\官网保存 了，用这些页面做体检。</pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout info">
+          <strong>问题反馈：</strong>如果在实际运行过程中遇到 Bug、报错，或发现检查结果不准确、不合理，随时联系<strong>知识库专员</strong>，专员会根据实际反馈持续排查与优化。
+        </div>
+      </section>
+
+      <!-- Skill 3 -->
+      <section class="card" id="skill-3">
+        <div class="step-header">
+          <span class="step-num">Skill 3</span>
+          <h2>原始资料初筛（资料初筛阶段）</h2>
+        </div>
+        <div class="meta-line">
+          <span><strong>Skill 名称：</strong><code>prepare-seo-knowledge-materials</code></span>
+          <span><strong>使用角色：</strong>业务人员（线下邮箱初筛）+ 优化师（常规项目自筛）；复杂项目交知识库专员</span>
+          <span><strong>仓库：</strong><a href="https://github.com/anaisyli/prepare-seo-knowledge-materials" target="_blank" rel="noopener">GitHub ↗</a></span>
+        </div>
+
+        <h3>1. 协作流转说明</h3>
+        <ol>
+          <li><strong>业务人员（线下取料与初筛）</strong>：线下拜访客户时从客户邮箱中提取文件并筛选，<strong>只把筛好的初筛包带回来发给优化师</strong>。</li>
+          <li><strong>优化师（常规项目自筛 / 复杂项目交专员）</strong>：
+            <ul>
+              <li><strong>常规项目</strong>：将客户直接提供的文件放入 <code>原始资料</code> 文件夹，自己运行本 Skill（完成盘点、A–E 分类、知识点提取、敏感/交易信息标记与一致性校验），输出标准化的 <code>02_初筛包</code>（若业务人员已带回邮箱初筛包，建库时可作为多个 <code>--package</code> 一并传入）。</li>
+              <li><strong>复杂项目</strong>：将业务人员带回的初筛包与客户直发文件一起发给知识库专员统一处理。</li>
+            </ul>
+          </li>
+        </ol>
+        <div class="callout danger">
+          <strong>注意：</strong><code>compile-enterprise-knowledge</code> 强制要求输入必须是通过校验的初筛包，<strong>严禁跳过初筛直接拿客户原始文件夹建库</strong>。
+        </div>
+
+        <h3>2. 优化师自跑初筛 Prompt</h3>
+        <p>把收集到的资料放进 <code>原始资料</code> 文件夹（不用改名、也不用手动分类），直接发下面这段 Prompt：</p>
+        <div class="prompt-box">
+          <div class="prompt-bar"><span>Prompt · 优化师自跑初筛</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="使用 $prepare-seo-knowledge-materials 初筛 D:\SEO-Runs\&lt;项目名&gt;\原始资料。
+我确认，这批资料可以用于本次知识库初筛，范围仅限本次提供的资料。
+整理包输出到 D:\SEO-Runs\&lt;项目名&gt;\02_初筛包，工作文件放在 D:\SEO-Runs\&lt;项目名&gt;\_working。
+不要修改源文件。">使用 $prepare-seo-knowledge-materials 初筛 D:\SEO-Runs\&lt;项目名&gt;\原始资料。
+我确认，这批资料可以用于本次知识库初筛，范围仅限本次提供的资料。
+整理包输出到 D:\SEO-Runs\&lt;项目名&gt;\02_初筛包，工作文件放在 D:\SEO-Runs\&lt;项目名&gt;\_working。
+不要修改源文件。</pre>
+        </div>
+        <div class="callout warn">
+          <strong>提示：</strong>“我确认……范围仅限……”这句授权范围声明<strong>不能省略</strong>，缺少时 Skill 会在读取正文前停下。初筛以校验通过为准；若包含有价值的压缩包（图片、详情页、图纸、规格书等），可再说：“把这几个压缩包解压，筛成补充初筛包”。
+        </div>
+      </section>
+
+      <!-- Skill 4 -->
+      <section class="card" id="skill-4">
+        <div class="step-header">
+          <span class="step-num">Skill 4</span>
+          <h2>全量知识库整理、日常维护与本地交付</h2>
+        </div>
+        <div class="meta-line">
+          <span><strong>Skill 名称：</strong><code>compile-enterprise-knowledge</code></span>
+          <span><strong>常规项目：</strong>优化师按 <code>kb_next.py</code> 5 个断点自主建库与维护</span>
+          <span><strong>复杂项目：</strong>专员建库交付，优化师修链接后使用</span>
+          <span><strong>仓库：</strong><a href="https://github.com/anaisyli/compile-enterprise-knowledge" target="_blank" rel="noopener">GitHub ↗</a></span>
+        </div>
+
+        <h3 id="skill-4-env">1. 建库前一次性环境准备（优化师自建项目首次必做）</h3>
+        <div class="progress-wrap">
+          <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+          <span class="progress-text" id="progressText">0 / 6 已就绪</span>
+          <button type="button" class="btn-ghost" id="resetChecklistBtn">重置勾选</button>
+        </div>
+        <ul class="checklist" id="checklistItems">
+          <li><label><input type="checkbox" data-check="env1" /><span>安装 <strong>Python 3.10+</strong> 并安装 PDF 读取依赖：<code>python -m pip install pymupdf pypdf</code>（PyMuPDF 用于阶段 1 快速扫描、分栏与原页截图）</span></label></li>
+          <li><label><input type="checkbox" data-check="env2" /><span>安装 <strong>LibreOffice</strong>（用于旧版 <code>.xls / .doc / .ppt</code> 及 PPT 截图；非默认路径可设环境变量 <code>LIBREOFFICE_PATH</code> 指向 <code>soffice.exe</code>）</span></label></li>
+          <li><label><input type="checkbox" data-check="env3" /><span>配套安装网页生成 Skill（推荐）：<a href="https://github.com/anaisyli/customer-confirmation-webpage" target="_blank" rel="noopener">customer-confirmation-webpage</a>（阶段 4 生成内嵌原图截图的双网页；未安装时自动降级输出文字清单与 CSV/JSON）</span></label></li>
+          <li><label><input type="checkbox" data-check="env4" /><span>运行 <code>python scripts/check_tools.py</code> 自检确认环境正常（如 Codex 沙盒拦截 LibreOffice，改用本机终端或非沙盒方式运行提取）</span></label></li>
+          <li><label><input type="checkbox" data-check="env5" /><span>配置 <strong>MinerU API Token</strong>（推荐，免费额度，适合类 Word PDF/规格书）：登录 <a href="https://mineru.net/apiManage/token" target="_blank" rel="noopener">mineru.net</a> 创建并记下到期日（<code>YYYY-MM-DD</code>），复制 Token 后双击 <code>scripts/setup_mineru.cmd</code> → 按 Enter → 输入到期日 → <strong>完全重启 Codex / Claude Code</strong></span></label></li>
+          <li><label><input type="checkbox" data-check="env6" /><span>配置 <strong>Reducto API Key</strong>（可选，按页计费，适合 PPT / 画册 / 设计密集 PDF）：登录 <a href="https://studio.reducto.ai/" target="_blank" rel="noopener">studio.reducto.ai</a> 复制 Key 后双击 <code>scripts/setup_reducto.cmd</code> → 按 Enter 校验 → 重启 AI 工具（未配时阶段 1 可说“全部改用 MinerU 免费额度”）</span></label></li>
+        </ul>
+        <div class="callout danger">
+          <strong>安全红线：</strong>Token 和 API Key 只存本机环境变量，<strong>绝不要粘贴进 AI 对话框或发进工作群</strong>。云端上传前必须经过你在阶段 1 明确确认。
+        </div>
+
+        <h3 id="skill-4-vault">2. 全量整理的知识库里可以看什么？</h3>
+        <p>打开 Obsidian 知识库后，建议先看 <code>01_工作台/00_知识库总览.md</code>，主要包含两大核心内容及配套工作区：</p>
+        <ol>
+          <li><strong>源文件的提取文件</strong>：本地与官网净化原文（<code>02_源资料/10_净化原文/</code>，含 <code>官网页面/</code>）、官网快照（<code>02_源资料/30_官网快照/</code>），每份来源页均支持点击“打开原件”直接查看初筛包中的原始文件。</li>
+          <li><strong>正式知识按主题整理出的页面</strong>：客户正式知识页（<code>03_正式知识/10_客户知识/</code>，含不超过 2500 字的 <code>公司-速查卡.md</code>，带 <code>〔n〕</code> 引用编号）、行业外部公共知识页（<code>03_正式知识/20_外部公共知识/</code>，仅作背景不代表客户）。</li>
+          <li><strong>配套入口与台账</strong>：写作入口（<code>01_工作台/写作目录.md</code>）、文章台账与写作记录（<code>04_文章任务/</code>）、建站资料视图（<code>03_正式知识/80_建站资料/</code>）、素材库（<code>03_正式知识/90_素材/</code>，仅存提取转出图片；独立图片/视频/设计稿留在初筛包并登记在《素材索引》和 <code>00_素材清单.csv</code>）及审核台账（<code>05_数据与审核/</code>）。</li>
+        </ol>
+
+        <h3 id="skill-4-next">3. 优化师自建全流程：5 个磁盘断点 + Agent 自定节奏（<code>kb_next.py</code>）</h3>
+        <div class="callout info">
+          <strong>核心机制（省心 + 防长对话失忆）：</strong>
+          <ul style="margin-bottom:0">
+            <li><strong>不用手填运行目录（<code>--out</code>）</strong>：AI 会自动在本机本地盘创建临时目录，发布进知识库后随时可删。</li>
+            <li><strong>5 个阶段是自动落盘的断点，不是死板强制停顿</strong>：阶段 1 确认时，AI 会根据本批资料量和自身能力主动建议执行节奏——小项目一口气直通，中等项目合并几步，大画册/多文件项目分段新开对话防失忆。</li>
+            <li><strong>随时可断点续跑</strong>：如 AI 提示开新对话，或中途超时/断网，新开对话发“万能续跑 Prompt”，脚本从磁盘精确续跑，绝不重来。</li>
+          </ul>
+        </div>
+
+        <div class="tab-group">
+          <div class="tabs">
+            <button type="button" class="tab-btn active" data-tab="build-full">开工建库 Prompt</button>
+            <button type="button" class="tab-btn" data-tab="build-fast">快车道极简版（MVP）</button>
+            <button type="button" class="tab-btn" data-tab="build-resume">万能续跑 Prompt</button>
+            <button type="button" class="tab-btn" data-tab="build-site">开启/更新建站视图</button>
+          </div>
+
+          <div class="tab-panel active" id="build-full">
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 阶段 1 发起完整建库</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="用 compile-enterprise-knowledge 把 &lt;初筛包路径&gt; 建成知识库，官网是 https://www.example.com ，发布到 &lt;知识库路径&gt;。">用 compile-enterprise-knowledge 把 &lt;初筛包路径&gt; 建成知识库，官网是 https://www.example.com ，发布到 &lt;知识库路径&gt;。</pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="build-fast">
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 急着写文章？快车道极简版（--fast）</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="用 compile-enterprise-knowledge 先出极简可用版（--fast），把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的 CUS/MAT/ANM 深度治理与双网页暂缓到二期补全。">用 compile-enterprise-knowledge 先出极简可用版（--fast），把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的 CUS/MAT/ANM 深度治理与双网页暂缓到二期补全。</pre>
+            </div>
+            <p class="callout ok" style="margin-top:0">以后有空补全时说：“把 <code>&lt;知识库路径&gt;</code> 里快车道暂缓的重画册、看图核对和待办治理补全（<code>kb_next.py resume-full</code>）”，旧文件冻结不重提。</p>
+          </div>
+
+          <div class="tab-panel" id="build-resume">
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 分段完成或中途中断后的万能续跑</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="用 compile-enterprise-knowledge 继续推进这个项目：
+- 初筛包：&lt;初筛包路径&gt;
+- 知识库：&lt;知识库路径&gt;">用 compile-enterprise-knowledge 继续推进这个项目：
+- 初筛包：&lt;初筛包路径&gt;
+- 知识库：&lt;知识库路径&gt;</pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="build-site">
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 可选：开启 / 更新建站资料视图</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="给 &lt;知识库路径&gt; 打开（或更新）建站资料视图，先给我看建议的产品清单。">给 &lt;知识库路径&gt; 打开（或更新）建站资料视图，先给我看建议的产品清单。</pre>
+            </div>
+            <p style="font-size:13.5px;color:var(--text-secondary)">如需挑首页图，可再说：<code>从 &lt;知识库路径&gt; 导出首页候选图，挑好后给我确认。</code></p>
+          </div>
+        </div>
+
+        <h4>5 个断点阶段一览（每阶段做什么、你做什么）</h4>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>阶段</th>
+                <th>AI 自动做什么</th>
+                <th>你做什么</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>阶段 1：预检分流与一次确认</strong></td>
+                <td><strong>只判断 + 算总页数</strong>（不提取、不整理）：PPT / 画册 / 横版或设计密集 PDF 默认推 <strong>Reducto</strong>，Word 转的规整 PDF / 规格书默认推 <strong>MinerU（免费）</strong>，Word/Excel/TXT 本地直读；<strong>前置初判全部 D 类文件</strong>；列出《未处理 / 特殊文件清点》并<strong>给出合并/分段执行建议</strong></td>
+                <td>看一眼分流页数、D 类捞回、执行节奏和 5 项建库信息，回 <strong>“同意，按推荐开跑”</strong>（没配 Reducto 可补一句“全部改用 MinerU 免费额度”）</td>
+              </tr>
+              <tr>
+                <td><strong>阶段 2：批量提取与抽块</strong></td>
+                <td>抓官网（如有）+ 跑 MinerU / Reducto API + 抽块生成来源层和待核对页清单（<code>page-check/todo.jsonl</code>）</td>
+                <td>按阶段 1 商定节奏自动衔接，或跑完按提示<strong>新开对话</strong></td>
+              </tr>
+              <tr>
+                <td><strong>阶段 3：看图核对</strong></td>
+                <td>一口气核对完 <code>page-check</code> 全部页面（页多时自动并行），<strong>每 20–30 页增量落盘一次</strong>，中途断了绝不重来</td>
+                <td>按商定节奏自动衔接，或跑完按提示<strong>新开对话</strong></td>
+              </tr>
+              <tr>
+                <td><strong>阶段 4：自动消化待办 + 双网页</strong></td>
+                <td>Agent 自动消化约 90% 的 CUS / MAT / ANM 与待审 D 类，并配合 <code>customer-confirmation-webpage</code> <strong>同时生成“内部待办决策网页 HTML”和“客户确认网页 HTML”</strong></td>
+                <td><strong>详见下方 Skill 5</strong>：内部网页勾选回填（如有）；客户网页单发 HTML 给客户</td>
+              </tr>
+              <tr>
+                <td><strong>阶段 5：整理正式知识与发布</strong></td>
+                <td>按主题逐个写整理页并落盘 + 《公司-速查卡》+ 校验通过 + 独立子 Agent 抽样通读 + 正式发布进 Obsidian + 输出最终《未处理 / 特殊文件清点》</td>
+                <td><strong>收库上线</strong>，接入写作 Skill 开始写文章</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="skill-4-maint">4. 日常维护（含建立月度审核）</h3>
+        <p>知识库上线后，日常迭代直接复制下表对应 Prompt（<strong>长期只需保存初筛包和知识库两样，本地运行目录随时可删</strong>）：</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>日常维护场景</th>
+                <th>直接发给 AI 的 Prompt</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>中途中断 / 断点续跑</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="用 compile-enterprise-knowledge 继续推进这个项目：初筛包 &lt;初筛包路径&gt;，知识库 &lt;知识库路径&gt;。">用 compile-enterprise-knowledge 继续推进这个项目：初筛包 &lt;初筛包路径&gt;，知识库 &lt;知识库路径&gt;。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+              </tr>
+              <tr>
+                <td><strong>快车道（MVP）二期补全</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="把 &lt;知识库路径&gt; 里快车道暂缓的重画册、看图核对和待办治理补全（kb_next.py resume-full）。">把 &lt;知识库路径&gt; 里快车道暂缓的重画册、看图核对和待办治理补全（kb_next.py resume-full）。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+              </tr>
+              <tr>
+                <td><strong>客户补发新资料（增量叠加）</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="先筛选这批新资料，再叠加进 &lt;知识库路径&gt; 重跑发布。">先筛选这批新资料，再叠加进 &lt;知识库路径&gt; 重跑发布。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+              </tr>
+              <tr>
+                <td><strong>回填客户确认回复</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="读回客户回复 &lt;CSV/JSON/XLSX 路径&gt;，先 --dry-run 预演给我看影响范围、未匹配旧编号和待清理缓存，确认后再正式回填并按建议刷新 &lt;知识库路径&gt;。">读回客户回复 &lt;CSV/JSON/XLSX 路径&gt;，先 --dry-run 预演给我看影响范围、未匹配旧编号和待清理缓存，确认后再正式回填并按建议刷新 &lt;知识库路径&gt;。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+              </tr>
+              <tr>
+                <td><strong>回填内部待办决策</strong></td>
+                <td>
+                  <div class="prompt-cell"><pre class="inline-tpl" data-template="读回我导出的 governance-decisions.json（&lt;路径&gt;），先预演，确认后回填并刷新 &lt;知识库路径&gt;。">读回我导出的 governance-decisions.json（&lt;路径&gt;），先预演，确认后回填并刷新 &lt;知识库路径&gt;。</pre><button type="button" class="copy-btn inline">复制</button></div>
+                  <div class="prompt-cell" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border)"><pre class="inline-tpl" data-template="用 undo 撤销刚才那批决策">误操作撤销：用 undo 撤销刚才那批决策</pre><button type="button" class="copy-btn inline">复制</button></div>
+                </td>
+              </tr>
+              <tr>
+                <td><strong>只改整理页 / 补别名 / 改速查卡</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="用 --from curate 重跑 &lt;知识库路径&gt; 的整理层并发布。">用 --from curate 重跑 &lt;知识库路径&gt; 的整理层并发布。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+              </tr>
+              <tr>
+                <td><strong>定点重提某份有问题的文件</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="用 --re-extract &lt;item_id&gt; 只重提这一份文件。">用 --re-extract &lt;item_id&gt; 只重提这一份文件。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+              </tr>
+              <tr>
+                <td><strong>补抓或更新客户官网</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="重新抓取 &lt;知识库路径&gt; 的客户官网；如果是 JS 页面请用浏览器抓取后导入。">重新抓取 &lt;知识库路径&gt; 的客户官网；如果是 JS 页面请用浏览器抓取后导入。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+              </tr>
+              <tr>
+                <td><strong>登记可疑数值写作护栏</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="给 &lt;知识库路径&gt; 登记一个待客户核实数值：&lt;页名&gt; &lt;小板块&gt; &lt;行&gt; 的 &lt;数值&gt; 疑似有误，立刻加写作护栏并进待汇总 CUS。">给 &lt;知识库路径&gt; 登记一个待客户核实数值：&lt;页名&gt; &lt;小板块&gt; &lt;行&gt; 的 &lt;数值&gt; 疑似有误，立刻加写作护栏并进待汇总 CUS。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+              </tr>
+              <tr>
+                <td><strong>按缺口做外部调研 / 抽检</strong></td>
+                <td>
+                  <div class="prompt-cell"><pre class="inline-tpl" data-template="按 &lt;知识库路径&gt; 的缺口做外部调研，先给我看建议清单，我勾选后再查。">按 &lt;知识库路径&gt; 的缺口做外部调研，先给我看建议清单，我勾选后再查。</pre><button type="button" class="copy-btn inline">复制</button></div>
+                  <div class="prompt-cell" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border)"><pre class="inline-tpl" data-template="列出 &lt;知识库路径&gt; 待抽检和过期的外部公共知识。">列出 &lt;知识库路径&gt; 待抽检和过期的外部公共知识。</pre><button type="button" class="copy-btn inline">复制</button></div>
+                </td>
+              </tr>
+              <tr>
+                <td><strong>补写素材说明 / 查原件路径</strong></td>
+                <td>
+                  <div class="prompt-cell"><pre class="inline-tpl" data-template="把 &lt;知识库路径&gt; 里说明还空着的 90_素材 图片逐张看图补写说明和英文名。">把 &lt;知识库路径&gt; 里说明还空着的 90_素材 图片逐张看图补写说明和英文名。</pre><button type="button" class="copy-btn inline">复制</button></div>
+                  <div class="prompt-cell" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border)"><pre class="inline-tpl" data-template="查原件 &lt;知识库文件名或资料编号&gt;（初筛包在 &lt;初筛包路径&gt;）。">查原件 &lt;知识库文件名或资料编号&gt;（初筛包在 &lt;初筛包路径&gt;）。</pre><button type="button" class="copy-btn inline">复制</button></div>
+                </td>
+              </tr>
+              <tr>
+                <td><strong>发布前预览改动</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="先试发布 &lt;知识库路径&gt; 看看（publish_vault.py --dry-run），什么都不要写。">先试发布 &lt;知识库路径&gt; 看看（publish_vault.py --dry-run），什么都不要写。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p><strong>建立月度审核（一键只读体检 / 可配定时自动跑）</strong>：自动检查文章数与平均引用覆盖率、待处理 CUS/MAT/ANM、整理未处理段、外部知识待抽检/过期清单、官网超 31 天提醒、断链与 MinerU Token 到期（只读检查，不自动抓官网）：</p>
+        <div class="prompt-box">
+          <div class="prompt-bar"><span>Prompt · 月度体检（可配每月最后一个周五 10:00 定时任务）</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="用 compile-enterprise-knowledge 对知识库根目录 `&lt;Obsidian知识库根目录&gt;` 做本月月度体检（只读检查，不自动抓官网）：
+- 检查范围：&lt;全部项目 / 或填几个项目编号或公司名，如 P-001、P-002&gt;
+
+请运行 `kb_status.py --vault-root &quot;&lt;Obsidian知识库根目录&gt;&quot;`（若指定了部分项目则加上 `--projects`），完成后给我简明汇报：
+1. 体检总览（共检查几个项目，🔴 需处理 / 🟡 待关注 / 🟢 正常 各几个；如有未匹配的筛选词请指出）；
+2. 逐项列出 🔴 和 🟡 项目的问题重点、负责人与建议动作；
+3. 根目录汇总报告位置（全库为 `月度体检总览_YYYY-MM.md`，部分项目为 `月度体检总览_YYYY-MM_部分项目.md`）。">用 compile-enterprise-knowledge 对知识库根目录 `&lt;Obsidian知识库根目录&gt;` 做本月月度体检（只读检查，不自动抓官网）：
+- 检查范围：&lt;全部项目 / 或填几个项目编号或公司名，如 P-001、P-002&gt;
+
+请运行 `kb_status.py --vault-root "&lt;Obsidian知识库根目录&gt;"`（若指定了部分项目则加上 `--projects`），完成后给我简明汇报：
+1. 体检总览（共检查几个项目，🔴 需处理 / 🟡 待关注 / 🟢 正常 各几个；如有未匹配的筛选词请指出）；
+2. 逐项列出 🔴 和 🟡 项目的问题重点、负责人与建议动作；
+3. 根目录汇总报告位置（全库为 `月度体检总览_YYYY-MM.md`，部分项目为 `月度体检总览_YYYY-MM_部分项目.md`）。</pre>
+        </div>
+
+        <h3 id="skill-4-share">5. 团队存储分工与修复链接（Windows Server / 跨电脑交付）</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>存放位置</th><th>放什么</th><th>说明</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Windows Server 共享盘</strong></td>
+                <td><strong>重建必需</strong>：<code>01_Obsidian知识库/</code>（各项目知识库，含 <code>04_文章任务/</code> 与 <code>70_构建状态/</code>）和 <code>02_项目资料与归档/</code> 里的初筛包；<strong>团队业务归档（建议留痕）</strong>：客户确认 HTML 与回传 JSON/CSV、最终文章交付包</td>
+                <td>全团队共享；月度体检可直接扫 <code>01_Obsidian知识库/</code></td>
+              </tr>
+              <tr>
+                <td><strong>本机本地硬盘（SSD）</strong></td>
+                <td>建库临时运行目录（AI 自动建在本机）、初筛 <code>_working/</code>、临时内部决策/体检 HTML</td>
+                <td><strong>不要把建库临时运行目录建在共享盘上</strong>；正式发布进知识库后随时可删</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p><strong>跨电脑交付 / 换路径时修复链接</strong>（打包发人时可跳过初筛包里的 <code>审计记录/按知识库名字/</code> 避免体积翻倍；放到目标路径后用 Obsidian 打开，发下面 Prompt）：</p>
+        <div class="prompt-box">
+          <div class="prompt-bar"><span>Prompt · 跨电脑交付 / 换路径修复链接</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="用 compile-enterprise-knowledge 这个 skill（先 git pull 到最新版）帮我把一个从别的电脑拷过来的知识库修好链接。
+
+知识库：&lt;知识库路径&gt;
+初筛包：&lt;初筛包路径&gt;（如有多个初筛包，每行填一个）
+
+只做下面三步，不要重建、不要提取、不要改别的文件：
+1. 先试运行（不改东西）：按我上面提供的全部初筛包路径（有几个就传几个 --package）运行：
+   python scripts/kb_relink.py --vault &quot;&lt;知识库路径&gt;&quot; --package &quot;&lt;初筛包路径&gt;&quot; ... --dry-run
+   把输出里的 packages（新旧路径对应）、pages_relinked、originals_linked、problems 告诉我。如果新旧路径对错了，停下问我。
+2. 没问题再正式运行（同一条命令去掉 --dry-run）。它会改链接、重建“打开原件”用的硬链接（SMB 共享盘自动降级为脱敏副本），最后自动检查一遍。
+3. 再单独检查一次：
+   python scripts/kb_relink.py --vault &quot;&lt;知识库路径&gt;&quot; --check
+   告诉我 file_links、broken、wiki_links、wiki_broken 四个数。broken 和 wiki_broken 都应该是 0；不是 0 的话，把 examples 里的例子贴给我，不要自己改文件。">用 compile-enterprise-knowledge 这个 skill（先 git pull 到最新版）帮我把一个从别的电脑拷过来的知识库修好链接。
+
+知识库：&lt;知识库路径&gt;
+初筛包：&lt;初筛包路径&gt;（如有多个初筛包，每行填一个）
+
+只做下面三步，不要重建、不要提取、不要改别的文件：
+1. 先试运行（不改东西）：按我上面提供的全部初筛包路径（有几个就传几个 --package）运行：
+   python scripts/kb_relink.py --vault "&lt;知识库路径&gt;" --package "&lt;初筛包路径&gt;" ... --dry-run
+   把输出里的 packages（新旧路径对应）、pages_relinked、originals_linked、problems 告诉我。如果新旧路径对错了，停下问我。
+2. 没问题再正式运行（同一条命令去掉 --dry-run）。它会改链接、重建“打开原件”用的硬链接（SMB 共享盘自动降级为脱敏副本），最后自动检查一遍。
+3. 再单独检查一次：
+   python scripts/kb_relink.py --vault "&lt;知识库路径&gt;" --check
+   告诉我 file_links、broken、wiki_links、wiki_broken 四个数。broken 和 wiki_broken 都应该是 0；不是 0 的话，把 examples 里的例子贴给我，不要自己改文件。</pre>
+        </div>
+        <div class="callout ok">
+          <strong>验收标准：</strong><code>broken</code> 和 <code>wiki_broken</code> 均为 <code>0</code>；在 Obsidian 中点开任意来源页的“打开原件”能顺利打开即完成。
+        </div>
+      </section>
+
+      <!-- Skill 5 -->
+      <section class="card" id="skill-5">
+        <div class="step-header">
+          <span class="step-num">Skill 5</span>
+          <h2>离线决策网页：内部待办 &amp; 客户确认（对应阶段 4 详解）</h2>
+        </div>
+        <div class="meta-line">
+          <span><strong>Skill 名称：</strong><code>customer-confirmation-webpage</code></span>
+          <span><strong>使用角色：</strong>常规项目由优化师收发与回填；复杂项目由专员协助核验</span>
+          <span><strong>仓库：</strong><a href="https://github.com/anaisyli/customer-confirmation-webpage" target="_blank" rel="noopener">GitHub ↗</a></span>
+        </div>
+
+        <h3>1. 双模式硬隔离总览（严防内部材料误发客户）</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>维度</th>
+                <th>内部待办模式（<code>--mode internal</code>）</th>
+                <th>客户确认模式（<code>--mode customer</code>，默认）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>给谁用</strong></td><td><strong>仅内部团队</strong>（优化师 / 知识库专员）</td><td><strong>客户</strong>（由优化师发送）</td></tr>
+              <tr><td><strong>解决什么</strong></td><td>MAT / ANM / TERM / D / CUS 内部批量分流与决断（尺寸图归属、词项放行、风险保留、决定哪些转 CUS）</td><td>CUS 事实核对、资料/图片公开授权、补交原件</td></tr>
+              <tr><td><strong>输出位置</strong></td><td><code>内部决策/&lt;项目&gt;-内部待办决策页.html</code>（脚本<strong>禁止</strong>写入 <code>交付客户/</code>）</td><td><code>交付客户/&lt;项目&gt;-客户确认页.html</code>（<strong>唯一可发给客户的文件</strong>）</td></tr>
+              <tr><td><strong>安全隔离</strong></td><td>顶部固定红字警示 <strong>「⚠ 内部审核专用 · 严禁发给客户」</strong></td><td>强行剥离内部备注和本地/知识库路径，只留初筛包相对路径</td></tr>
+              <tr><td><strong>导出与回填</strong></td><td>导出 <code>governance-decisions.json</code> → <code>governance_state.py collect --dry-run</code> 预演后回填刷新</td><td>客户导出 <strong>JSON + CSV</strong> → <code>apply_answers.py --dry-run</code> 预演后正式回填刷新</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>2. 分场景操作与 Prompt</h3>
+        <div class="tab-group">
+          <div class="tabs">
+            <button type="button" class="tab-btn active" data-tab="web-internal">场景 A：内部待办决策页（仅内部）</button>
+            <button type="button" class="tab-btn" data-tab="web-customer">场景 B：客户确认网页（发客户）</button>
+          </div>
+
+          <div class="tab-panel active" id="web-internal">
+            <ol>
+              <li><strong>拿到网页</strong>：走 <code>kb_next.py</code> 建库时阶段 4 自动生成；平时补生成时发下面 Prompt：</li>
+            </ol>
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 生成内部待办决策页（--mode internal）</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="使用 $customer-confirmation-webpage 的内部模式（--mode internal）生成内部待办离线决策页：
+- 知识库目录（或运行目录）：&lt;知识库路径&gt;
+
+按根因把待内部决定项聚合成少量事项组；已自动结案的放 autoResolved，已确认保留 ⚠ 的放 riskRetained（默认折叠，不计入待办）；输出到 内部决策/（严禁写入 交付客户/），不要改知识库。">使用 $customer-confirmation-webpage 的内部模式（--mode internal）生成内部待办离线决策页：
+- 知识库目录（或运行目录）：&lt;知识库路径&gt;
+
+按根因把待内部决定项聚合成少量事项组；已自动结案的放 autoResolved，已确认保留 ⚠ 的放 riskRetained（默认折叠，不计入待办）；输出到 内部决策/（严禁写入 交付客户/），不要改知识库。</pre>
+            </div>
+            <ol start="2">
+              <li><strong>勾选与导出</strong>：浏览器打开 HTML（首页只计真正待决的事项组数，支持按台账筛选、一键预填推荐项、放大尺寸图、逐条取消明细勾选），勾完点击导出 <code>governance-decisions.json</code>。</li>
+              <li><strong>回填知识库</strong>（发现误操作随时可说 <code>用 undo 撤销刚才那批决策</code>）：</li>
+            </ol>
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 回填内部决策 JSON</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="读回我导出的 governance-decisions.json（&lt;路径&gt;），先预演，确认后回填并刷新 &lt;知识库路径&gt;。">读回我导出的 governance-decisions.json（&lt;路径&gt;），先预演，确认后回填并刷新 &lt;知识库路径&gt;。</pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="web-customer">
+            <ol>
+              <li><strong>拿到网页</strong>：阶段 4 自动生成 <code>交付客户/&lt;项目&gt;-客户确认页.html</code>；后续新增或补发批次时发：</li>
+            </ol>
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 生成客户确认网页</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="使用 $customer-confirmation-webpage 为以下项目生成客户确认网页：
+- 知识库目录：&lt;知识库路径&gt;
+- 本次要问的 CUS 编号：&lt;例如 CUS-001~005，或写“全部待汇总 CUS”&gt;
+
+逐项核对原件，生成客户看得懂的问法、选项和标亮证据截图；不要混入未批准的内部项。只把最终 HTML 输出到 交付客户/ 目录，完成测试后告诉我发哪个文件。">使用 $customer-confirmation-webpage 为以下项目生成客户确认网页：
+- 知识库目录：&lt;知识库路径&gt;
+- 本次要问的 CUS 编号：&lt;例如 CUS-001~005，或写“全部待汇总 CUS”&gt;
+
+逐项核对原件，生成客户看得懂的问法、选项和标亮证据截图；不要混入未批准的内部项。只把最终 HTML 输出到 交付客户/ 目录，完成测试后告诉我发哪个文件。</pre>
+            </div>
+            <ol start="2">
+              <li><strong>标记已发并只发唯一 HTML 给客户</strong>：发出后告诉 AI <code>把批次 &lt;批次号&gt; 标为已发（cus-sent）</code>，严禁把 <code>内部决策/</code>、<code>work/</code>、初筛包或知识库发给客户：</li>
+            </ol>
+            <div class="prompt-box light-quote">
+              <div class="prompt-bar"><span>发给客户的微信 / 邮件参考话术</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="您好，请下载并用电脑浏览器（如 Chrome / Edge）打开附件《&lt;项目名&gt;-客户确认页.html》。页面列出了需要您确认的产品及公司资料，并附有原件证据和标亮位置。请逐项选择或填写正确信息；暂时无法确认的项目可标记“还需内部确认”。全部完成后点击“导出反馈”，将下载的 JSON / CSV 文件发回给我们即可，无需另行翻找原文件。谢谢！">您好，请下载并用电脑浏览器（如 Chrome / Edge）打开附件《&lt;项目名&gt;-客户确认页.html》。页面列出了需要您确认的产品及公司资料，并附有原件证据和标亮位置。请逐项选择或填写正确信息；暂时无法确认的项目可标记“还需内部确认”。全部完成后点击“导出反馈”，将下载的 JSON / CSV 文件发回给我们即可，无需另行翻找原文件。谢谢！</pre>
+            </div>
+            <ol start="3">
+              <li><strong>回收 JSON / CSV 并先预演再回填</strong>（若客户同时另附新版规格书/图片，先按日常维护“补发新资料”初筛再叠加）：</li>
+            </ol>
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 回收客户回复 JSON / CSV 并刷新知识库</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="读回客户回复 &lt;CSV/JSON 路径&gt;，先 --dry-run 预演给我看影响范围、未匹配旧编号和待清理缓存，确认后再正式回填并按建议刷新 &lt;知识库路径&gt;。">读回客户回复 &lt;CSV/JSON 路径&gt;，先 --dry-run 预演给我看影响范围、未匹配旧编号和待清理缓存，确认后再正式回填并按建议刷新 &lt;知识库路径&gt;。</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 3: Writing -->
+      <section class="card" id="writing">
+        <div class="step-header">
+          <span class="step-num">第 6 步 · 写作</span>
+          <h2>三、接入写作 Skill 与进入写作流程（重点）</h2>
+        </div>
+
+        <div class="callout info">
+          <strong>前置检查（开始前确认两件事）：</strong>
+          <ol style="margin-bottom:0">
+            <li>本机已安装最新版 <code>compile-enterprise-knowledge</code>（建议先 <code>git pull</code> 更新）。</li>
+            <li>当前客户知识库里存在 <code>01_工作台/写作目录.md</code>（如果没有说明尚未按新流程发布：自建重跑发布，专员交付联系专员）。</li>
+          </ol>
+        </div>
+
+        <h3>第一步：给写作 Skill 做一次“知识库接入”（每个写作 Skill 只做一次）</h3>
+        <p>不需要改动各组原有的选题、排重、大纲、文风、SEO/GEO、配图、表格、DOCX 与交付流程。以后取料或核对规则更新时，只需更新 <code>compile-enterprise-knowledge</code>，所有写作 Skill 都不用重改。</p>
+        <div class="prompt-box">
+          <div class="prompt-bar"><span>Prompt · 发给任意写作 Skill 的维护 Agent（首次接入 / 更新均用此段）</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="请给本写作 Skill 加上（或更新）“企业知识库接入（compile-enterprise-knowledge）”一节。只改接入节及下面第 2 条明确指出的两处冲突声明，不要删改、缩写或重写本 Skill 原有的选题、排重、大纲、写作、SEO/GEO、文风、图片、表格、DOCX、QA、发布和交付流程。
+
+1. 先定位本机已安装的 compile-enterprise-knowledge Skill（不要写死版本号或绝对路径），读它的 references/writer-guide.md。
+2. 接入一节只写这几条，不要把 writer-guide 的内容抄进来：
+   - 什么时候用：本次客户的知识库里有 01_工作台/写作目录.md 时，每次写文章都先读当前已安装 compile-enterprise-knowledge 的 references/writer-guide.md，按它执行大纲落盘、取资料包、写作、标引用与核对；没有写作目录时按本 Skill 原来的方式读资料。
+   - 范围锁与写入例外：只用当前请求指定的那一个客户知识库，不读别的客户的知识库或旧对话里的路径；**允许**按 writer-guide 写入 `&lt;知识库&gt;/04_文章任务/10_写作记录/&lt;task_key&gt;/`、更新 `04_文章任务/00_文章台账.md` 以及运行 `research.py`，知识库其余目录严格只读；过程文件不混进最终文章交付包。
+   - 解除原文两处冲突：
+     a) 本 Skill 原流程里“先读取知识库文档、盘点产品与公司事实”的步骤，在有写作目录时改为“按 writer-guide 先定大纲并落盘锁定，再按大纲取资料包，事实只从资料包里来”；
+     b) 如果本 Skill 原文里有“所有输入目录/知识库一律只读、禁止写入任何文件”的规则，明确补充例外：接入 `compile-enterprise-knowledge` 时，上述 `04_文章任务/10_写作记录/&lt;task_key&gt;/`、`04_文章任务/00_文章台账.md` 和 `research.py` 为允许写入位置，不视为违反只读规则。
+   - 交付前多一步：按 writer-guide 写极简引用表并运行 check_article.py --citations 生成引用追溯表，按提示改，剩下的写进交付说明。
+3. 如果本 Skill 已经有旧的 manage-article-knowledge 接入一节（例如 Enterprise knowledge-base adapter / Strict-mode adapter）：直接删掉，统一替换为本节，不再默认使用 manage-article-knowledge。
+4. 改完自检：接入一节只有一份；旧的 manage-article-knowledge 接入一节已删除；里面没有抄 writer-guide 的规则细节；原流程的章节都还在；“先读知识库”和“知识库绝对只读”两处冲突已解除。
+
+完成后告诉我：改了哪个文件、新增还是替换了哪一节、是否已删除旧的 manage-article-knowledge 接入节、是否已解除原文的只读冲突、原流程是否完整保留。不要执行真实写作任务。">请给本写作 Skill 加上（或更新）“企业知识库接入（compile-enterprise-knowledge）”一节。只改接入节及下面第 2 条明确指出的两处冲突声明，不要删改、缩写或重写本 Skill 原有的选题、排重、大纲、写作、SEO/GEO、文风、图片、表格、DOCX、QA、发布和交付流程。
+
+1. 先定位本机已安装的 compile-enterprise-knowledge Skill（不要写死版本号或绝对路径），读它的 references/writer-guide.md。
+2. 接入一节只写这几条，不要把 writer-guide 的内容抄进来：
+   - 什么时候用：本次客户的知识库里有 01_工作台/写作目录.md 时，每次写文章都先读当前已安装 compile-enterprise-knowledge 的 references/writer-guide.md，按它执行大纲落盘、取资料包、写作、标引用与核对；没有写作目录时按本 Skill 原来的方式读资料。
+   - 范围锁与写入例外：只用当前请求指定的那一个客户知识库，不读别的客户的知识库或旧对话里的路径；**允许**按 writer-guide 写入 `&lt;知识库&gt;/04_文章任务/10_写作记录/&lt;task_key&gt;/`、更新 `04_文章任务/00_文章台账.md` 以及运行 `research.py`，知识库其余目录严格只读；过程文件不混进最终文章交付包。
+   - 解除原文两处冲突：
+     a) 本 Skill 原流程里“先读取知识库文档、盘点产品与公司事实”的步骤，在有写作目录时改为“按 writer-guide 先定大纲并落盘锁定，再按大纲取资料包，事实只从资料包里来”；
+     b) 如果本 Skill 原文里有“所有输入目录/知识库一律只读、禁止写入任何文件”的规则，明确补充例外：接入 `compile-enterprise-knowledge` 时，上述 `04_文章任务/10_写作记录/&lt;task_key&gt;/`、`04_文章任务/00_文章台账.md` 和 `research.py` 为允许写入位置，不视为违反只读规则。
+   - 交付前多一步：按 writer-guide 写极简引用表并运行 check_article.py --citations 生成引用追溯表，按提示改，剩下的写进交付说明。
+3. 如果本 Skill 已经有旧的 manage-article-knowledge 接入一节（例如 Enterprise knowledge-base adapter / Strict-mode adapter）：直接删掉，统一替换为本节，不再默认使用 manage-article-knowledge。
+4. 改完自检：接入一节只有一份；旧的 manage-article-knowledge 接入一节已删除；里面没有抄 writer-guide 的规则细节；原流程的章节都还在；“先读知识库”和“知识库绝对只读”两处冲突已解除。
+
+完成后告诉我：改了哪个文件、新增还是替换了哪一节、是否已删除旧的 manage-article-knowledge 接入节、是否已解除原文的只读冲突、原流程是否完整保留。不要执行真实写作任务。</pre>
+        </div>
+
+        <h3>第二步：进入日常写作流程（优化师怎么发 Prompt）</h3>
+        <div class="tab-group">
+          <div class="tabs">
+            <button type="button" class="tab-btn active" data-tab="write-single">方式 1：指定标题/关键词写单篇（最常用）</button>
+            <button type="button" class="tab-btn" data-tab="write-auto">方式 2：只给知识库自己选题写多篇</button>
+          </div>
+          <div class="tab-panel active" id="write-single">
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 指定标题 / 关键词写单篇</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="用 &lt;你的写作 Skill&gt;，引用知识库 `&lt;知识库路径&gt;` 写一篇英文文章：
+- 标题/主题：&lt;文章标题或主题&gt;
+- 核心关键词：&lt;关键词 1&gt;、&lt;关键词 2&gt;、&lt;关键词 3&gt;
+- 写作要求：&lt;目标受众、词数、其他特殊要求；没有可不写&gt;
+- 交付目录：&lt;文章交付输出目录&gt;">用 &lt;你的写作 Skill&gt;，引用知识库 `&lt;知识库路径&gt;` 写一篇英文文章：
+- 标题/主题：&lt;文章标题或主题&gt;
+- 核心关键词：&lt;关键词 1&gt;、&lt;关键词 2&gt;、&lt;关键词 3&gt;
+- 写作要求：&lt;目标受众、词数、其他特殊要求；没有可不写&gt;
+- 交付目录：&lt;文章交付输出目录&gt;</pre>
+            </div>
+          </div>
+          <div class="tab-panel" id="write-auto">
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 自主选题写多篇</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="用 &lt;你的写作 Skill&gt;，引用知识库 `&lt;知识库路径&gt;` 写 2 篇英文文章。
+项目要求/关键词表/选题库在 `&lt;路径&gt;`（没有可不写），最终交付包输出到 `&lt;文章交付输出目录&gt;`。">用 &lt;你的写作 Skill&gt;，引用知识库 `&lt;知识库路径&gt;` 写 2 篇英文文章。
+项目要求/关键词表/选题库在 `&lt;路径&gt;`（没有可不写），最终交付包输出到 `&lt;文章交付输出目录&gt;`。</pre>
+            </div>
+          </div>
+        </div>
+
+        <h3>第三步：自动执行机制 &amp; 你会拿到两处结果</h3>
+        <ul>
+          <li><strong>先锁大纲，再按需取料</strong>：定大纲时不看知识库，先落盘锁定 <code>大纲.md</code>，再按 <code>写作目录.md</code> 自动生成带 <code>[K1]</code>/<code>[K2]</code> 的 <code>资料包.md</code>（超长表自动折叠，需要写具体数值时自动补读）。</li>
+          <li><strong>缺口识别与外部调研</strong>：缺少<strong>行业公共背景</strong>自动触发外部调研（每篇最多 2 个缺口，沉淀至 <code>20_外部公共知识/</code>）；缺少<strong>客户专属事实</strong>（产能、证书、交期、MOQ、价格、保修等）绝不编造，列入交付说明待问客户。</li>
+          <li><strong>严格按边界写作与核对</strong>：标 <code>⚠</code> 或冲突内容不写成确定事实；正文不提“知识库/资料包/来源文件”，不写竞品品牌与价格；写完运行 <code>check_article.py</code> 输出 <code>引用追溯.md</code>。</li>
+        </ul>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>产出位置</th><th>包含什么</th></tr></thead>
+            <tbody>
+              <tr><td><strong>1. 最终文章交付包</strong>（<code>&lt;文章交付输出目录&gt;</code>）</td><td>纯净的 DOCX、TDK、配图等，<strong>不会混入</strong>任何知识库过程文件，可直接审核发布。</td></tr>
+              <tr><td><strong>2. 知识库写作记录</strong>（<code>04_文章任务/10_写作记录/&lt;task_key&gt;/</code>）</td><td>自动沉淀 <code>大纲.md</code>、<code>资料包.md</code>、<code>引用表.md</code>、<code>核对提示.md</code> 与 <code>引用追溯.md</code>（展示原话 → 知识库哪一节 → 原始资料哪一页 → 覆盖率），并登记到 <code>00_文章台账.md</code>。</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout warn">
+          <strong>试写与调优提醒：</strong>刚接入建议<strong>先试写 2 篇测试</strong>，结合成稿和 <code>引用追溯.md</code> 微调你们自己<strong>写作 Skill</strong> 的提示词。如发现<strong>调用知识库的底层逻辑</strong>（取料、资料包组织、引用核对规则等）可优化，随时反馈知识库专员统一调整 <code>compile-enterprise-knowledge / writer-guide.md</code>。
+        </div>
+      </section>
+
+      <!-- Step 4: Restore humanized -->
+      <section class="card" id="restore">
+        <div class="step-header">
+          <span class="step-num end">第 7 步 · 降AI还原</span>
+          <h2>第四步：降AI后的文章还原与知识复核</h2>
+        </div>
+        <div class="meta-line">
+          <span><strong>Skill 名称：</strong><code>restore-humanized-article</code></span>
+          <span><strong>适用时机：</strong>文章拿去 Phrasly 等工具降AI 后</span>
+          <span><strong>环境要求：</strong>Python 3.10+（零额外依赖）</span>
+          <span><strong>仓库：</strong><a href="https://github.com/anaisyli/restore-humanized-article" target="_blank" rel="noopener">GitHub ↗</a></span>
+        </div>
+
+        <h3>1. 它解决什么问题</h3>
+        <p>原文 DOCX 经 Phrasly 等工具降AI 后，常见：① 结构与链接全丢（标题层级、列表、表格、加粗关键词链接消失）；② 知识走样（限定条件被删、<code>may</code> 变 <code>will</code>、冒出资料包里没有的数字）；③ 知识库记录失效。本 Skill 把降AI稿<strong>套回原文 DOCX 骨架</strong>，对照资料包（K#/R#）逐条找回知识点，出两版 DOCX + 质量报告。</p>
+
+        <h3>2. 标准 2 步操作与 Prompt</h3>
+        <p><strong>① 还原一篇（出两版 DOCX + 质量报告，停下来等你测 AI 率并选版）：</strong></p>
+        <div class="prompt-box">
+          <div class="prompt-bar"><span>Prompt · ① 还原降AI文章</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="用 restore-humanized-article 还原这篇降AI文章：
+- 原文：&lt;写作 Skill 交付的原文 .docx&gt;
+- 降AI稿：&lt;humanized .docx&gt;
+- 知识库：&lt;知识库路径&gt;">用 restore-humanized-article 还原这篇降AI文章：
+- 原文：&lt;写作 Skill 交付的原文 .docx&gt;
+- 降AI稿：&lt;humanized .docx&gt;
+- 知识库：&lt;知识库路径&gt;</pre>
+        </div>
+        <ul>
+          <li><code>&lt;降AI文件名&gt;-还原-最小改动.docx</code>：只改出问题的从句，其余保留降AI文字，<strong>AI 率通常更低</strong>。</li>
+          <li><code>&lt;降AI文件名&gt;-还原-整句回原文.docx</code>：改过知识点的段落整段换回原文原句，<strong>事实最稳</strong>（AI 率可能略回升）。</li>
+          <li><code>降AI还原/&lt;降AI文件名&gt;/质量报告.md</code> &amp; <code>修改说明.md</code>：逐项核对 H1/H2/H3、链接、硬事实覆盖率、词数等（如降AI把标题改得面目全非，把上面最后一行换成 <code>- 写作记录：&lt;知识库路径&gt;/04_文章任务/10_写作记录/&lt;task_key&gt;</code>）。</li>
+        </ul>
+
+        <p><strong>② 测完 AI 率，选定版本收尾定稿</strong>（自动将原文版 <code>引用表/追溯/核对提示</code> 归档到 <code>_原文版/</code> 并更新正式台账）：</p>
+        <div class="prompt-box">
+          <div class="prompt-bar"><span>Prompt · ② 选定版本并定稿更新台账</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="用 restore-humanized-article 把 &lt;文章标题&gt; 定为“最小改动”版（或“整句回原文”版），更新写作记录和台账。">用 restore-humanized-article 把 &lt;文章标题&gt; 定为“最小改动”版（或“整句回原文”版），更新写作记录和台账。</pre>
+        </div>
+
+        <h3>3. 高频补充场景 Prompt 速查</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>场景</th><th>直接发给 AI 的 Prompt</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><strong>词数超了 / 想再精简</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="用 restore-humanized-article 把 &lt;文章标题&gt; 的最小改动版压到 1200 词以内，只删降AI加的套话，事实和限定条件不动，然后重新出质量报告。">用 restore-humanized-article 把 &lt;文章标题&gt; 的最小改动版压到 1200 词以内，只删降AI加的套话，事实和限定条件不动，然后重新出质量报告。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+              </tr>
+              <tr>
+                <td><strong>交付前在 Word 里又手改过</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="用 restore-humanized-article 按我手改后的 &lt;最终 .docx&gt; 收尾 &lt;文章标题&gt;（最小改动版），重新核对引用，对不上的告诉我。">用 restore-humanized-article 按我手改后的 &lt;最终 .docx&gt; 收尾 &lt;文章标题&gt;（最小改动版），重新核对引用，对不上的告诉我。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+              </tr>
+              <tr>
+                <td><strong>同一篇降AI 了好几次</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="用 restore-humanized-article 分别还原 &lt;humanized A.docx&gt; 和 &lt;humanized B.docx&gt;（原文 &lt;原文 .docx&gt;，知识库 &lt;知识库路径&gt;），把两份的质量报告对比给我。">用 restore-humanized-article 分别还原 &lt;humanized A.docx&gt; 和 &lt;humanized B.docx&gt;（原文 &lt;原文 .docx&gt;，知识库 &lt;知识库路径&gt;），把两份的质量报告对比给我。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+              </tr>
+              <tr>
+                <td><strong>只看降AI改坏了什么，先不定稿</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="用 restore-humanized-article 检查 &lt;humanized .docx&gt; 相对原文 &lt;原文 .docx&gt; 改坏了哪些知识点，出两版和质量报告就行，先不要定稿。">用 restore-humanized-article 检查 &lt;humanized .docx&gt; 相对原文 &lt;原文 .docx&gt; 改坏了哪些知识点，出两版和质量报告就行，先不要定稿。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout warn">
+          <strong>排版小提醒：</strong>如果原文段落里有<strong>局部加粗</strong>（例如加粗引导词），还原后整段会统一成该段首个格式，工作单会提示，交付前在 Word 里手工补一下即可。
+        </div>
+      </section>
+
+      <!-- Section 4: Redlines -->
+      <section class="card" id="redlines">
+        <div class="step-header">
+          <span class="step-num warn">红线速记</span>
+          <h2>四、协作注意事项与红线速记</h2>
+        </div>
+        <ul class="redline-list">
+          <li><strong>1. 资料收集清单（Skill 1）</strong>：优先用 <strong>Codex</strong> 生成，生成后务必用 <strong>ChatGPT</strong> 审核一遍再发客户。</li>
+          <li><strong>2. 缺口体检报告（Skill 2）</strong>：可在 <strong>WorkBuddy</strong> 上运行，生成的网页报告仅限内部查看，不要直接外发客户；遇到报错或不准随时反馈知识库专员。</li>
+          <li><strong>3. 原始资料初筛（Skill 3）</strong>：业务人员线下从客户邮箱筛完带回初筛包；常规项目由优化师自己跑初筛（授权范围声明不能省），复杂项目交知识库专员统一处理。<strong>严禁跳过初筛直接拿原始文件夹建库</strong>。</li>
+          <li><strong>4. 全量建库与维护（Skill 4）</strong>：走 <code>kb_next.py</code> 5 个磁盘断点 + Agent 自定节奏，<strong>不用手填运行目录</strong>；Api Token/Key <strong>绝不粘贴进 AI 对话框</strong>；长期只存<strong>初筛包 + 知识库</strong>（支持放 Windows Server 共享盘），临时运行目录必须留在<strong>本机本地硬盘</strong>，发布后随时可删；<strong>不要手改自动生成的整理页</strong>。</li>
+          <li><strong>5. 离线决策网页（Skill 5）</strong>：严格区分<strong>内部决策页</strong>（<code>内部决策/</code>，严禁发给客户）和<strong>客户确认页</strong>（<code>交付客户/</code>，只发这唯一 HTML）；内部导出 <code>governance-decisions.json</code> 先预演再回填（支持 <code>undo</code>）；客户页发出后标 <code>cus-sent</code>，回收 JSON/CSV 先 <code>--dry-run</code> 预演再正式回填刷新。</li>
+          <li><strong>6. 写作 Skill 接入与写作（第 6 步）</strong>：每个写作 Skill 只需接入一次（指向 <code>writer-guide.md</code>）；接入后先试写 2 篇测试并微调自家写作 Skill 提示词，若需优化知识库调用逻辑随时反馈知识库专员统一修改；过程文件落盘在 <code>04_文章任务/10_写作记录/</code>，不要混进最终文章交付包。</li>
+          <li><strong>7. 降AI文章还原与定稿（第 7 步）</strong>：文章经 Phrasly 等工具降AI 后，<strong>务必先用 <code>restore-humanized-article</code> 还原结构与复核知识点再交付</strong>；选定版本后记得执行定稿收尾，不要手动挪走记录外层的 <code>引用表.md / 引用追溯.md</code>。</li>
+          <li><strong>8. 何时找知识库专员</strong>：遇到环境/沙盒报错（如 LibreOffice 被拦截）、画册/复杂表格怎么调都解析不好、复杂大项目需要专员兜底建库或质量抽检、或者需要统一调整 Skill / <code>writer-guide.md</code> 逻辑时，随时联系知识库专员。</li>
+        </ul>
+      </section>
+
+      <footer>
+        企业知识库 Skill 使用 SOP（面向优化师） · <a href="https://github.com/anaisyli/compile-enterprise-knowledge" target="_blank" rel="noopener">compile-enterprise-knowledge</a>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      var STORAGE_CHECK = "ekb_sop_env_checks";
+      var STORAGE_VARS = "ekb_sop_vars";
+
+      // 1. Environment Checklist persistence
+      var checkboxes = Array.prototype.slice.call(document.querySelectorAll('#checklistItems input[type="checkbox"]'));
+      var progressFill = document.getElementById("progressFill");
+      var progressText = document.getElementById("progressText");
+
+      function loadChecks() {
+        try { return JSON.parse(localStorage.getItem(STORAGE_CHECK) || "{}"); } catch (e) { return {}; }
+      }
+      function saveChecks(state) {
+        try { localStorage.setItem(STORAGE_CHECK, JSON.stringify(state)); } catch (e) {}
+      }
+      function renderChecks() {
+        var state = loadChecks();
+        var done = 0;
+        checkboxes.forEach(function (cb) {
+          var key = cb.getAttribute("data-check");
+          cb.checked = !!state[key];
+          cb.closest("li").classList.toggle("done", cb.checked);
+          if (cb.checked) done++;
+        });
+        var pct = checkboxes.length ? Math.round((done / checkboxes.length) * 100) : 0;
+        progressFill.style.width = pct + "%";
+        progressText.textContent = done + " / " + checkboxes.length + " 已就绪";
+      }
+      checkboxes.forEach(function (cb) {
+        cb.addEventListener("change", function () {
+          var state = loadChecks();
+          state[cb.getAttribute("data-check")] = cb.checked;
+          saveChecks(state);
+          renderChecks();
+        });
+      });
+      document.getElementById("resetChecklistBtn").addEventListener("click", function () {
+        saveChecks({});
+        renderChecks();
+      });
+      renderChecks();
+
+      // 2. Quick-fill variables across all prompt templates
+      var inputs = {
+        website: document.getElementById("varWebsite"),
+        project: document.getElementById("varProject"),
+        pkg: document.getElementById("varPackage"),
+        vault: document.getElementById("varVault"),
+        writer: document.getElementById("varWriter"),
+        out: document.getElementById("varOut")
+      };
+      var pres = Array.prototype.slice.call(document.querySelectorAll("pre[data-template]"));
+
+      function loadVars() {
+        try { return JSON.parse(localStorage.getItem(STORAGE_VARS) || "{}"); } catch (e) { return {}; }
+      }
+      function saveVars(v) {
+        try { localStorage.setItem(STORAGE_VARS, JSON.stringify(v)); } catch (e) {}
+      }
+      function applyTemplates() {
+        var w = inputs.website.value.trim();
+        var p = inputs.project.value.trim();
+        var k = inputs.pkg.value.trim();
+        var v = inputs.vault.value.trim();
+        var r = inputs.writer.value.trim();
+        var o = inputs.out.value.trim();
+
+        saveVars({
+          website: inputs.website.value,
+          project: inputs.project.value,
+          pkg: inputs.pkg.value,
+          vault: inputs.vault.value,
+          writer: inputs.writer.value,
+          out: inputs.out.value
+        });
+
+        pres.forEach(function (pre) {
+          var text = pre.getAttribute("data-template");
+          if (w) {
+            text = text.replace(/〈客户官网地址〉/g, w);
+            text = text.replace(/https:\/\/www\.example\.com/g, w);
+          }
+          if (p) text = text.replace(/<项目名>/g, p);
+          if (k) text = text.replace(/<初筛包路径>/g, k);
+          if (v) text = text.replace(/<知识库路径>/g, v);
+          if (r) text = text.replace(/<你的写作 Skill>/g, r);
+          if (o) text = text.replace(/<文章交付输出目录>/g, o);
+          pre.textContent = text;
+        });
+      }
+
+      var savedV = loadVars();
+      Object.keys(inputs).forEach(function (key) {
+        if (savedV[key]) inputs[key].value = savedV[key];
+        inputs[key].addEventListener("input", applyTemplates);
+      });
+      document.getElementById("clearVarsBtn").addEventListener("click", function () {
+        Object.keys(inputs).forEach(function (key) { inputs[key].value = ""; });
+        applyTemplates();
+      });
+      applyTemplates();
+
+      // 3. Copy buttons (handles both .prompt-box and inline table rows)
+      document.querySelectorAll(".copy-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var box = btn.closest(".prompt-box") || btn.closest(".prompt-cell");
+          var pre = box ? box.querySelector("pre") : null;
+          var text = pre ? pre.textContent : "";
+          function markCopied() {
+            btn.textContent = "已复制 ✓";
+            btn.classList.add("copied");
+            setTimeout(function () {
+              btn.textContent = "复制";
+              btn.classList.remove("copied");
+            }, 1600);
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(markCopied).catch(function () {
+              fallbackCopy(text, markCopied);
+            });
+          } else {
+            fallbackCopy(text, markCopied);
+          }
+        });
+      });
+
+      function fallbackCopy(text, cb) {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); cb(); } catch (e) {}
+        document.body.removeChild(ta);
+      }
+
+      // 4. Scoped Tabs
+      document.querySelectorAll(".tab-group").forEach(function (group) {
+        var buttons = group.querySelectorAll(".tab-btn");
+        var panels = group.querySelectorAll(".tab-panel");
+        buttons.forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var targetId = btn.getAttribute("data-tab");
+            buttons.forEach(function (b) { b.classList.remove("active"); });
+            panels.forEach(function (p) { p.classList.remove("active"); });
+            btn.classList.add("active");
+            var panel = group.querySelector("#" + targetId);
+            if (panel) panel.classList.add("active");
+          });
+        });
+      });
+
+      // 5. Active TOC highlight on scroll
+      var tocLinks = Array.prototype.slice.call(document.querySelectorAll("#toc a"));
+      var targets = tocLinks.map(function (a) {
+        return document.querySelector(a.getAttribute("href"));
+      }).filter(Boolean);
+
+      function updateActiveToc() {
+        var scrollY = window.scrollY + 115;
+        var current = targets[0];
+        for (var i = 0; i < targets.length; i++) {
+          var rectTop = targets[i].getBoundingClientRect().top + window.scrollY;
+          if (rectTop <= scrollY) current = targets[i];
+        }
+        tocLinks.forEach(function (a) {
+          a.classList.toggle("active", current && a.getAttribute("href") === "#" + current.id);
+        });
+      }
+      window.addEventListener("scroll", updateActiveToc, { passive: true });
+      updateActiveToc();
+    })();
+  </script>
+</body>
+</html>
