@@ -1380,6 +1380,11 @@
           <span><strong>仓库：</strong><a href="https://github.com/anaisyli/customer-confirmation-webpage" target="_blank" rel="noopener">GitHub ↗</a></span>
         </div>
 
+        <div class="callout ok">
+          <strong>什么时候需要手动用本 Skill？</strong><br />
+          <strong>一般全量整理建库时不用单独调用本 Skill</strong>——跑 <code>compile-enterprise-knowledge</code> 到阶段 4 时会自动生成内部和客户两份网页；只有在<strong>需要单独重新生成、新增或补发一批 CUS、或对现有材料单独出页</strong>时，才需要复制下面的通用 Prompt 手动触发。
+        </div>
+
         <h3>1. 双模式硬隔离总览（严防内部材料误发客户）</h3>
         <p>产物统一落在 <code>客户确认网页/&lt;项目编号&gt;-&lt;项目名&gt;/</code> 下（<code>内部决策/</code>、<code>交付客户/</code>、<code>work/</code>、<code>内部交接/</code> 目录与校验硬隔离）：</p>
         <div class="table-wrap">
@@ -1393,22 +1398,23 @@
             </thead>
             <tbody>
               <tr><td><strong>给谁用</strong></td><td><strong>仅内部团队</strong>（优化师 / 知识库专员）</td><td><strong>客户</strong>（由优化师发送）</td></tr>
-              <tr><td><strong>解决什么</strong></td><td>MAT / ANM / TERM / D / CUS 内部批量分流与决断（尺寸图归属、词项放行、风险保留、决定哪些转 CUS）</td><td>CUS 事实核对、资料/图片公开授权、补交原件</td></tr>
+              <tr><td><strong>解决什么</strong></td><td>内部批量分流与决断待办项（尺寸图归属、词项放行、风险保留、决定哪些转 CUS）</td><td>CUS 事实核对、资料/图片公开使用授权、补交原件</td></tr>
               <tr><td><strong>输出位置</strong></td><td><code>内部决策/&lt;项目&gt;-内部待办决策页.html</code>（脚本<strong>禁止</strong>写入 <code>交付客户/</code>）</td><td><code>交付客户/&lt;项目&gt;-客户确认页.html</code>（<strong>唯一可发给客户的文件</strong>）</td></tr>
-              <tr><td><strong>安全隔离</strong></td><td>顶部固定红字警示 <strong>「⚠ 内部审核专用 · 严禁发给客户」</strong></td><td>强行剥离内部备注和本地/知识库路径，只留初筛包相对路径</td></tr>
-              <tr><td><strong>导出与回填</strong></td><td>导出 <code>governance-decisions.json</code> → <code>governance_state.py collect --dry-run</code> 预演后回填刷新</td><td>客户导出 <strong>JSON + CSV</strong> → <code>apply_answers.py --dry-run</code> 预演后正式回填刷新</td></tr>
+              <tr><td><strong>安全隔离</strong></td><td>顶部固定红字警示 <strong>「⚠ 内部审核专用 · 严禁发给客户」</strong></td><td>剥离内部备注和本地/知识库路径，只留初筛包相对路径</td></tr>
+              <tr><td><strong>导出与回填</strong></td><td>导出 <code>governance-decisions.json</code> → 预览确认后回填刷新</td><td>客户导出 <strong>JSON + CSV</strong> → <code>--dry-run</code> 预演后正式回填刷新</td></tr>
             </tbody>
           </table>
         </div>
         <div class="callout info">
-          <strong>最新客户页出题规范（自动遵循，生成后可对照复核）：</strong>
-          <ul style="margin-bottom:0">
-            <li><strong>事实/参数/冲突/笔误/证书核对题</strong>：坚持<strong>一题一疑点</strong>——左栏直接展开裁剪并黄色高亮的证据截图（不在 PDF/PPT 截图下堆砌原始 OCR 文本），右栏给出选项与修改输入（含“建议说法”直接点选）。</li>
-            <li><strong>纯“公开使用授权”题</strong>：统一问<strong>“是否可以公开使用”</strong>（不再问“能不能上官网”）。同类授权 <strong>≥ 3 项</strong>自动聚合成清单屏（支持「统一填写空白项」+ 行内放大预览），<strong>1–2 项</strong>保持单卡；已拆出局部疑点的文件不再重复问“整份资料能否公开使用”。</li>
-          </ul>
+          <strong>发给客户前快速核对 3 点（均由 Skill 按最新规则自动生成，你只需目视抽查）：</strong>
+          <ol style="margin-bottom:0">
+            <li>事实/参数/笔误题截图清晰带黄色高亮、选项客户看得懂；</li>
+            <li>授权类统一问“是否可以公开使用”（而非“能否上官网”），已拆局部疑点的文件没有被重复追问整份授权；</li>
+            <li>页面中没有内部路径或内部备注。</li>
+          </ol>
         </div>
 
-        <h3>2. 分场景操作与 Prompt</h3>
+        <h3>2. 分场景操作与通用 Prompt</h3>
         <div class="tab-group">
           <div class="tabs">
             <button type="button" class="tab-btn active" data-tab="web-internal">场景 A：内部待办决策页（仅内部）</button>
@@ -1417,51 +1423,51 @@
 
           <div class="tab-panel active" id="web-internal">
             <ol>
-              <li><strong>拿到网页</strong>：走 <code>kb_next.py</code> 建库时阶段 4 自动生成；平时补生成时发下面 Prompt：</li>
+              <li><strong>拿到网页</strong>：一般情况跑全量建库时<strong>阶段 4 会自动生成</strong> <code>内部决策/&lt;项目&gt;-内部待办决策页.html</code>；需要单独生成或重生成时发：</li>
             </ol>
             <div class="prompt-box">
-              <div class="prompt-bar"><span>Prompt · 生成内部待办决策页（--mode internal）</span><button type="button" class="copy-btn">复制</button></div>
+              <div class="prompt-bar"><span>通用 Prompt · 手动生成内部待办决策页（--mode internal）</span><button type="button" class="copy-btn">复制</button></div>
               <pre data-template="使用 $customer-confirmation-webpage 的内部模式（--mode internal）生成内部待办离线决策页：
 - 知识库目录（或运行目录）：&lt;知识库路径&gt;
 
-按根因把待内部决定项聚合成少量事项组（词项/页码/尺寸图放组内 members 支持整组采纳并取消个别项）；已自动结案的放 autoResolved，已确认保留 ⚠ 的放 riskRetained（默认折叠，不计入待办）；附带当前 CUS 概览。输出到 内部决策/（严禁写入 交付客户/），测试后告诉我页面路径、待决组数和审计证据数，不要改知识库。">使用 $customer-confirmation-webpage 的内部模式（--mode internal）生成内部待办离线决策页：
+按最新 Skill 规则生成并输出到 内部决策/（严禁写入 交付客户/），测试通过后告诉我页面路径，不要改知识库。">使用 $customer-confirmation-webpage 的内部模式（--mode internal）生成内部待办离线决策页：
 - 知识库目录（或运行目录）：&lt;知识库路径&gt;
 
-按根因把待内部决定项聚合成少量事项组（词项/页码/尺寸图放组内 members 支持整组采纳并取消个别项）；已自动结案的放 autoResolved，已确认保留 ⚠ 的放 riskRetained（默认折叠，不计入待办）；附带当前 CUS 概览。输出到 内部决策/（严禁写入 交付客户/），测试后告诉我页面路径、待决组数和审计证据数，不要改知识库。</pre>
+按最新 Skill 规则生成并输出到 内部决策/（严禁写入 交付客户/），测试通过后告诉我页面路径，不要改知识库。</pre>
             </div>
             <ol start="2">
-              <li><strong>勾选与导出</strong>：浏览器打开 HTML（首页只计真正待决的事项组数，审计证据总数单列，支持按台账筛选、一键预填推荐项、放大尺寸图、逐条取消明细勾选），勾完点击导出 <code>governance-decisions.json</code>。</li>
+              <li><strong>勾选与导出</strong>：浏览器打开 HTML（首页只计真正待决的事项组数，已自动结案与风险保留默认折叠在底部抽屉，支持按台账筛选、一键预填推荐项、放大尺寸图、逐条取消明细勾选），勾完点击导出 <code>governance-decisions.json</code>。</li>
               <li><strong>回填知识库</strong>（发现误操作随时可说 <code>用 undo 撤销刚才那批决策</code>）：</li>
             </ol>
             <div class="prompt-box">
-              <div class="prompt-bar"><span>Prompt · 校验并回填内部决策 JSON</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="使用 $compile-enterprise-knowledge 校验并应用这份内部决策文件：
-- 导出的决策文件（governance-decisions.json）：&lt;路径&gt;
-- 知识库目录（或运行目录）：&lt;知识库路径&gt;
+              <div class="prompt-bar"><span>通用 Prompt · 校验并回填内部决策 JSON</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="使用 $compile-enterprise-knowledge 校验并应用我导出的内部决策文件：
+- 决策文件（governance-decisions.json）：&lt;路径&gt;
+- 知识库目录：&lt;知识库路径&gt;
 
-先核对项目、修订版与每组决定（含勾选/排除成员和备注），不要改原文件；先给我变更预览，确认后再执行 governance_state.py collect、按需增量重跑（如 --from guard）和 verify_kb.py，未经确认不要发布。">使用 $compile-enterprise-knowledge 校验并应用这份内部决策文件：
-- 导出的决策文件（governance-decisions.json）：&lt;路径&gt;
-- 知识库目录（或运行目录）：&lt;知识库路径&gt;
+先给我变更预览，确认后再回填并按建议刷新知识库，未经确认不要发布。">使用 $compile-enterprise-knowledge 校验并应用我导出的内部决策文件：
+- 决策文件（governance-decisions.json）：&lt;路径&gt;
+- 知识库目录：&lt;知识库路径&gt;
 
-先核对项目、修订版与每组决定（含勾选/排除成员和备注），不要改原文件；先给我变更预览，确认后再执行 governance_state.py collect、按需增量重跑（如 --from guard）和 verify_kb.py，未经确认不要发布。</pre>
+先给我变更预览，确认后再回填并按建议刷新知识库，未经确认不要发布。</pre>
             </div>
           </div>
 
           <div class="tab-panel" id="web-customer">
             <ol>
-              <li><strong>拿到网页</strong>：阶段 4 自动生成 <code>交付客户/&lt;项目&gt;-客户确认页.html</code>；后续新增或补发批次时发：</li>
+              <li><strong>拿到网页</strong>：一般情况跑全量建库时<strong>阶段 4 会自动生成</strong> <code>交付客户/&lt;项目&gt;-客户确认页.html</code>；需要新增或单独补发批次时发：</li>
             </ol>
             <div class="prompt-box">
-              <div class="prompt-bar"><span>Prompt · 生成客户确认网页（--mode customer）</span><button type="button" class="copy-btn">复制</button></div>
+              <div class="prompt-bar"><span>通用 Prompt · 手动生成客户确认网页（--mode customer）</span><button type="button" class="copy-btn">复制</button></div>
               <pre data-template="使用 $customer-confirmation-webpage 为以下项目生成客户确认网页：
 - 知识库目录：&lt;知识库路径&gt;
 - 本次要问的 CUS 编号：&lt;例如 CUS-001~005，或写“全部待汇总 CUS”&gt;
 
-逐项核对原件：事实题坚持一题一疑点、裁剪并黄色高亮原图且不在截图下贴 OCR 原文；纯公开使用授权统一问“是否可以公开使用”（同类 ≥ 3 项聚合成清单，1–2 项保持单卡），已拆出局部疑点的文件不重复问整份授权；不要推断答案、不要混入未批准的内部项。只把最终 HTML 输出到 交付客户/ 目录，完成全项与手机端测试，不要发给客户或改知识库，最后告诉我发哪个文件。">使用 $customer-confirmation-webpage 为以下项目生成客户确认网页：
+按最新 Skill 规则逐项核对原件并生成，只把最终 HTML 输出到 交付客户/ 目录，测试通过后告诉我发哪个文件，不要发给客户或改知识库。">使用 $customer-confirmation-webpage 为以下项目生成客户确认网页：
 - 知识库目录：&lt;知识库路径&gt;
 - 本次要问的 CUS 编号：&lt;例如 CUS-001~005，或写“全部待汇总 CUS”&gt;
 
-逐项核对原件：事实题坚持一题一疑点、裁剪并黄色高亮原图且不在截图下贴 OCR 原文；纯公开使用授权统一问“是否可以公开使用”（同类 ≥ 3 项聚合成清单，1–2 项保持单卡），已拆出局部疑点的文件不重复问整份授权；不要推断答案、不要混入未批准的内部项。只把最终 HTML 输出到 交付客户/ 目录，完成全项与手机端测试，不要发给客户或改知识库，最后告诉我发哪个文件。</pre>
+按最新 Skill 规则逐项核对原件并生成，只把最终 HTML 输出到 交付客户/ 目录，测试通过后告诉我发哪个文件，不要发给客户或改知识库。</pre>
             </div>
             <ol start="2">
               <li><strong>标记已发并只发唯一 HTML 给客户</strong>：发出后告诉 AI <code>把批次 &lt;批次号&gt; 标为已发（cus-sent）</code> 并保留当次发出的 HTML 修订版；严禁发送 <code>内部决策/</code>、<code>work/</code>、<code>内部交接/</code>、初筛包或知识库（如邮箱拦截 <code>.html</code>，走公司允许的传输方式，<strong>不要擅自传公网托管</strong>）：</li>
