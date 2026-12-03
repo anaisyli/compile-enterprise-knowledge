@@ -41,7 +41,7 @@ from kb_common import (BUILD_DIRECTORY, MANIFEST_NAME, TRIAGE_NAME, file_extensi
 from mineru_client import probe as probe_mineru
 from reducto_client import KEY_PAGE as REDUCTO_KEY_PAGE, PRICING_PAGE as REDUCTO_PRICING_PAGE, probe as probe_reducto
 from samples import (CONFIRMED, DECISIONS, FILE_PREFIX, METHODS, PAGED_KINDS,
-                     kind_of, load_decisions, sync_reducto_primary, unreadable)
+                     STRUCTURE_PREFIX, TYPES, kind_of, load_decisions, sync_reducto_primary, unreadable)
 
 
 ARCHIVES = {".zip", ".rar", ".7z", ".tar", ".gz"}
@@ -499,12 +499,19 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
             if method in cloud_files:
                 cloud_files[method].append(entry)
 
-    for kind in sorted(kinds_present):
+    # Stage 1 one-shot approval supersedes manual per-kind and per-structure sample confirmation.
+    for kind in sorted(set(TYPES) | kinds_present):
         existing = dict(decisions.get(kind) or {})
         existing["status"] = CONFIRMED
-        if kind in PAGED_KINDS and "method" not in existing:
+        if kind in PAGED_KINDS and kind in kinds_present and "method" not in existing:
             existing["method"] = "reducto" if (kind in {"catalog_pdf", "ppt"} and not fallback_mineru) else "mineru"
         decisions[kind] = existing
+
+    for name in ("表格", "流程图", "时间轴", "地图", "图表", "尺寸图"):
+        key = f"{STRUCTURE_PREFIX}{name}"
+        existing = dict(decisions.get(key) or {})
+        existing["status"] = CONFIRMED
+        decisions[key] = existing
 
     # 3. Record cloud OCR approvals (with strict approved_item_ids whitelists), stage_authorization, and build_stage
     decided_d = set(config.get("d_keep") or []) | set(config.get("d_drop") or []) | set(config.get("ask_client") or {})

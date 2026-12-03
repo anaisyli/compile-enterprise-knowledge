@@ -538,6 +538,39 @@ class KbNextTests(unittest.TestCase):
             _, reducto_missing = kb_next.missing_ocr(build, config, {}, routes, {}, build / "mineru-units")
             self.assertEqual(reducto_missing, ["item-ppt"])
 
+    def test_apply_plan_confirms_all_types_and_structures(self) -> None:
+        from samples import CONFIRMED, DECISIONS, STRUCTURE_PREFIX, TYPES
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pkg = make_package(root / "pkg")
+            out = root / "run"
+            cfg = out / "kb-config.json"
+            write_json(cfg, {"company": "示例公司", "websites": ["https://example.com"]})
+
+            plan_res = self.run_cli("plan", "--package", str(pkg), "--out", str(out), "--config", str(cfg))
+            self.assertEqual(plan_res.returncode, 0, plan_res.stderr)
+
+            d_jsonl = out / "d-decisions.jsonl"
+            d_jsonl.write_text(
+                json.dumps({"item_id": "item-zip", "decision": "drop", "reason": "压缩包忽略"}) + "\n"
+                + json.dumps({"item_id": "item-d-doc", "decision": "keep", "reason": "保留产品手册"}) + "\n",
+                encoding="utf-8",
+            )
+            apply_res = self.run_cli(
+                "apply-plan", "--out", str(out), "--config", str(cfg),
+                "--approved-by", "测试员", "--evidence", "同意，按推荐开跑",
+                "--d-decisions", str(d_jsonl),
+            )
+            self.assertEqual(apply_res.returncode, 0, apply_res.stderr)
+
+            decisions = load_json(out / "04_知识库构建" / DECISIONS)
+            for kind in TYPES:
+                self.assertEqual(decisions.get(kind, {}).get("status"), CONFIRMED, msg=f"unconfirmed kind: {kind}")
+            for struct_name in ("表格", "流程图", "时间轴", "地图", "图表", "尺寸图"):
+                key = f"{STRUCTURE_PREFIX}{struct_name}"
+                self.assertEqual(decisions.get(key, {}).get("status"), CONFIRMED, msg=f"unconfirmed structure: {key}")
+
 
 if __name__ == "__main__":
     unittest.main()
