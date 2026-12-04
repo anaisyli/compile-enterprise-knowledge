@@ -734,6 +734,11 @@
         </div>
       </section>
 
+      <div class="callout info" style="margin:0">
+        <strong>为什么每个入口 Prompt 都带了一句“检查是否最新版”？</strong><br />
+        这套 Skill 会持续迭代修 bug，而通过 Codex 从 GitHub 直接安装的 Skill 通常<strong>不是 git 仓库、不会自动更新</strong>。把这句顺带放进各步骤入口 Prompt 里，做到哪一步就顺手把当前 Skill 对齐到 GitHub 最新版（同时兼容 git 和非 git 安装，有更新时自动重读 <code>SKILL.md</code> 再执行），<strong>不用额外记单独的更新命令</strong>；就算断网或连不上 GitHub，也会提醒一声后按现有版本继续跑，不会卡死流程。
+      </div>
+
       <!-- Quick Fill -->
       <section class="quickfill">
         <div class="quickfill-head">
