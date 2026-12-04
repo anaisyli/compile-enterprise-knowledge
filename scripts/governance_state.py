@@ -81,9 +81,34 @@ def today() -> str:
 def load_state(build: Path) -> dict[str, Any]:
     state = load_json(build / STATE) if (build / STATE).is_file() else {}
     state.setdefault("schema", STATE_SCHEMA)
-    for key, empty in (("items", {}), ("cus_batches", {}), ("disputed_values", []), ("extra_cus", []), ("history", [])):
+    for key, empty in (("items", {}), ("cus_batches", {}), ("disputed_values", []), ("extra_cus", []),
+                       ("history", []), ("question_overrides", {})):
         state.setdefault(key, empty)
     return state
+
+
+def _apply_question_overrides(record: dict[str, Any], overrides: dict[str, Any]) -> None:
+    """Overlay customer-page wording revisions onto a CUS record before rendering ledgers/CSV/JSON."""
+    if not overrides or record.get("kind") != "CUS":
+        return
+    items = record.get("items") or []
+    matched_ov: dict[str, Any] | None = None
+    for sub in items:
+        ov = overrides.get(sub.get("sub_id", "")) or overrides.get(sub.get("client_id", ""))
+        if not isinstance(ov, dict):
+            continue
+        matched_ov = ov
+        if ov.get("question"):
+            sub["question"] = ov["question"]
+    if len(items) == 1 and matched_ov:
+        if matched_ov.get("title") and record.get("row"):
+            record["row"][0] = matched_ov["title"]
+        if matched_ov.get("question") and isinstance(record.get("details_raw"), list):
+            new_q = matched_ov["question"]
+            record["details_raw"] = [
+                f"- 具体要确认：{new_q}" if isinstance(line, str) and line.lstrip().startswith("- 具体要确认：") else line
+                for line in record["details_raw"]
+            ]
 
 
 def save_state(build: Path, state: dict[str, Any]) -> None:
@@ -167,6 +192,8 @@ def overlay(build: Path, records: dict[str, list[dict[str, Any]]], state: dict[s
         for record in ledger_records:
             record.setdefault("details_raw", list(record.get("details") or []))
             record["kind"] = ledger
+            if ledger == "CUS":
+                _apply_question_overrides(record, state.get("question_overrides") or {})
             seen.add(record["id"])
             item = state["items"].setdefault(record["id"], {"ledger": ledger, "status": default_status(ledger, record),
                                                             "members": {}, "records": []})
@@ -546,6 +573,14 @@ def undo(build: Path, batch_id: str | None = None) -> dict[str, Any]:
                 state["items"][rec_id] = entry["before_items"][rec_id]
         if "before_extra_cus" in entry:
             state["extra_cus"] = entry["before_extra_cus"]
+    elif entry.get("kind") == "sync_review":
+        touched_batches: set[str] = set()
+        for rec_id, prev in (entry.get("before_items") or {}).items():
+            state["items"][rec_id] = prev
+            if isinstance(prev, dict) and prev.get("batch"):
+                touched_batches.add(prev["batch"])
+        if "before_question_overrides" in entry:
+            state["question_overrides"] = entry["before_question_overrides"]
     elif entry.get("kind") in {"auto", "allow_term", "apply_terms"}:
         path = build / "review-decisions.json"
         decisions = load_json(path) if path.is_file() else {}
@@ -565,6 +600,8 @@ def undo(build: Path, batch_id: str | None = None) -> dict[str, Any]:
                 state["items"][rec_id] = prev
     save_state(build, state)
     summary = rewrite(build, state) if (build / "governance.json").is_file() else {}
+    if entry.get("kind") == "sync_review" and (build / "governance.json").is_file():
+        _refresh_batch_csvs(build, records_of(build), state, touched_batches)
     return {"undone": entry["batch_id"], "kind": entry.get("kind"), "summary": summary,
             "next": "若撤销了词项放行，请重跑 run_pipeline.py --from guard"}
 
@@ -621,6 +658,188 @@ def cus_sent(build: Path, batch: str) -> dict[str, Any]:
     save_state(build, state)
     rewrite(build, state)
     return {"batch": batch, "items": len(state["cus_batches"][batch]["items"])}
+
+
+def _refresh_batch_csvs(
+    build: Path,
+    records: dict[str, list[dict[str, Any]]],
+    state: dict[str, Any],
+    batches: set[str],
+) -> list[str]:
+    """Re-render active batch CSV files so reworded/closed CUS items stay synchronized."""
+    refreshed: list[str] = []
+    for batch in sorted(batches):
+        meta = (state.get("cus_batches") or {}).get(batch)
+        if not meta or not meta.get("file"):
+            continue
+        target_csv = build / meta["file"]
+        if target_csv.is_file():
+            write_client_sheet(build, records, state, target_csv, set(meta.get("items") or []))
+            refreshed.append(str(target_csv))
+    return refreshed
+
+
+def sync_review(
+    build: Path,
+    questions_path: Path | None = None,
+    withdrawals_path: Path | None = None,
+    *,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Sync wording revisions and withdrawals from a customer-review JSON back into governance state, ledgers, and CSVs."""
+    if questions_path is None and withdrawals_path is None:
+        raise SystemExit("至少需要提供 --questions 或 --withdrawals 之一。")
+    state = load_state(build)
+    records = records_of(build)
+    original_overrides = copy.deepcopy(state.get("question_overrides") or {})
+    overrides = state.setdefault("question_overrides", {})
+
+    # Apply existing overrides to an in-memory view so repeated runs are idempotent.
+    cus_records = [copy.deepcopy(r) for r in records.get("CUS", [])]
+    for r in cus_records:
+        r.setdefault("kind", "CUS")
+        _apply_question_overrides(r, overrides)
+
+    cus_by_id = {r["id"]: r for r in cus_records}
+    sub_to_cus: dict[str, tuple[str, dict[str, Any]]] = {}
+    single_by_cus: dict[str, tuple[str, dict[str, Any]]] = {}
+    for rec in cus_records:
+        items = rec.get("items") or []
+        if len(items) == 1:
+            single_by_cus[rec["id"]] = (rec["id"], items[0])
+        for sub in items:
+            sub_to_cus[sub["sub_id"]] = (rec["id"], sub)
+            if sub.get("client_id"):
+                sub_to_cus[sub["client_id"]] = (rec["id"], sub)
+
+    before_items: dict[str, Any] = {}
+    withdrawn: list[dict[str, str]] = []
+    reworded: list[dict[str, str]] = []
+    unmatched: list[str] = []
+    affected_batches: set[str] = set()
+    closed_ids: set[str] = set()
+    revision = ""
+
+    def _snapshot(cid: str) -> dict[str, Any] | None:
+        item_state = state["items"].get(cid)
+        if item_state is not None and cid not in before_items:
+            before_items[cid] = copy.deepcopy(item_state)
+        return item_state
+
+    if withdrawals_path is not None:
+        wdata = load_json(withdrawals_path)
+        for dec in wdata.get("decisions", []) if isinstance(wdata, dict) else []:
+            cid = (dec.get("id") or "").strip()
+            action = (dec.get("action") or "close").strip()
+            target_status = "risk_retained" if action == "risk_retained" else "closed"
+            reason = (dec.get("note") or "").strip() or "随客户确认页修订撤下并关闭"
+            item_state = _snapshot(cid)
+            if item_state is None:
+                if cid:
+                    unmatched.append(cid)
+                continue
+            closed_ids.add(cid)
+            if item_state.get("batch"):
+                affected_batches.add(item_state["batch"])
+            if item_state.get("status") != target_status:
+                item_state["status"] = target_status
+                for mv in (item_state.get("members") or {}).values():
+                    if mv.get("status") not in DONE_MEMBER:
+                        mv["status"] = target_status
+                note(item_state, reason, "human")
+                withdrawn.append({"id": cid, "status": target_status, "note": reason})
+
+    if questions_path is not None:
+        qdata = load_json(questions_path)
+        revision = str((qdata.get("revision") if isinstance(qdata, dict) else "") or "").strip()
+        for issue in qdata.get("issues", []) if isinstance(qdata, dict) else []:
+            aid = (issue.get("answerId") or "").strip()
+            match = (
+                sub_to_cus.get(aid)
+                or sub_to_cus.get((issue.get("id") or "").strip())
+                or single_by_cus.get((issue.get("cusId") or "").strip())
+            )
+            if not match:
+                if aid or issue.get("id"):
+                    unmatched.append(aid or str(issue.get("id")))
+                continue
+            cid, sub = match
+            if cid in closed_ids:
+                continue
+            sub_id = sub["sub_id"]
+            cur_q = (sub.get("question") or "").strip()
+            new_q = (issue.get("question") or "").strip()
+            new_title = (issue.get("title") or "").strip()
+            rec = cus_by_id.get(cid, {})
+            cur_title = ((rec.get("row") or [""])[0] or "").strip()
+            q_changed = bool(new_q and new_q != cur_q)
+            t_changed = bool(new_title and len(rec.get("items") or []) == 1 and new_title != cur_title)
+            if not (q_changed or t_changed):
+                continue
+            item_state = _snapshot(cid)
+            entry = dict(overrides.get(sub_id) or {})
+            if new_q:
+                entry["question"] = new_q
+            if t_changed:
+                entry["title"] = new_title
+            entry["revision"] = revision or today()
+            entry["at"] = today()
+            overrides[sub_id] = entry
+            if item_state is not None:
+                if item_state.get("batch"):
+                    affected_batches.add(item_state["batch"])
+                note(item_state, f"同步客户页修订版 {revision or today()} 问法", "human")
+            reworded.append({"cus_id": cid, "answer_id": aid or sub_id, "old": cur_q, "new": new_q})
+
+    if withdrawn:
+        recommended_action = "rerun_guard_and_curate"
+        next_msg = "已撤下/关闭 CUS 项；请重跑 run_pipeline.py --from guard（或 --from curate）刷新整理页与来源标记后再发布"
+    elif reworded:
+        recommended_action = "publish_ledgers_only"
+        next_msg = "仅同步了客户确认页问法；运行 publish_vault.py 刷新知识库台账与状态即可（无需重跑来源/整理层）"
+    else:
+        recommended_action = "none"
+        next_msg = "没有检测到需要同步的问法修改或撤题"
+
+    if dry_run:
+        return {
+            "dry_run": True,
+            "revision": revision,
+            "reworded": reworded,
+            "withdrawn": withdrawn,
+            "unmatched": unmatched,
+            "recommended_action": recommended_action,
+            "next": next_msg,
+        }
+
+    batch_id = ""
+    summary: dict[str, Any] = {}
+    refreshed_csvs: list[str] = []
+    if reworded or withdrawn:
+        batch_id = next_history_batch(state)
+        state["history"].append({
+            "batch_id": batch_id,
+            "kind": "sync_review",
+            "at": datetime.now().isoformat(timespec="seconds"),
+            "revision": revision,
+            "before_items": before_items,
+            "before_question_overrides": original_overrides,
+        })
+        save_state(build, state)
+        summary = rewrite(build, state)
+        refreshed_csvs = _refresh_batch_csvs(build, records_of(build), state, affected_batches)
+    return {
+        "dry_run": False,
+        "batch_id": batch_id,
+        "revision": revision,
+        "reworded": reworded,
+        "withdrawn": withdrawn,
+        "unmatched": unmatched,
+        "refreshed_csvs": refreshed_csvs,
+        "summary": summary,
+        "recommended_action": recommended_action,
+        "next": next_msg,
+    }
 
 
 def mark_answered(build: Path, sub_ids: list[str]) -> int:
@@ -1629,6 +1848,8 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
             continue
         if item_state.get("batch") and item_state["batch"] != batch:
             continue
+        record.setdefault("kind", "CUS")
+        _apply_question_overrides(record, state.get("question_overrides") or {})
         is_perm = is_permission_record(record)
         is_pending_doc = record["key"].startswith("pending:")
         is_cert = (not is_perm) and bool(re.search(r"证书|认证|资质|检测报告|测试型号", f"{record['row'][0]} {record['key']}"))
@@ -1848,7 +2069,8 @@ def migrate(build: Path, vault: Path) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Decisions over the CUS / MAT / ANM ledgers.")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("sync", "auto", "apply-terms", "review", "collect", "undo", "allow-term", "flag-value", "cus-export", "cus-sent", "migrate"):
+    for name in ("sync", "auto", "apply-terms", "review", "collect", "undo", "allow-term", "flag-value",
+                 "cus-export", "cus-sent", "sync-review", "migrate"):
         p = sub.add_parser(name)
         p.add_argument("--out", required=True, help="Run folder")
         if name in {"sync", "flag-value", "migrate"}:
@@ -1879,6 +2101,10 @@ def main(argv: list[str] | None = None) -> int:
                            help="Also export customer-review-input.v1 draft JSON for customer-confirmation-webpage --mode customer")
         if name == "cus-sent":
             p.add_argument("--batch", required=True)
+        if name == "sync-review":
+            p.add_argument("--questions", default="", help="Revised customer-review-input.v1 JSON path")
+            p.add_argument("--withdrawals", default="", help="Optional withdrawals JSON: {\"decisions\": [{\"id\", \"action\", \"note\"}]}")
+            p.add_argument("--dry-run", action="store_true", help="Preview changes without modifying state, ledgers, or CSVs")
     args = parser.parse_args(argv)
     if not run_lock(Path(args.out).resolve(), f"governance {args.command}"):
         return 3
@@ -1921,6 +2147,10 @@ def main(argv: list[str] | None = None) -> int:
                 result["webpage_json"] = str(export_customer_webpage_json(build, result["batch"], chosen))
     elif args.command == "migrate":
         result = migrate(build, Path(args.vault).resolve())
+    elif args.command == "sync-review":
+        q_path = Path(args.questions).resolve() if args.questions else None
+        w_path = Path(args.withdrawals).resolve() if args.withdrawals else None
+        result = sync_review(build, q_path, w_path, dry_run=args.dry_run)
     else:
         result = cus_sent(build, args.batch)
     print(json.dumps(result, ensure_ascii=False, indent=2))
