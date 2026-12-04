@@ -923,7 +923,9 @@
             <span>Prompt · 第一步：生成 Word 清单</span>
             <button type="button" class="copy-btn">复制</button>
           </div>
-          <pre data-template="根据官网〈客户官网地址〉生成企业知识库资料清单。">根据官网〈客户官网地址〉生成企业知识库资料清单。</pre>
+          <pre data-template="根据官网〈客户官网地址〉生成企业知识库资料清单。
+开始前先检查本机 generate-enterprise-knowledge-checklist 是否为 https://github.com/anaisyli/generate-enterprise-knowledge-checklist 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。">根据官网〈客户官网地址〉生成企业知识库资料清单。
+开始前先检查本机 generate-enterprise-knowledge-checklist 是否为 https://github.com/anaisyli/generate-enterprise-knowledge-checklist 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。</pre>
         </div>
 
         <p><strong>第二步：用 ChatGPT 审核清单（强烈建议）</strong> — 清单生成后，建议将 Word 文件直接上传给 <strong>ChatGPT</strong> 审核一遍，重点排查行业知识准确性、英文术语规范及标题编号问题。</p>
@@ -992,7 +994,9 @@
             <p><strong>本地资料 + 官网一起体检（最常用）：</strong></p>
             <div class="prompt-box">
               <div class="prompt-bar"><span>Prompt · 本地资料 + 官网体检</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="用 audit-enterprise-knowledge 看一下 D:\客户资料\示例公司 和 https://www.example.com ，出一份缺口报告。">用 audit-enterprise-knowledge 看一下 D:\客户资料\示例公司 和 https://www.example.com ，出一份缺口报告。</pre>
+              <pre data-template="用 audit-enterprise-knowledge 看一下 D:\客户资料\示例公司 和 https://www.example.com ，出一份缺口报告。
+开始前先检查本机 audit-enterprise-knowledge 是否为 https://github.com/anaisyli/audit-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。">用 audit-enterprise-knowledge 看一下 D:\客户资料\示例公司 和 https://www.example.com ，出一份缺口报告。
+开始前先检查本机 audit-enterprise-knowledge 是否为 https://github.com/anaisyli/audit-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。</pre>
             </div>
           </div>
 
@@ -1081,10 +1085,12 @@
           <pre data-template="使用 $prepare-seo-knowledge-materials 初筛 D:\SEO-Runs\&lt;项目名&gt;\原始资料。
 我确认，这批资料可以用于本次知识库初筛，范围仅限本次提供的资料。
 整理包输出到 D:\SEO-Runs\&lt;项目名&gt;\02_初筛包，工作文件放在 D:\SEO-Runs\&lt;项目名&gt;\_working。
-不要修改源文件。">使用 $prepare-seo-knowledge-materials 初筛 D:\SEO-Runs\&lt;项目名&gt;\原始资料。
+不要修改源文件。
+开始前先检查本机 prepare-seo-knowledge-materials 是否为 https://github.com/anaisyli/prepare-seo-knowledge-materials 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。">使用 $prepare-seo-knowledge-materials 初筛 D:\SEO-Runs\&lt;项目名&gt;\原始资料。
 我确认，这批资料可以用于本次知识库初筛，范围仅限本次提供的资料。
 整理包输出到 D:\SEO-Runs\&lt;项目名&gt;\02_初筛包，工作文件放在 D:\SEO-Runs\&lt;项目名&gt;\_working。
-不要修改源文件。</pre>
+不要修改源文件。
+开始前先检查本机 prepare-seo-knowledge-materials 是否为 https://github.com/anaisyli/prepare-seo-knowledge-materials 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。</pre>
         </div>
         <div class="callout warn">
           <strong>提示：</strong>“我确认……范围仅限……”这句授权范围声明<strong>不能省略</strong>，缺少时 Skill 会在读取正文前停下。初筛以校验通过为准；若包含有价值的压缩包（图片、详情页、图纸、规格书等），可再说：“把这几个压缩包解压，筛成补充初筛包”。
@@ -1151,14 +1157,18 @@
           <div class="tab-panel active" id="build-full">
             <div class="prompt-box">
               <div class="prompt-bar"><span>Prompt · 阶段 1 发起完整建库</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="用 compile-enterprise-knowledge 把 &lt;初筛包路径&gt; 建成知识库，官网是 https://www.example.com ，发布到 &lt;知识库路径&gt;。">用 compile-enterprise-knowledge 把 &lt;初筛包路径&gt; 建成知识库，官网是 https://www.example.com ，发布到 &lt;知识库路径&gt;。</pre>
+              <pre data-template="用 compile-enterprise-knowledge 把 &lt;初筛包路径&gt; 建成知识库，官网是 https://www.example.com ，发布到 &lt;知识库路径&gt;。
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。">用 compile-enterprise-knowledge 把 &lt;初筛包路径&gt; 建成知识库，官网是 https://www.example.com ，发布到 &lt;知识库路径&gt;。
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。</pre>
             </div>
           </div>
 
           <div class="tab-panel" id="build-fast">
             <div class="prompt-box">
               <div class="prompt-bar"><span>Prompt · 急着写文章？快车道极简版（--fast）</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="用 compile-enterprise-knowledge 先出极简可用版（--fast），把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的 CUS/MAT/ANM 深度治理与双网页暂缓到二期补全。">用 compile-enterprise-knowledge 先出极简可用版（--fast），把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的 CUS/MAT/ANM 深度治理与双网页暂缓到二期补全。</pre>
+              <pre data-template="用 compile-enterprise-knowledge 先出极简可用版（--fast），把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的 CUS/MAT/ANM 深度治理与双网页暂缓到二期补全。
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。">用 compile-enterprise-knowledge 先出极简可用版（--fast），把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的 CUS/MAT/ANM 深度治理与双网页暂缓到二期补全。
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。</pre>
             </div>
             <p class="callout ok" style="margin-top:0">以后有空补全时说：“把 <code>&lt;知识库路径&gt;</code> 里快车道暂缓的重画册、看图核对和待办治理补全（<code>kb_next.py resume-full</code>）”，旧文件冻结不重提。</p>
           </div>
@@ -1337,7 +1347,7 @@
         <p><strong>跨电脑交付 / 换路径时修复链接</strong>（打包发人时可跳过初筛包里的 <code>审计记录/按知识库名字/</code> 避免体积翻倍；放到目标路径后用 Obsidian 打开，发下面 Prompt）：</p>
         <div class="prompt-box">
           <div class="prompt-bar"><span>Prompt · 跨电脑交付 / 换路径修复链接</span><button type="button" class="copy-btn">复制</button></div>
-          <pre data-template="用 compile-enterprise-knowledge 这个 skill（先 git pull 到最新版）帮我把一个从别的电脑拷过来的知识库修好链接。
+          <pre data-template="用 compile-enterprise-knowledge 帮我把一个从别的电脑拷过来的知识库修好链接（开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续）。
 
 知识库：&lt;知识库路径&gt;
 初筛包：&lt;初筛包路径&gt;（如有多个初筛包，每行填一个）
@@ -1349,7 +1359,7 @@
 2. 没问题再正式运行（同一条命令去掉 --dry-run）。它会改链接、重建“打开原件”用的硬链接（SMB 共享盘自动降级为脱敏副本），最后自动检查一遍。
 3. 再单独检查一次：
    python scripts/kb_relink.py --vault &quot;&lt;知识库路径&gt;&quot; --check
-   告诉我 file_links、broken、wiki_links、wiki_broken 四个数。broken 和 wiki_broken 都应该是 0；不是 0 的话，把 examples 里的例子贴给我，不要自己改文件。">用 compile-enterprise-knowledge 这个 skill（先 git pull 到最新版）帮我把一个从别的电脑拷过来的知识库修好链接。
+   告诉我 file_links、broken、wiki_links、wiki_broken 四个数。broken 和 wiki_broken 都应该是 0；不是 0 的话，把 examples 里的例子贴给我，不要自己改文件。">用 compile-enterprise-knowledge 帮我把一个从别的电脑拷过来的知识库修好链接（开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续）。
 
 知识库：&lt;知识库路径&gt;
 初筛包：&lt;初筛包路径&gt;（如有多个初筛包，每行填一个）
@@ -1430,10 +1440,12 @@
               <pre data-template="使用 $customer-confirmation-webpage 的内部模式（--mode internal）生成内部待办离线决策页：
 - 知识库目录（或运行目录）：&lt;知识库路径&gt;
 
-按最新 Skill 规则生成并输出到 内部决策/（严禁写入 交付客户/），测试通过后告诉我页面路径，不要改知识库。">使用 $customer-confirmation-webpage 的内部模式（--mode internal）生成内部待办离线决策页：
+按最新 Skill 规则生成并输出到 内部决策/（严禁写入 交付客户/），测试通过后告诉我页面路径，不要改知识库。
+开始前先检查本机 customer-confirmation-webpage 是否为 https://github.com/anaisyli/customer-confirmation-webpage 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。">使用 $customer-confirmation-webpage 的内部模式（--mode internal）生成内部待办离线决策页：
 - 知识库目录（或运行目录）：&lt;知识库路径&gt;
 
-按最新 Skill 规则生成并输出到 内部决策/（严禁写入 交付客户/），测试通过后告诉我页面路径，不要改知识库。</pre>
+按最新 Skill 规则生成并输出到 内部决策/（严禁写入 交付客户/），测试通过后告诉我页面路径，不要改知识库。
+开始前先检查本机 customer-confirmation-webpage 是否为 https://github.com/anaisyli/customer-confirmation-webpage 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。</pre>
             </div>
             <ol start="2">
               <li><strong>勾选与导出</strong>：浏览器打开 HTML（首页只计真正待决的事项组数，已自动结案与风险保留默认折叠在底部抽屉，支持按台账筛选、一键预填推荐项、放大尺寸图、逐条取消明细勾选），勾完点击导出 <code>governance-decisions.json</code>。</li>
@@ -1463,11 +1475,13 @@
 - 知识库目录：&lt;知识库路径&gt;
 - 本次要问的 CUS 编号：&lt;例如 CUS-001~005，或写“全部待汇总 CUS”&gt;
 
-按最新 Skill 规则逐项核对原件并生成，只把最终 HTML 输出到 交付客户/ 目录，测试通过后告诉我发哪个文件，不要发给客户或改知识库。">使用 $customer-confirmation-webpage 为以下项目生成客户确认网页：
+按最新 Skill 规则逐项核对原件并生成，只把最终 HTML 输出到 交付客户/ 目录，测试通过后告诉我发哪个文件，不要发给客户或改知识库。
+开始前先检查本机 customer-confirmation-webpage 是否为 https://github.com/anaisyli/customer-confirmation-webpage 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。">使用 $customer-confirmation-webpage 为以下项目生成客户确认网页：
 - 知识库目录：&lt;知识库路径&gt;
 - 本次要问的 CUS 编号：&lt;例如 CUS-001~005，或写“全部待汇总 CUS”&gt;
 
-按最新 Skill 规则逐项核对原件并生成，只把最终 HTML 输出到 交付客户/ 目录，测试通过后告诉我发哪个文件，不要发给客户或改知识库。</pre>
+按最新 Skill 规则逐项核对原件并生成，只把最终 HTML 输出到 交付客户/ 目录，测试通过后告诉我发哪个文件，不要发给客户或改知识库。
+开始前先检查本机 customer-confirmation-webpage 是否为 https://github.com/anaisyli/customer-confirmation-webpage 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。</pre>
             </div>
             <ol start="2">
               <li><strong>标记已发并只发唯一 HTML 给客户</strong>：发出后告诉 AI <code>把批次 &lt;批次号&gt; 标为已发（cus-sent）</code> 并保留当次发出的 HTML 修订版；严禁发送 <code>内部决策/</code>、<code>work/</code>、<code>内部交接/</code>、初筛包或知识库（如邮箱拦截 <code>.html</code>，走公司允许的传输方式，<strong>不要擅自传公网托管</strong>）：</li>
@@ -1497,7 +1511,7 @@
         <div class="callout info">
           <strong>前置检查（开始前确认两件事）：</strong>
           <ol style="margin-bottom:0">
-            <li>本机已安装最新版 <code>compile-enterprise-knowledge</code>（建议先 <code>git pull</code> 更新）。</li>
+            <li>本机已安装最新版 <code>compile-enterprise-knowledge</code>（git 安装可用 <code>git pull --ff-only</code>，非 git 安装从 GitHub 仓库覆盖更新到最新版）。</li>
             <li>当前客户知识库里存在 <code>01_工作台/写作目录.md</code>（如果没有说明尚未按新流程发布：自建重跑发布，专员交付联系专员）。</li>
           </ol>
         </div>
@@ -1605,10 +1619,10 @@
         <p><strong>① 还原一篇（出两版 DOCX + 质量报告，停下来等你测 AI 率并选版）：</strong></p>
         <div class="prompt-box">
           <div class="prompt-bar"><span>Prompt · ① 还原降AI文章</span><button type="button" class="copy-btn">复制</button></div>
-          <pre data-template="用 restore-humanized-article 还原这篇降AI文章：
+          <pre data-template="用 restore-humanized-article 还原这篇降AI文章（开始前先检查本机该 Skill 是否为 https://github.com/anaisyli/restore-humanized-article 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续）：
 - 原文：&lt;写作 Skill 交付的原文 .docx&gt;
 - 降AI稿：&lt;humanized .docx&gt;
-- 知识库：&lt;知识库路径&gt;">用 restore-humanized-article 还原这篇降AI文章：
+- 知识库：&lt;知识库路径&gt;">用 restore-humanized-article 还原这篇降AI文章（开始前先检查本机该 Skill 是否为 https://github.com/anaisyli/restore-humanized-article 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续）：
 - 原文：&lt;写作 Skill 交付的原文 .docx&gt;
 - 降AI稿：&lt;humanized .docx&gt;
 - 知识库：&lt;知识库路径&gt;</pre>
