@@ -246,6 +246,29 @@ class LookupTests(unittest.TestCase):
         whole = kb_lookup.pack(self.vault, ["产品大类-产品中心#产品介绍"], [], None, False, False)["text"]
         self.assertIn("JK-305 克重 GSM300", whole)
 
+    def test_table_rows_inherit_risky_flag_from_surrounding_warning_markers(self) -> None:
+        page = self.vault / "03_正式知识/10_客户知识/20_产品介绍/产品系列-K1.md"
+        page.write_text(
+            "---\n"
+            'doc_id: "KNOW-k1"\n'
+            'title: "产品系列-K1"\n'
+            'layer: "整理层"\n'
+            'status: "有效"\n'
+            "---\n\n"
+            "# 产品系列-K1\n\n"
+            "## 参数\n\n"
+            "- ⚠ 以下识别结果尚未核对，需对照原图确认。\n\n"
+            "| Size | Area |\n"
+            "| --- | --- |\n"
+            "| 11.6x3.4m | 39m2 |\n\n"
+            "⚠\n",
+            encoding="utf-8",
+        )
+        res = kb_lookup.pack(self.vault, ["产品系列-K1#参数"], [], None, False, False)
+        row_facts = [f for f in res["facts"] if "39m2" in f["text"]]
+        self.assertEqual(len(row_facts), 1)
+        self.assertTrue(row_facts[0]["risky"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -403,6 +403,18 @@ def number_block(raw_text: str, slimmed: str, layer: str, page: str, section: st
     def lookup_src(line: str) -> list[str]:
         return by_line.get(squeeze(line)) or fallback[:3]
 
+    def prev_nonempty(idx: int) -> str:
+        j = idx - 1
+        while j >= 0 and not lines[j].strip():
+            j -= 1
+        return lines[j].strip() if j >= 0 else ""
+
+    def next_nonempty(idx: int) -> str:
+        j = idx
+        while j < len(lines) and not lines[j].strip():
+            j += 1
+        return lines[j].strip() if j < len(lines) else ""
+
     out: list[str] = []
     lines = slimmed.splitlines()
     i = 0
@@ -415,10 +427,13 @@ def number_block(raw_text: str, slimmed: str, layer: str, page: str, section: st
             continue
         # Markdown table block
         if line.lstrip().startswith("|"):
+            prev_line = prev_nonempty(i)
             run = []
             while i < len(lines) and lines[i].lstrip().startswith("|"):
                 run.append(lines[i])
                 i += 1
+            next_line = next_nonempty(i)
+            table_risky = ("⚠" in prev_line or "需核实" in prev_line or next_line == "⚠")
             if len(run) >= 3 and re.match(r"^\s*\|?\s*:?-{3,}", run[1]):
                 out.append("| 编号 " + run[0].lstrip())
                 out.append("| --- " + run[1].lstrip())
@@ -429,23 +444,28 @@ def number_block(raw_text: str, slimmed: str, layer: str, page: str, section: st
                     fid = next_id()
                     out.append(f"| [{fid}] " + row.lstrip())
                     facts.append({"id": fid, "text": row.strip(), "layer": layer, "page": page, "section": section,
-                                  "sources": lookup_src(row), "risky": ("⚠" in row or "需核实" in row), "outline": outline})
+                                  "sources": lookup_src(row), "risky": (table_risky or "⚠" in row or "需核实" in row),
+                                  "outline": outline})
             else:
                 out.extend(run)
             continue
         # HTML table block
         if stripped.lower().startswith("<table"):
+            prev_line = prev_nonempty(i)
             html_lines = [line]
             i += 1
             while i < len(lines) and "</table>" not in html_lines[-1].lower():
                 html_lines.append(lines[i])
                 i += 1
+            next_line = next_nonempty(i)
+            table_risky = ("⚠" in prev_line or "需核实" in prev_line or next_line == "⚠")
             block = "\n".join(html_lines)
             fid = next_id()
             out.append(f"[{fid}]")
             out.append(block)
             facts.append({"id": fid, "text": re.sub(r"(?s)<[^>]+>", " ", block).strip(), "layer": layer, "page": page,
-                          "section": section, "sources": fallback[:3], "risky": ("⚠" in block or "需核实" in block),
+                          "section": section, "sources": fallback[:3],
+                          "risky": (table_risky or "⚠" in block or "需核实" in block),
                           "outline": outline})
             continue
         # Notices / headings / quotes are not numbered as facts
@@ -807,9 +827,9 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
         applied.append(rows)
     limit = budget or WARN_CHARS
     head = ["# 写作资料包", "",
-            "> 客户专属事实可以代表公司写，其中无 ⚠ 且不与口径避坑冲突的明确型号、规格、材质、标准和场景贴合大纲时应优先具体写入正文；"
+            "> 客户专属事实可以代表公司写，其中明确型号、规格、材质、标准和场景贴合大纲时应优先具体写入正文（若仅因未逐页核对原件而标 ⚠ 且无具体冲突，也可正常引用并标明编号，核对脚本会自动生成发版前人工核对清单）；"
             "行业公共知识只作背景和论据，不能写成客户的能力、承诺或认证；"
-            "口径避坑里的说法不要写成确定的事实。资料包里没有的公司事实不要编。",
+            "口径避坑里存在冲突或待客户确认的数值不要写成确定事实，但严禁把“未核对/unverified”等内部状态写进公开正文。资料包里没有的公司事实不要编。",
             f"> 每条事实前带 `[{id_prefix}1]`、`[{id_prefix}2]` 编号；写完后在 `引用表.md` 标明每句引用的编号，由 `check_article.py --citations` 核对并生成 `引用追溯.md`。"]
     if budget and applied:
         head.append(f"> 为了控制在 {budget} 字以内：超过 {BUDGET_ROWS} 行的表已折叠（附补读命令）"

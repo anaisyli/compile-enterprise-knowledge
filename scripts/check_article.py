@@ -551,8 +551,9 @@ def check_citations(article: str, citation_rows: list[tuple[str, list[str]]], fa
             folded = quote.casefold()
             if client_claim.search(quote) or any(t in folded for t in own_patterns):
                 warnings.append("引用了外部公共知识但句子像在写客户自身能力，请确认")
-        if any(item.get("risky") for item in cited_items):
-            warnings.append("所引条目含 ⚠ 或需核实，请确认表述为中性")
+        has_risky = any(item.get("risky") for item in cited_items)
+        if has_risky:
+            warnings.append("所引条目含 ⚠（未核对原件或待确认），发版前请人工对照原件确认")
         for _, ftext in quote_facts:
             fkey = norm(ftext)
             covered_keys.add(fkey)
@@ -564,6 +565,7 @@ def check_citations(article: str, citation_rows: list[tuple[str, list[str]]], fa
             "ok": not issues,
             "issues": issues,
             "warnings": warnings,
+            "has_risky_citation": has_risky,
             "kb_refs": list(dict.fromkeys(f"{i['page']}#{i['section']}（{i['layer']}）" for i in cited_items)),
             "sources": list(dict.fromkeys(s for i in cited_items for s in (i.get("sources") or []))),
         })
@@ -611,6 +613,13 @@ def trace_report(citations: dict[str, Any], title: str = "") -> str:
                 safe(status),
             ]) + " |")
         lines.append("")
+    risky_rows = [r for r in citations["rows"] if r.get("has_risky_citation")]
+    if risky_rows:
+        lines.extend(["## 发版前需人工对照原件确认（本篇引用了带 ⚠ 的条目）", ""])
+        for row in risky_rows:
+            src = "；".join(row["sources"]) or "；".join(row["kb_refs"]) or "见对应知识页"
+            lines.append(f"- `{row['quote']}`（{', '.join(row['ids'])}）→ 原件出处：{src}")
+        lines.append("")
     if citations["uncovered"]:
         lines.extend(["## 未标引用的硬事实（请确认是否需要补标或属于通用常识）", ""])
         lines.extend(f"- {item['kind']}：{item['text']}" for item in citations["uncovered"])
@@ -644,11 +653,18 @@ def report(result: dict[str, Any]) -> str:
         lines.extend(f"- {item['kind']}：{item['text']}" for item in result["uncurated"])
     if result["competitors"]:
         lines.extend(["", "## 出现了竞品或第三方名称", f"- {'、'.join(result['competitors'])}"])
+    risky_cit_rows = [r for r in citations["rows"] if r.get("has_risky_citation")] if citations else []
+    if risky_cit_rows:
+        lines.extend(["", "## 发版前需人工对照原件确认（本篇引用了带 ⚠ 的条目）"])
+        for row in risky_cit_rows:
+            src = "；".join(row["sources"]) or "；".join(row["kb_refs"]) or "见对应知识页"
+            lines.append(f"- `{row['quote']}`（{', '.join(row['ids'])}）→ 原件出处：{src}")
     if has_cit_issue and citations:
-        lines.extend(["", "## 引用表核对提醒"])
-        for row in citations["rows"]:
-            if not row["ok"] or row["warnings"]:
-                detail = "；".join([*row["issues"], *(f"⚠ {w}" for w in row["warnings"])])
+        other_rows = [r for r in citations["rows"] if not r["ok"] or any(w for w in r["warnings"] if "发版前请人工对照原件确认" not in w)]
+        if other_rows:
+            lines.extend(["", "## 引用表核对提醒"])
+            for row in other_rows:
+                detail = "；".join([*row["issues"], *(f"⚠ {w}" for w in row["warnings"] if "发版前请人工对照原件确认" not in w)])
                 lines.append(f"- `{row['quote']}`（{', '.join(row['ids']) or '无编号'}）：{detail}")
     return "\n".join(lines) + "\n"
 

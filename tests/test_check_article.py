@@ -218,6 +218,27 @@ class CheckTests(unittest.TestCase):
             self.assertIn("DS50", found)
             self.assertNotIn("LED", found)
 
+    def test_risky_citation_passes_and_emits_prepublish_source_checklist(self) -> None:
+        article = "K1 measures 11.6x3.4m with 39 m2 area."
+        pack = "# 写作资料包\n\n## 一、客户专属事实\n\n- [K14] K1 | 11.6x3.4m | 39 m2\n"
+        fact_index = {
+            "K14": {"id": "K14", "text": "K1 | 11.6x3.4m | 39 m2", "layer": "客户知识",
+                    "page": "产品系列-K1", "section": "参数",
+                    "sources": ["规格书-K1参数表#第 1 页"], "risky": True},
+        }
+        citations = check_article.parse_citations("| 文章原文 | 引用 |\n| --- | --- |\n| K1 measures 11.6x3.4m with 39 m2 area. | K14 |\n")
+        res = check_article.check(article, pack, ["K"], [], None)
+        cit = check_article.check_citations(article, citations, fact_index, ["K"], [])
+        res["citations"] = cit
+        self.assertEqual(cit["failed_rows"], 0)
+        self.assertEqual(cit["coverage_rate"], "100%")
+        rep = check_article.report(res)
+        trace = check_article.trace_report(cit, "K1 Guide")
+        self.assertIn("## 发版前需人工对照原件确认", rep)
+        self.assertIn("规格书-K1参数表#第 1 页", rep)
+        self.assertIn("## 发版前需人工对照原件确认", trace)
+        self.assertIn("规格书-K1参数表#第 1 页", trace)
+
 
 if __name__ == "__main__":
     unittest.main()
