@@ -925,6 +925,65 @@ class StateTests(unittest.TestCase):
             self.assertEqual(issues[cid]["kind"], "fact")
             self.assertNotIn("listGroup", issues[cid])
 
+    def test_split_media_item_stays_separate_and_uses_display_name(self) -> None:
+        write_json(self.build / "governance-ids.json", {
+            "CUS": {
+                "media:企业素材": 1,
+                "media:企业素材/local-m1": 2,
+            },
+        })
+        write_json(self.build / gs.STATE, {
+            "schema": gs.STATE_SCHEMA,
+            "items": {
+                "P-999-CUS-001": {"ledger": "CUS", "status": "closed", "key": "media:企业素材", "members": {}, "records": []},
+                "P-999-CUS-002": {
+                    "ledger": "CUS", "status": "closed", "vanished_from": "exported",
+                    "key": "media:企业素材/local-m1", "batch": "B1",
+                    "members": {"P-999-CUS-002.1": {"status": "open", "text": "旧问法"}}, "records": [],
+                },
+            },
+            "cus_batches": {"B1": ["P-999-CUS-002"]},
+            "disputed_values": [], "extra_cus": [], "history": [], "question_overrides": {},
+        })
+        routes = {
+            "local-m1": {
+                "route": "media", "reason": "media_awaiting_client",
+                "review_group": "企业素材", "display_name": "产品展示视频.mp4",
+                "path": "A-原文保留/企业素材/产品展示视频.mp4",
+            }
+        }
+        governance.build("P-999", self.build, routes, {}, [], [], {}, [], {}, (True, ""), {})
+        state = json.loads((self.build / gs.STATE).read_text(encoding="utf-8"))
+        cus2 = state["items"]["P-999-CUS-002"]
+        self.assertEqual(cus2["key"], "media:企业素材/local-m1")
+        self.assertEqual(cus2["status"], "exported")
+        self.assertNotIn("vanished_from", cus2)
+        self.assertEqual(cus2["title"], "素材《产品展示视频.mp4》能否公开使用")
+
+    def test_media_groups_in_config_groups_specified_media_items(self) -> None:
+        write_json(self.build / "kb-config.json", {
+            "project_id": "P-999",
+            "media_groups": {
+                "local-cert-1": "企业素材/品牌证书",
+                "local-cert-2": "企业素材/品牌证书",
+            },
+        })
+        routes = {
+            "local-cert-1": {"route": "media", "reason": "media_awaiting_client", "review_group": "企业素材",
+                             "display_name": "证书1.jpg", "path": "A-原文保留/企业素材/证书1.jpg"},
+            "local-cert-2": {"route": "media", "reason": "media_awaiting_client", "review_group": "企业素材",
+                             "display_name": "证书2.jpg", "path": "A-原文保留/企业素材/证书2.jpg"},
+            "local-video-1": {"route": "media", "reason": "media_awaiting_client", "review_group": "企业素材",
+                              "display_name": "视频.mp4", "path": "A-原文保留/企业素材/视频.mp4"},
+        }
+        governance.build("P-999", self.build, routes, {}, [], [], {}, [], {}, (True, ""), {})
+        gov = json.loads((self.build / "governance.json").read_text(encoding="utf-8"))
+        keys = {r["key"]: r for r in gov["CUS"]}
+        self.assertIn("media:企业素材/品牌证书", keys)
+        self.assertEqual(keys["media:企业素材/品牌证书"]["row"][1], "2 个")
+        self.assertIn("media:企业素材", keys)
+        self.assertEqual(keys["media:企业素材"]["row"][1], "1 个")
+
 
 if __name__ == "__main__":
     unittest.main()

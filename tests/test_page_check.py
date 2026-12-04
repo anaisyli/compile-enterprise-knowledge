@@ -193,6 +193,27 @@ class PageCheckTests(Base):
                       "--out", str(self.out), "--config", str(self.config))
         self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
 
+    def test_dimension_drawing_with_reducto_disagreement_is_not_invalidated_on_rebuild(self) -> None:
+        (self.text / "a1.json").write_text(json.dumps({"item_id": "a1", "units": [
+            {"locator": "page 1", "text": "SHERPA JACKET\nNormal body"},
+        ]}, ensure_ascii=False), encoding="utf-8")
+        self.write_reading("reducto-units", "SHERPA JACKET\nNormal body",
+                           figures={"1": ["Dimension drawing NTX S-777 length 1200 mm."]})
+        self.pipeline()
+        picked = self.todo()
+        self.assertTrue(any("Reducto" in r for r in picked[0]["reasons"]))
+        self.answer(structure="尺寸图", structured="外形尺寸图", drawing_model="NTX S-777")
+        rebuilt = self.pipeline()
+        self.assertEqual(rebuilt.returncode, 0, rebuilt.stdout + rebuilt.stderr)
+        self.assertEqual(self.todo(), [])
+        results = json.loads((self.build / "page-check" / "results.json").read_text(encoding="utf-8"))
+        self.assertIn("a1|page 1", results)
+        self.assertTrue(results["a1|page 1"]["dimension_drawing"])
+        # Rebuilding again with unchanged source keeps it checked and does not strip drawing units.
+        self.assertEqual(self.pipeline().returncode, 0)
+        self.assertEqual(self.todo(), [])
+        self.assertIn("a1|page 1", json.loads((self.build / "page-check" / "results.json").read_text(encoding="utf-8")))
+
     def test_unknown_drawing_model_is_marked_and_registered_in_mat(self) -> None:
         self.pipeline()
         self.answer(structure="尺寸图", structured="安装尺寸图", drawing_model="型号待确认")

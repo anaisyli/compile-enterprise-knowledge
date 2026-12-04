@@ -495,6 +495,7 @@ def plan(build: Path, packages: list[str], config: dict[str, Any], text_dirs: li
     stale = {
         entry["key"] for entry in todo
         if entry["key"] in done
+        and not done[entry["key"]].get("dimension_drawing")
         and done[entry["key"]].get("review_digest")
         and done[entry["key"]].get("review_digest") != entry["review_digest"]
     }

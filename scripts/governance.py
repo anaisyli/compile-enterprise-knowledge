@@ -148,6 +148,7 @@ def build(
     own_domains: set[str] | None = None,
     own_contacts: list[str] | None = None,
     client_confirmation: dict[str, Any] | None = None,
+    media_groups: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """show turns an original file name into what the vault may print: customer names hidden."""
     effective_tiers = effective_tiers or {"T1", "T2"}
@@ -209,19 +210,61 @@ def build(
             "内容运营 → 客户",
             [f"- 为什么问：{why}", f"- 回复前：已入来源层并标 🕒，整理页不引用。来源：{link(doc)}", "",
              "| 位置 | 段数 |", "| --- | ---: |"] + [f"| {short(hold)} | {count} |" for hold, count in holds], items)
-    # Pictures and videos screening sent to the client as a whole folder: one question, one answer.
+    # Pictures and videos screening sent to the client as a whole folder or split item: preserve stable media:<group> keys.
+    resolved_media_groups: dict[str, str] = {}
+    if isinstance(media_groups, dict):
+        resolved_media_groups = {str(k): str(v) for k, v in media_groups.items() if v}
+    else:
+        for cfg_path in (build_dir.parent / "kb-config.json", build_dir / "kb-config.json"):
+            if cfg_path.is_file():
+                cfg_data = load_json(cfg_path)
+                if isinstance(cfg_data.get("media_groups"), dict):
+                    resolved_media_groups = {str(k): str(v) for k, v in cfg_data["media_groups"].items() if v}
+                    break
+    existing_item_group: dict[str, str] = {}
+    state_path = build_dir / "governance-state.json"
+    if state_path.is_file():
+        saved_state = load_json(state_path)
+        for saved in (saved_state.get("items") or {}).values():
+            if saved.get("ledger") != "CUS":
+                continue
+            is_active = saved.get("status") != "closed" or saved.get("vanished_from") in {"draft", "exported", "sent", "answered"}
+            s_key = str(saved.get("key") or "")
+            if is_active and s_key.startswith("media:"):
+                sub_folder = s_key[len("media:"):]
+                last_part = sub_folder.rsplit("/", 1)[-1]
+                if last_part in routes:
+                    existing_item_group[last_part] = sub_folder
     folders: dict[str, list[str]] = defaultdict(list)
     for item_id, route in sorted(routes.items()):
         if route["route"] == "media" and route["reason"] == "media_awaiting_client":
-            folders[route.get("review_group") or (route.get("source_relpath") or "").rsplit("/", 1)[0]].append(item_id)
+            group_key = (
+                resolved_media_groups.get(item_id)
+                or existing_item_group.get(item_id)
+                or route.get("review_group")
+                or (route.get("source_relpath") or "").rsplit("/", 1)[0]
+            )
+            folders[group_key].append(item_id)
     for folder, ids in sorted(folders.items()):
         name = folder.rsplit("/", 1)[-1] or "根目录"
-        question = routes[ids[0]].get("review_question") or f"文件夹《{name}》里的 {len(ids)} 个图片和视频能否公开使用？"
+        single_item_key = len(ids) == 1 and (name == ids[0] or name.startswith("local-"))
+        display_name = routes[ids[0]].get("display_name") or name
+        question = routes[ids[0]].get("review_question") or (
+            f"素材《{display_name}》能否公开使用？"
+            if single_item_key
+            else f"文件夹《{name}》里的 {len(ids)} 个图片和视频能否公开使用？"
+        )
         place = str(Path(routes[ids[0]].get("path") or "").parent.as_posix())
+        item_label = display_name if single_item_key else f"{name}（文件夹，{len(ids)} 个文件）"
         items = [{"key": "folder", "item_id": ",".join(ids), "location": "", "question": question,
-                  "name": f"{name}（文件夹，{len(ids)} 个文件）", "place": place}]
+                  "name": item_label, "place": place}]
         asked = next((routes[i]["ask_reason"] for i in ids if routes[i].get("ask_reason")), "")
-        add("CUS", f"media:{folder}", short(f"文件夹《{name}》{len(ids)} 个素材能否公开使用", 60), f"{len(ids)} 个",
+        rec_title = (
+            short(f"素材《{display_name}》能否公开使用", 60)
+            if single_item_key
+            else short(f"文件夹《{name}》{len(ids)} 个素材能否公开使用", 60)
+        )
+        add("CUS", f"media:{folder}", rec_title, f"{len(ids)} 个",
             "等待客户回复", "内容运营 → 客户",
             [f"- 为什么问：{asked}" if asked else
              "- 为什么问：初筛时抽看了样本，整个文件夹标记为待客户确认（常见于客户现场照片，能看到客户的标志）。",

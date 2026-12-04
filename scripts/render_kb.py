@@ -434,7 +434,12 @@ def render_doc(doc: dict[str, Any], blocks: list[dict[str, Any]], status: str, c
             pending_marked.add((block["group"], block["client_hold"]))
             hold = block["client_hold"]
             whole = hold.startswith("整份文件") or hold == "官网客户案例页"
-            cus = "、".join(block.get("client_hold_ids") or []) or cus_ids.get(f"{doc['item_id']}:{'' if whole else hold}", "")
+            cus = (
+                "、".join(block.get("client_hold_ids") or [])
+                or cus_ids.get(f"{doc['item_id']}:{'' if whole else hold}", "")
+                or cus_ids.get(f"{doc['item_id']}:", "")
+                or "待关联编号"
+            )
             parts.extend([f"> 🕒 待客户确认（{cus}）：{block['client_hold']}，回复前不要对外使用。", ""])
         if block.get("internal_only"):
             reason = block["internal_only"].rstrip().rstrip("。")
@@ -1027,7 +1032,8 @@ def main() -> int:
                            show=lambda name: by_name.get(name, "（原名见初筛包对照表）"),
                            own_domains={d.casefold() for d in config.get("own_domains", [])},
                            own_contacts=config.get("own_contacts", []),
-                           client_confirmation=config.get("client_confirmation"))
+                           client_confirmation=config.get("client_confirmation"),
+                           media_groups=config.get("media_groups"))
     if attach_customer_review_ids(blocks, docs, gov["cus_ids"]):
         write_jsonl(build / "blocks.jsonl", blocks)
     cleanup_record(build, blocks, docs)

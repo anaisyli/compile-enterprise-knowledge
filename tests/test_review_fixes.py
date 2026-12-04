@@ -197,6 +197,16 @@ class ReviewFixTests(Base):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["count"], 4)
 
+    def test_verify_kb_blocks_empty_cus_lock_in_cleaned_source(self) -> None:
+        self.pipeline()
+        target = next(self.clean.rglob("*.md"))
+        target.write_text(target.read_text(encoding="utf-8") + "\n> 🕒 待客户确认（）：整份文件，回复前不要对外使用。\n",
+                          encoding="utf-8")
+        checked = run("verify_kb.py", "--package", str(self.package), "--text-dir", str(self.text),
+                      "--out", str(self.out), "--config", str(self.config))
+        self.assertNotEqual(checked.returncode, 0)
+        self.assertIn("未绑定 CUS 编号", checked.stdout + checked.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

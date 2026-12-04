@@ -596,7 +596,22 @@ def main() -> int:
         lines.append(f"  - {normalize_space(block['text'])[:300]}")
     write_text(build / "抽样核对.md", "\n".join(lines) + "\n")
 
-    withdrawn = sum(1 for path in clean.rglob("*.md") if parse_frontmatter(path.read_text(encoding="utf-8")).get("status") == "已失效")
+    withdrawn = 0
+    empty_cus_locks: list[str] = []
+    empty_cus_re = re.compile(r"🕒\s*待客户确认（(?:\s*|待关联编号)）")
+    for path in clean.rglob("*.md"):
+        text = path.read_text(encoding="utf-8")
+        if parse_frontmatter(text).get("status") == "已失效":
+            withdrawn += 1
+        elif empty_cus_re.search(text):
+            empty_cus_locks.append(path.relative_to(clean).as_posix())
+    if empty_cus_locks:
+        sample_files = "、".join(sorted(empty_cus_locks)[:5])
+        more = f" 等 {len(empty_cus_locks)} 份" if len(empty_cus_locks) > 5 else ""
+        errors.append(
+            f"净化原文中仍有未绑定 CUS 编号的“待客户确认”锁（{sample_files}{more}）。"
+            "请关联或重开对应 CUS，或将该资料加入 excluded_items / client_answers 后重跑。"
+        )
     final_sources = extracted_inputs(build, ocr_dir)
     final_package_inputs = package_input_digests(packages)
     final_curation = curation_inputs(build)

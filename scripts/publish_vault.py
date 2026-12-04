@@ -355,6 +355,8 @@ def dry_run_report(vault: Path, planned: dict[str, Path], previous: dict[str, st
         "renamed": len(renamed), "renamed_files": renamed,
         "drawings_to_material": len(drawings), "drawing_files": drawings,
         "added": len(added), "changed": len(changed),
+        **({"withdrawn_note": "被撤下的来源页将在 02_源资料/10_净化原文 原位置保留为 status=已失效 占位页，原正文移入 05_数据与审核/60_版本归档。"}
+           if leaving else {}),
         "next": ("会因为撤下太多而停下：先看 withdrawn_files，确认确实要撤下再加 --allow-withdraw" if stops
                  else "去掉 --dry-run 正式发布"),
     }
@@ -677,7 +679,10 @@ def main() -> int:
     if build_stage == "sources_only":
         warnings.append("本次发布仅为来源层（build_stage: sources_only），尚未生成整理页；正式上线前需设为 full 并补写整理页。")
     entry = {"published_at": stamp, "version": SKILL_VERSION, "build_stage": build_stage, "documents": report.get("documents"),
-             "blocks": report.get("blocks_kept"), "withdrawn": withdrawn, "renamed": len(renamed), "files": len(written),
+             "blocks": report.get("blocks_kept"), "withdrawn": withdrawn,
+             **({"withdrawn_note": "被撤下的来源页在 02_源资料/10_净化原文 原位置保留为 status=已失效 占位页，原正文已移入 05_数据与审核/60_版本归档。"}
+                if withdrawn else {}),
+             "renamed": len(renamed), "files": len(written),
              "archived": len(set(archived)), "state_saved": state["saved"], "pictures_renamed": len(moved),
              "pages_relinked": relinked, "run": str(run)}
     with (vault / RUN_LOG).open("a", encoding="utf-8", newline="\n") as handle:
