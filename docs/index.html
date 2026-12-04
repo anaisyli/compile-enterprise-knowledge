@@ -893,8 +893,8 @@
                 <td><strong>7. 降AI后还原</strong></td>
                 <td><code>restore-humanized-article</code></td>
                 <td><strong>优化师</strong></td>
-                <td>把 Phrasly 等工具降AI后的 DOCX 套回原文骨架与链接，对照资料包找回走样知识点，出两版+质量报告，定稿后同步更新写作记录与台账</td>
-                <td><code>最小改动版</code> &amp; <code>整句回原文版</code> DOCX + <code>质量报告.md</code> / <code>修改说明.md</code></td>
+                <td>把 Phrasly 等工具降AI后的 DOCX 套回原文骨架与链接，对照资料包找回走样知识点，只输出保留降AI语气的最小改动版 DOCX + 质量报告，定稿后同步更新写作记录与台账</td>
+                <td><code>&lt;降AI文件名&gt;-还原.docx</code>（最小改动版） + <code>质量报告.md</code> / <code>修改说明.md</code></td>
                 <td><a href="https://github.com/anaisyli/restore-humanized-article" target="_blank" rel="noopener">查看仓库</a></td>
               </tr>
             </tbody>
@@ -1538,7 +1538,8 @@
 3. 如果本 Skill 已经有旧的 manage-article-knowledge 接入一节（例如 Enterprise knowledge-base adapter / Strict-mode adapter）：直接删掉，统一替换为本节，不再默认使用 manage-article-knowledge。
 4. 改完自检：接入一节只有一份；旧的 manage-article-knowledge 接入一节已删除；里面没有抄 writer-guide 的规则细节；原流程的章节都还在；“先读知识库”和“知识库绝对只读”两处冲突已解除。
 
-完成后告诉我：改了哪个文件、新增还是替换了哪一节、是否已删除旧的 manage-article-knowledge 接入节、是否已解除原文的只读冲突、原流程是否完整保留。不要执行真实写作任务。">请给本写作 Skill 加上（或更新）“企业知识库接入（compile-enterprise-knowledge）”一节。只改接入节及下面第 2 条明确指出的两处冲突声明，不要删改、缩写或重写本 Skill 原有的选题、排重、大纲、写作、SEO/GEO、文风、图片、表格、DOCX、QA、发布和交付流程。
+完成后告诉我：改了哪个文件、新增还是替换了哪一节、是否已删除旧的 manage-article-knowledge 接入节、是否已解除原文的只读冲突、原流程是否完整保留。不要执行真实写作任务。
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。">请给本写作 Skill 加上（或更新）“企业知识库接入（compile-enterprise-knowledge）”一节。只改接入节及下面第 2 条明确指出的两处冲突声明，不要删改、缩写或重写本 Skill 原有的选题、排重、大纲、写作、SEO/GEO、文风、图片、表格、DOCX、QA、发布和交付流程。
 
 1. 先定位本机已安装的 compile-enterprise-knowledge Skill（不要写死版本号或绝对路径），读它的 references/writer-guide.md。
 2. 接入一节只写这几条，不要把 writer-guide 的内容抄进来：
@@ -1551,7 +1552,8 @@
 3. 如果本 Skill 已经有旧的 manage-article-knowledge 接入一节（例如 Enterprise knowledge-base adapter / Strict-mode adapter）：直接删掉，统一替换为本节，不再默认使用 manage-article-knowledge。
 4. 改完自检：接入一节只有一份；旧的 manage-article-knowledge 接入一节已删除；里面没有抄 writer-guide 的规则细节；原流程的章节都还在；“先读知识库”和“知识库绝对只读”两处冲突已解除。
 
-完成后告诉我：改了哪个文件、新增还是替换了哪一节、是否已删除旧的 manage-article-knowledge 接入节、是否已解除原文的只读冲突、原流程是否完整保留。不要执行真实写作任务。</pre>
+完成后告诉我：改了哪个文件、新增还是替换了哪一节、是否已删除旧的 manage-article-knowledge 接入节、是否已解除原文的只读冲突、原流程是否完整保留。不要执行真实写作任务。
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。</pre>
         </div>
 
         <h3>第二步：进入日常写作流程（优化师怎么发 Prompt）</h3>
@@ -1567,19 +1569,27 @@
 - 标题/主题：&lt;文章标题或主题&gt;
 - 核心关键词：&lt;关键词 1&gt;、&lt;关键词 2&gt;、&lt;关键词 3&gt;
 - 写作要求：&lt;目标受众、词数、其他特殊要求；没有可不写&gt;
-- 交付目录：&lt;文章交付输出目录&gt;">用 &lt;你的写作 Skill&gt;，引用知识库 `&lt;知识库路径&gt;` 写一篇英文文章：
+- 交付目录：&lt;文章交付输出目录&gt;
+
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。">用 &lt;你的写作 Skill&gt;，引用知识库 `&lt;知识库路径&gt;` 写一篇英文文章：
 - 标题/主题：&lt;文章标题或主题&gt;
 - 核心关键词：&lt;关键词 1&gt;、&lt;关键词 2&gt;、&lt;关键词 3&gt;
 - 写作要求：&lt;目标受众、词数、其他特殊要求；没有可不写&gt;
-- 交付目录：&lt;文章交付输出目录&gt;</pre>
+- 交付目录：&lt;文章交付输出目录&gt;
+
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。</pre>
             </div>
           </div>
           <div class="tab-panel" id="write-auto">
             <div class="prompt-box">
               <div class="prompt-bar"><span>Prompt · 自主选题写多篇</span><button type="button" class="copy-btn">复制</button></div>
               <pre data-template="用 &lt;你的写作 Skill&gt;，引用知识库 `&lt;知识库路径&gt;` 写 2 篇英文文章。
-项目要求/关键词表/选题库在 `&lt;路径&gt;`（没有可不写），最终交付包输出到 `&lt;文章交付输出目录&gt;`。">用 &lt;你的写作 Skill&gt;，引用知识库 `&lt;知识库路径&gt;` 写 2 篇英文文章。
-项目要求/关键词表/选题库在 `&lt;路径&gt;`（没有可不写），最终交付包输出到 `&lt;文章交付输出目录&gt;`。</pre>
+项目要求/关键词表/选题库在 `&lt;路径&gt;`（没有可不写），最终交付包输出到 `&lt;文章交付输出目录&gt;`。
+
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。">用 &lt;你的写作 Skill&gt;，引用知识库 `&lt;知识库路径&gt;` 写 2 篇英文文章。
+项目要求/关键词表/选题库在 `&lt;路径&gt;`（没有可不写），最终交付包输出到 `&lt;文章交付输出目录&gt;`。
+
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。</pre>
             </div>
           </div>
         </div>
@@ -1588,7 +1598,7 @@
         <ul>
           <li><strong>先锁大纲，再按需取料</strong>：定大纲时不看知识库，先落盘锁定 <code>大纲.md</code>，再按 <code>写作目录.md</code> 自动生成带 <code>[K1]</code>/<code>[K2]</code> 的 <code>资料包.md</code>（超长表自动折叠，需要写具体数值时自动补读）。</li>
           <li><strong>缺口识别与外部调研</strong>：缺少<strong>行业公共背景</strong>自动触发外部调研（每篇最多 2 个缺口，沉淀至 <code>20_外部公共知识/</code>）；缺少<strong>客户专属事实</strong>（产能、证书、交期、MOQ、价格、保修等）绝不编造，列入交付说明待问客户。</li>
-          <li><strong>严格按边界写作与核对</strong>：标 <code>⚠</code> 或冲突内容不写成确定事实；正文不提“知识库/资料包/来源文件”，不写竞品品牌与价格；写完运行 <code>check_article.py</code> 输出 <code>引用追溯.md</code>。</li>
+          <li><strong>区分两类 ⚠ 写作与发版前按清单复核</strong>：仅因“来源未逐页核对（OCR/Reducto/参考草稿）”但无真实冲突的条目（含整表继承风险标记的行），正文<strong>可正常写入具体参数</strong>并标明编号，<strong>严禁</strong>把“识别结果未核对 / unverified / data is yet to be verified”等内部审核词写进对外正文；真正存在口径冲突或待客户确认的条目仍不得写成确定数字。正文不提“知识库/资料包/来源文件”，不写竞品与价格；写完运行 <code>check_article.py</code> 输出 <code>引用追溯.md</code> 与 <code>核对提示.md</code>。<strong>建库时无需提前花大量时间逐页消 ⚠</strong>，写完哪篇看一眼 <code>核对提示.md</code> 里的 <code>## 发版前需人工对照原件确认（本篇引用了带 ⚠ 的条目）</code> 清单，按列出的原话、编号与原件页码复核即可（不挡交付，覆盖率照常 100%）。</li>
         </ul>
         <div class="table-wrap">
           <table>
@@ -1618,10 +1628,10 @@
         </div>
 
         <h3>1. 它解决什么问题</h3>
-        <p>原文 DOCX 经 Phrasly 等工具降AI 后，常见：① 结构与链接全丢（标题层级、列表、表格、加粗关键词链接消失）；② 知识走样（限定条件被删、<code>may</code> 变 <code>will</code>、冒出资料包里没有的数字）；③ 知识库记录失效。本 Skill 把降AI稿<strong>套回原文 DOCX 骨架</strong>，对照资料包（K#/R#）逐条找回知识点，出两版 DOCX + 质量报告。</p>
+        <p>原文 DOCX 经 Phrasly 等工具降AI 后，常见：① 结构与链接全丢（标题层级、列表、表格、加粗关键词链接消失）；② 知识走样（限定条件被删、<code>may</code> 变 <code>will</code>、冒出资料包里没有的数字）；③ 知识库记录失效。本 Skill 把降AI稿<strong>套回原文 DOCX 骨架</strong>，对照资料包（K#/R#）逐条找回知识点，只输出保留降AI语气的最小改动版 DOCX + 质量报告。</p>
 
         <h3>2. 标准 2 步操作与 Prompt</h3>
-        <p><strong>① 还原一篇（出两版 DOCX + 质量报告，停下来等你测 AI 率并选版）：</strong></p>
+        <p><strong>① 还原一篇（只输出最小改动版 DOCX + 质量报告，停下来等你测 AI 率并确认定稿）：</strong></p>
         <div class="prompt-box">
           <div class="prompt-bar"><span>Prompt · ① 还原降AI文章</span><button type="button" class="copy-btn">复制</button></div>
           <pre data-template="用 restore-humanized-article 还原这篇降AI文章（开始前先检查本机该 Skill 是否为 https://github.com/anaisyli/restore-humanized-article 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续）：
@@ -1633,15 +1643,14 @@
 - 知识库：&lt;知识库路径&gt;</pre>
         </div>
         <ul>
-          <li><code>&lt;降AI文件名&gt;-还原-最小改动.docx</code>：只改出问题的从句，其余保留降AI文字，<strong>AI 率通常更低</strong>。</li>
-          <li><code>&lt;降AI文件名&gt;-还原-整句回原文.docx</code>：改过知识点的段落整段换回原文原句，<strong>事实最稳</strong>（AI 率可能略回升）。</li>
-          <li><code>降AI还原/&lt;降AI文件名&gt;/质量报告.md</code> &amp; <code>修改说明.md</code>：逐项核对 H1/H2/H3、链接、硬事实覆盖率、词数等（如降AI把标题改得面目全非，把上面最后一行换成 <code>- 写作记录：&lt;知识库路径&gt;/04_文章任务/10_写作记录/&lt;task_key&gt;</code>）。</li>
+          <li><code>&lt;降AI文件名&gt;-还原.docx</code>：保留降AI语气与标题的最小改动版——能改一词就不改从句、能改从句就不改整句，尽量保住低 AI 率的同时100%还原结构、链接与知识点。</li>
+          <li><code>降AI还原/&lt;降AI文件名&gt;/质量报告.md</code> &amp; <code>修改说明.md</code>：逐项核对 H1/H2/H3、链接、硬事实覆盖率、降AI重合度、词数等（如降AI把标题改得面目全非，把上面最后一行换成 <code>- 写作记录：&lt;知识库路径&gt;/04_文章任务/10_写作记录/&lt;task_key&gt;</code>）。</li>
         </ul>
 
-        <p><strong>② 测完 AI 率，选定版本收尾定稿</strong>（自动将原文版 <code>引用表/追溯/核对提示</code> 归档到 <code>_原文版/</code> 并更新正式台账）：</p>
+        <p><strong>② 测完 AI 率，确认定稿收尾</strong>（自动将原文版 <code>引用表/追溯/核对提示</code> 归档到 <code>_原文版/</code> 并更新正式台账）：</p>
         <div class="prompt-box">
-          <div class="prompt-bar"><span>Prompt · ② 选定版本并定稿更新台账</span><button type="button" class="copy-btn">复制</button></div>
-          <pre data-template="用 restore-humanized-article 把 &lt;文章标题&gt; 定为“最小改动”版（或“整句回原文”版），更新写作记录和台账。">用 restore-humanized-article 把 &lt;文章标题&gt; 定为“最小改动”版（或“整句回原文”版），更新写作记录和台账。</pre>
+          <div class="prompt-bar"><span>Prompt · ② 确认定稿并更新写作记录与台账</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="用 restore-humanized-article 为 &lt;文章标题&gt; 定稿收尾，更新写作记录和台账。">用 restore-humanized-article 为 &lt;文章标题&gt; 定稿收尾，更新写作记录和台账。</pre>
         </div>
 
         <h3>3. 高频补充场景 Prompt 速查</h3>
@@ -1651,11 +1660,11 @@
             <tbody>
               <tr>
                 <td><strong>词数超了 / 想再精简</strong></td>
-                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="用 restore-humanized-article 把 &lt;文章标题&gt; 的最小改动版压到 1200 词以内，只删降AI加的套话，事实和限定条件不动，然后重新出质量报告。">用 restore-humanized-article 把 &lt;文章标题&gt; 的最小改动版压到 1200 词以内，只删降AI加的套话，事实和限定条件不动，然后重新出质量报告。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="用 restore-humanized-article 把 &lt;文章标题&gt; 的还原稿压到 1200 词以内，只删降AI加的套话，事实和限定条件不动，然后重新出质量报告。">用 restore-humanized-article 把 &lt;文章标题&gt; 的还原稿压到 1200 词以内，只删降AI加的套话，事实和限定条件不动，然后重新出质量报告。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
               </tr>
               <tr>
                 <td><strong>交付前在 Word 里又手改过</strong></td>
-                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="用 restore-humanized-article 按我手改后的 &lt;最终 .docx&gt; 收尾 &lt;文章标题&gt;（最小改动版），重新核对引用，对不上的告诉我。">用 restore-humanized-article 按我手改后的 &lt;最终 .docx&gt; 收尾 &lt;文章标题&gt;（最小改动版），重新核对引用，对不上的告诉我。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="用 restore-humanized-article 按我手改后的 &lt;最终 .docx&gt; 收尾 &lt;文章标题&gt;，重新核对引用，对不上的告诉我。">用 restore-humanized-article 按我手改后的 &lt;最终 .docx&gt; 收尾 &lt;文章标题&gt;，重新核对引用，对不上的告诉我。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
               </tr>
               <tr>
                 <td><strong>同一篇降AI 了好几次</strong></td>
@@ -1663,7 +1672,7 @@
               </tr>
               <tr>
                 <td><strong>只看降AI改坏了什么，先不定稿</strong></td>
-                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="用 restore-humanized-article 检查 &lt;humanized .docx&gt; 相对原文 &lt;原文 .docx&gt; 改坏了哪些知识点，出两版和质量报告就行，先不要定稿。">用 restore-humanized-article 检查 &lt;humanized .docx&gt; 相对原文 &lt;原文 .docx&gt; 改坏了哪些知识点，出两版和质量报告就行，先不要定稿。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="用 restore-humanized-article 检查 &lt;humanized .docx&gt; 相对原文 &lt;原文 .docx&gt; 改坏了哪些知识点，出还原稿和质量报告就行，先不要定稿。">用 restore-humanized-article 检查 &lt;humanized .docx&gt; 相对原文 &lt;原文 .docx&gt; 改坏了哪些知识点，出还原稿和质量报告就行，先不要定稿。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
               </tr>
             </tbody>
           </table>
@@ -1686,7 +1695,7 @@
           <li><strong>4. 全量建库与维护（Skill 4）</strong>：走 <code>kb_next.py</code> 5 个磁盘断点 + Agent 自定节奏，<strong>不用手填运行目录</strong>；Api Token/Key <strong>绝不粘贴进 AI 对话框</strong>；长期只存<strong>初筛包 + 知识库</strong>（支持放 Windows Server 共享盘），临时运行目录必须留在<strong>本机本地硬盘</strong>，发布后随时可删；<strong>不要手改自动生成的整理页</strong>。</li>
           <li><strong>5. 离线决策网页（Skill 5）</strong>：严格区分<strong>内部决策页</strong>（<code>内部决策/</code>，严禁发给客户）和<strong>客户确认页</strong>（<code>交付客户/</code>，只发这唯一 HTML；若邮箱拦截 <code>.html</code>，走公司允许的传输方式，<strong>不要擅自公网托管</strong>）；内部导出 <code>governance-decisions.json</code> 先预演再回填（支持 <code>undo</code>）；客户页发出后标 <code>cus-sent</code> 并留存当次 HTML 修订版，回收 JSON/CSV 先 <code>--dry-run</code> 预演再正式回填刷新。</li>
           <li><strong>6. 写作 Skill 接入与写作（第 6 步）</strong>：每个写作 Skill 只需接入一次（指向 <code>writer-guide.md</code>）；接入后先试写 2 篇测试并微调自家写作 Skill 提示词，若需优化知识库调用逻辑随时反馈知识库专员统一修改；过程文件落盘在 <code>04_文章任务/10_写作记录/</code>，不要混进最终文章交付包。</li>
-          <li><strong>7. 降AI文章还原与定稿（第 7 步）</strong>：文章经 Phrasly 等工具降AI 后，<strong>务必先用 <code>restore-humanized-article</code> 还原结构与复核知识点再交付</strong>；选定版本后记得执行定稿收尾，不要手动挪走记录外层的 <code>引用表.md / 引用追溯.md</code>。</li>
+          <li><strong>7. 降AI文章还原与定稿（第 7 步）</strong>：文章经 Phrasly 等工具降AI 后，<strong>务必先用 <code>restore-humanized-article</code> 还原结构与复核知识点再交付</strong>；测完 AI 率确认无误后记得执行定稿收尾，不要手动挪走记录外层的 <code>引用表.md / 引用追溯.md</code>。</li>
           <li><strong>8. 何时找知识库专员</strong>：遇到环境/沙盒报错（如 LibreOffice 被拦截）、画册/复杂表格怎么调都解析不好、复杂大项目需要专员兜底建库或质量抽检、或者需要统一调整 Skill / <code>writer-guide.md</code> 逻辑时，随时联系知识库专员。</li>
         </ul>
       </section>
