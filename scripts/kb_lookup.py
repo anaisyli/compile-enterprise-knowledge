@@ -361,40 +361,61 @@ def line_sources(raw: str) -> list[str]:
     return found
 
 
-def source_map(raw_text: str) -> tuple[dict[str, list[str]], list[str]]:
-    """Map stripped line text -> its source refs, plus all unique sources in the section."""
+def line_source_targets(raw: str) -> list[str]:
+    """Full Obsidian link targets (preserving folder path and #section/^anchor) on one raw line."""
+    found = []
+    for match in LINK.finditer(raw):
+        if match.group(0).startswith("!"):
+            continue
+        target = re.split(r"\\?\|", match.group(1), maxsplit=1)[0].strip()
+        if target and target not in found:
+            found.append(target)
+    return found
+
+
+def source_map(raw_text: str) -> tuple[dict[str, list[str]], list[str], dict[str, list[str]], list[str]]:
+    """Map stripped line text -> its source refs & full wikilink targets, plus section fallbacks."""
     by_line: dict[str, list[str]] = {}
+    targets_by_line: dict[str, list[str]] = {}
     all_sources: list[str] = []
+    all_targets: list[str] = []
     pending_table_rows: list[str] = []
     for raw in raw_text.splitlines():
         srcs = line_sources(raw)
+        tgts = line_source_targets(raw)
         for s in srcs:
             if s not in all_sources:
                 all_sources.append(s)
+        for t in tgts:
+            if t not in all_targets:
+                all_targets.append(t)
         stripped = LINK.sub("", raw).strip()
         if raw.lstrip().startswith("|"):
             key = squeeze(stripped)
             if key:
                 by_line[key] = srcs
+                targets_by_line[key] = tgts
                 if not srcs:
                     pending_table_rows.append(key)
         elif raw.strip().startswith("表格出处：") and srcs and pending_table_rows:
             for key in pending_table_rows:
                 by_line[key] = list(srcs)
+                targets_by_line[key] = list(tgts)
             pending_table_rows = []
         else:
             pending_table_rows = []
             key = squeeze(stripped)
             if key and srcs:
                 by_line[key] = srcs
-    return by_line, all_sources
+                targets_by_line[key] = tgts
+    return by_line, all_sources, targets_by_line, all_targets
 
 
 def number_block(raw_text: str, slimmed: str, layer: str, page: str, section: str,
                  counter: list[int], prefix: str, facts: list[dict[str, Any]],
                  outline: str = "") -> str:
     """Prefix each fact bullet, paragraph, or table row with [K1], [K2]… and record it for 资料包.json."""
-    by_line, fallback = source_map(raw_text)
+    by_line, fallback, targets_by_line, target_fallback = source_map(raw_text)
 
     def next_id() -> str:
         counter[0] += 1
@@ -402,6 +423,9 @@ def number_block(raw_text: str, slimmed: str, layer: str, page: str, section: st
 
     def lookup_src(line: str) -> list[str]:
         return by_line.get(squeeze(line)) or fallback[:3]
+
+    def lookup_links(line: str) -> list[str]:
+        return targets_by_line.get(squeeze(line)) or target_fallback[:3]
 
     def prev_nonempty(idx: int) -> str:
         j = idx - 1
@@ -444,7 +468,8 @@ def number_block(raw_text: str, slimmed: str, layer: str, page: str, section: st
                     fid = next_id()
                     out.append(f"| [{fid}] " + row.lstrip())
                     facts.append({"id": fid, "text": row.strip(), "layer": layer, "page": page, "section": section,
-                                  "sources": lookup_src(row), "risky": (table_risky or "⚠" in row or "需核实" in row),
+                                  "sources": lookup_src(row), "source_links": lookup_links(row),
+                                  "risky": (table_risky or "⚠" in row or "需核实" in row),
                                   "outline": outline})
             else:
                 out.extend(run)
@@ -464,7 +489,7 @@ def number_block(raw_text: str, slimmed: str, layer: str, page: str, section: st
             out.append(f"[{fid}]")
             out.append(block)
             facts.append({"id": fid, "text": re.sub(r"(?s)<[^>]+>", " ", block).strip(), "layer": layer, "page": page,
-                          "section": section, "sources": fallback[:3],
+                          "section": section, "sources": fallback[:3], "source_links": target_fallback[:3],
                           "risky": (table_risky or "⚠" in block or "需核实" in block),
                           "outline": outline})
             continue
@@ -482,7 +507,8 @@ def number_block(raw_text: str, slimmed: str, layer: str, page: str, section: st
             out.append(f"[{fid}] {line}")
             body_text = stripped
         facts.append({"id": fid, "text": body_text, "layer": layer, "page": page, "section": section,
-                      "sources": lookup_src(body_text), "risky": ("⚠" in body_text or "需核实" in body_text),
+                      "sources": lookup_src(body_text), "source_links": lookup_links(body_text),
+                      "risky": ("⚠" in body_text or "需核实" in body_text),
                       "outline": outline})
         i += 1
     return "\n".join(out)
@@ -825,12 +851,18 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
         if not budget or len(body) <= budget:
             break
         applied.append(rows)
+    config_path = vault / STATE / "kb-config.json"
+    vcfg = json.loads(config_path.read_text(encoding="utf-8")) if config_path.is_file() else {}
+    express_mode = bool(vcfg.get("express_mode"))
+    page_check_skipped = bool((vcfg.get("page_check") or {}).get("skip"))
     limit = budget or WARN_CHARS
     head = ["# 写作资料包", "",
             "> 客户专属事实可以代表公司写，其中明确型号、规格、材质、标准和场景贴合大纲时应优先具体写入正文（若仅因未逐页核对原件而标 ⚠ 且无具体冲突，也可正常引用并标明编号，核对脚本会自动生成发版前人工核对清单）；"
             "行业公共知识只作背景和论据，不能写成客户的能力、承诺或认证；"
             "口径避坑里存在冲突或待客户确认的数值不要写成确定事实，但严禁把“未核对/unverified”等内部状态写进公开正文。资料包里没有的公司事实不要编。",
             f"> 每条事实前带 `[{id_prefix}1]`、`[{id_prefix}2]` 编号；写完后在 `引用表.md` 标明每句引用的编号，由 `check_article.py --citations` 核对并生成 `引用追溯.md`。"]
+    if express_mode or page_check_skipped:
+        head.append("> 提示：本知识库为极速版（已提取全部可用资料，暂未逐页对照截图核对）。写具体，但交付前核对：照常写明确的型号、规格、材质和标准，不要写成模糊空话；写完运行 `check_article.py --citations`，按《极速版交付前核对清单》逐条点开提取稿位置对照原图确认后再交付。")
     if budget and applied:
         head.append(f"> 为了控制在 {budget} 字以内：超过 {BUDGET_ROWS} 行的表已折叠（附补读命令）"
                     + ("，原文里搜到的线索已去掉" if len(applied) > 1 else "") + "。客户事实、外部知识和口径避坑一条没删。")
@@ -839,6 +871,7 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
         head.append(f"> ⚠ 资料包约 {len(body)} 字，超过 {limit} 字（各页约：{sizes}）。内容照常全给；需要时少挑几个小板块。")
     return {"text": "\n".join(head) + "\n\n" + body, "sections": [f"{s.page.stem}#{s.name}" for s in chosen],
             "gaps": gap_rows, "problems": problems, "characters": len(body), "facts": facts,
+            "vault_express_mode": express_mode, "page_check_skipped": page_check_skipped,
             "disputed_values": [d for d in disputed if d["page"] in {p.stem for p in used_pages}]}
 
 
@@ -895,6 +928,8 @@ def main() -> int:
             "task": str(task_path) if task_path else "",
             "task_key": task["fields"].get("task_key", "") if task else "",
             "id_prefix": args.id_prefix,
+            "vault_express_mode": result.get("vault_express_mode", False),
+            "page_check_skipped": result.get("page_check_skipped", False),
             "sections": result["sections"],
             "facts": result["facts"],
             # check_article.py reads these first: a value waiting for the client is flagged even if the pack shows it.

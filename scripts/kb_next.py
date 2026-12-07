@@ -379,13 +379,17 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
                       overrides: dict[str, str], d_decisions_path: Path | None,
                       fallback_mineru: bool, fast_mvp: bool = False,
                       evidence: str = "", dry_run: bool = False,
-                      allow_undecided_d: bool = False) -> dict[str, Any]:
+                      allow_undecided_d: bool = False,
+                      express_mode: bool = False) -> dict[str, Any]:
     """One-shot apply: D-class decisions + sample-decisions.json + MinerU/Reducto approvals.
 
     With fast_mvp=True (快车道极简版), heavy Reducto-routed catalogs/PPTs are temporarily deferred
     into config["deferred_items"] + excluded_items, and page_check is temporarily skipped so a usable
     MVP (website + Word/Excel + regular MinerU PDFs + brief card) can publish in ~15 minutes.
-    Run `kb_next.py resume-full` later to bring back deferred files and run full page-check/governance.
+    With express_mode=True (极速版), ALL usable materials including heavy Reducto catalogs/PPTs and
+    rescued D-class files are extracted and curated; Stage 3 (page-check) is temporarily skipped and
+    Stage 4 still digests the ledgers but skips the internal/customer confirmation webpages.
+    Run `kb_next.py resume-full` later to bring back deferred/skipped review steps.
     """
     build = out / BUILD_DIRECTORY
     plan_path = build / PLAN_JSON
@@ -397,8 +401,10 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
     if plan.get("package_digests") != packages:
         raise SystemExit("初筛包与预检计划不一致，请重新运行 kb_next.py plan 并确认本批范围。")
 
+    if fast_mvp and express_mode:
+        raise SystemExit("--fast 和 --express 不能同时使用。")
     if allow_undecided_d and not fast_mvp:
-        raise SystemExit("--allow-undecided-d 仅限 --fast 快车道模式使用；常规模式必须先完成全部 D 类初判。")
+        raise SystemExit("--allow-undecided-d 仅限 --fast 快车道模式使用；常规和极速模式必须先完成全部 D 类初判。")
     if not dry_run and not approved_by.strip():
         raise SystemExit("正式执行 apply-plan 必须提供 --approved-by \"<确认人>\"。")
     if not dry_run and not evidence.strip():
@@ -548,8 +554,15 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
         config["page_check"] = {"skip": "快车道极简版暂跳过，二期补全"}
         config["build_stage"] = "full"
         config["fast_mvp"] = True
+        config.pop("express_mode", None)
+    elif express_mode:
+        config.pop("fast_mvp", None)
+        config["express_mode"] = True
+        config["page_check"] = {"skip": "极速版暂跳过看图核对，二期可补全"}
+        config["build_stage"] = "sources_only"
     else:
         config.pop("fast_mvp", None)
+        config.pop("express_mode", None)
         # Standard path runs Stage 2-4 in sources_only so run_pipeline.py does not curate prematurely.
         config["build_stage"] = "sources_only"
 
@@ -574,6 +587,7 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
         "applied": not dry_run,
         "dry_run": dry_run,
         "fast_mvp": fast_mvp,
+        "express_mode": express_mode,
         "approved_by": approved_by,
         "build_stage": config["build_stage"],
         "confirmed_kinds": sorted(kinds_present),
@@ -608,10 +622,13 @@ def resume_full_from_fast(out: Path, config_path: Path, approved_by: str,
     config = load_config(config_path) if config_path.is_file() else {}
     deferred: dict[str, dict[str, Any]] = dict(config.get("deferred_items") or {})
     marker = build / STAGE4_MARKER
-    is_fast_marker = marker.is_file() and bool(load_json(marker).get("fast_mvp"))
+    marker_data = load_json(marker) if marker.is_file() else {}
+    is_fast_marker = bool(marker_data.get("fast_mvp"))
+    is_express_marker = bool(marker_data.get("express_mode") or config.get("express_mode"))
     skip = (config.get("page_check") or {}).get("skip") or ""
-    if not (config.get("fast_mvp") or deferred or is_fast_marker or skip.startswith("快车道")):
-        raise SystemExit("当前项目不是快车道极简版（没有 deferred_items 或 fast_mvp 标记），不能运行 resume-full。")
+    if not (config.get("fast_mvp") or config.get("express_mode") or deferred or is_fast_marker or is_express_marker
+            or skip.startswith(("快车道", "极速版"))):
+        raise SystemExit("当前项目不是快车道极简版或极速版（没有 deferred_items、fast_mvp 或 express_mode 标记），不能运行 resume-full。")
     authorization = dict(config.get("stage_authorization") or {})
     plan_path = build / PLAN_JSON
     if any(not item.get("source_hash") for item in deferred.values()):
@@ -655,7 +672,8 @@ def resume_full_from_fast(out: Path, config_path: Path, approved_by: str,
     config["excluded_items"] = excluded
     config.pop("deferred_items", None)
     config.pop("fast_mvp", None)
-    if skip.startswith("快车道"):
+    config.pop("express_mode", None)
+    if skip.startswith(("快车道", "极速版")):
         config.pop("page_check", None)
     config["build_stage"] = "sources_only"
     config["stage_authorization"] = {**authorization, "batch_id": uuid4().hex}
@@ -695,7 +713,7 @@ def resume_full_from_fast(out: Path, config_path: Path, approved_by: str,
     write_json(build / DECISIONS, decisions)
     sync_reducto_primary(build, item_kinds, decisions)
     write_json(config_path, config)
-    if is_fast_marker:
+    if (is_fast_marker or is_express_marker) and marker.is_file():
         marker.unlink()
 
     return {
@@ -703,7 +721,7 @@ def resume_full_from_fast(out: Path, config_path: Path, approved_by: str,
         "restored_count": len(deferred),
         "restored_items": list(deferred),
         "cloud_approvals": sorted(used_methods),
-        "next_stage": "stage2_extract",
+        "next_stage": "stage2_extract" if deferred else "stage3_page_check",
     }
 
 
@@ -810,8 +828,10 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
     unconfirmed_plan = bool(plan_digest and plan_digest != authorization.get("plan_digest"))
     if new_batch or unconfirmed_plan or (not current_batch and not confirmed_any and config.get("sample_review", True)):
         return {
+            "schema_version": "1.1",
             "stage": "stage1_plan",
             "stage_name": "阶段 1：预检分流与一次确认",
+            "gate": "human_approval",
             "plan_generated": bool(plan_digest and load_json(plan_path).get("package_digests") == manifests),
             "instruction": (
                 "先运行 kb_next.py plan（只算页数和自动分流，不提取）；如有未决定的 D 类文件，AI 快速初判建议捞回/丢弃/问客户；"
@@ -856,8 +876,10 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
         else:
             step_hint = "来源层流水线尚未完成；先查看校验报告或上次错误，解决后重跑 run_pipeline.py。"
         return {
+            "schema_version": "1.1",
             "stage": "stage2_extract",
             "stage_name": "阶段 2：批量云端提取与抽块",
+            "gate": "none",
             "routes_ready": has_routes,
             "needs_ocr_merge": needs_ocr_merge,
             "ocr_pending": {"mineru_missing": mineru_missing, "reducto_missing": reducto_missing},
@@ -888,8 +910,10 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
                 "全部看图核对已 collect 落盘，但来源层尚未刷新；请重跑 run_pipeline.py 刷新来源层，再进入阶段 4。"
             )
             return {
+                "schema_version": "1.1",
                 "stage": "stage3_page_check",
                 "stage_name": "阶段 3：看图核对（增量落盘，断点续跑）",
+                "gate": "none",
                 "page_check": {"total": done_count + left_count, "done": done_count, "remaining": left_count, "needs_refresh": needs_pc_refresh},
                 "instruction": inst,
                 "next_chat_prompt": next_prompt("阶段 3/4：续跑看图核对或进入待办消化"),
@@ -899,13 +923,17 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
     marker_path = build / STAGE4_MARKER
     marker = load_json(marker_path) if marker_path.is_file() else {}
     stage4_done = bool(config.get("fast_mvp") or (marker and marker.get("batch_id") == current_batch))
+    express = bool(config.get("express_mode"))
     gov_summary = load_json(build / "governance-decisions-summary.json") if (build / "governance-decisions-summary.json").is_file() else {}
     rev_dec = load_json(build / "review-decisions.json") if (build / "review-decisions.json").is_file() else {}
     unapproved_d_count = len(unapproved_d(routes, rev_dec))
     if not stage4_done:
         return {
+            "schema_version": "1.1",
             "stage": "stage4_governance",
-            "stage_name": "阶段 4：自动消化待办并生成内部/客户双网页",
+            "stage_name": "阶段 4：自动消化待办" + ("（极速版：不生成双网页）" if express else "并生成内部/客户双网页"),
+            "gate": "none",
+            "express_mode": express,
             "governance": {
                 "internal_open_evidence": gov_summary.get("internal_open_evidence", 0),
                 "cus_draft": gov_summary.get("cus_draft", 0),
@@ -913,10 +941,13 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
             },
             "instruction": (
                 "按 SKILL.md 消化待办。资料去向或抽块结构变化时完整重跑，只改筛查或审核状态时用 --from guard。"
-                "然后同时导出并生成两份离线 HTML 网页（有对应事项才生成）："
-                "1) 内部待办决策网页（governance_state.py review --webpage-json → customer-confirmation-webpage --mode internal）；"
-                "2) 客户确认网页（governance_state.py cus-export --webpage-json → customer-confirmation-webpage --mode customer）。"
-                "完成后运行 kb_next.py mark-stage4 --out <运行目录>，把两份网页路径交给用户；按阶段 1 商定节奏继续阶段 5，或在此停下提示开新对话。"
+                + ("极速版不生成内部决策网页和客户确认网页；消化完后用 governance_state.py review 生成极简清单，"
+                   "再运行 kb_next.py mark-stage4 --out <运行目录>，按阶段 1 商定节奏继续阶段 5。"
+                   if express else
+                   "然后同时导出并生成两份离线 HTML 网页（有对应事项才生成）："
+                   "1) 内部待办决策网页（governance_state.py review --webpage-json → customer-confirmation-webpage --mode internal）；"
+                   "2) 客户确认网页（governance_state.py cus-export --webpage-json → customer-confirmation-webpage --mode customer）。"
+                   "完成后运行 kb_next.py mark-stage4 --out <运行目录>，把两份网页路径交给用户；按阶段 1 商定节奏继续阶段 5，或在此停下提示开新对话。")
             ),
             "next_chat_prompt": next_prompt("阶段 5：整理正式知识与发布"),
         }
@@ -942,8 +973,10 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
 
     if not build_full or not topics_path.is_file() or missing_topics or not verify_ok or not receipt_ok:
         return {
+            "schema_version": "1.1",
             "stage": "stage5_curate_publish",
             "stage_name": "阶段 5：整理正式知识、独立通读与发布",
+            "gate": "none",
             "curation": {
                 "build_stage": config.get("build_stage", "full"),
                 "topics_total": len(needed_topics),
@@ -960,8 +993,10 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
         }
 
     return {
+        "schema_version": "1.1",
         "stage": "done",
         "stage_name": "已完成并发布上线",
+        "gate": "none",
         "verified": True,
         "published": True,
         "instruction": "知识库已建好发布，可直接接入写作 Skill 写文章，或使用 kb_status.py --vault-root 做月度只读体检。",
@@ -987,6 +1022,7 @@ def main() -> int:
     p_apply.add_argument("--d-decisions", help="Optional JSON/JSONL file with D-class keep/drop/ask_client decisions")
     p_apply.add_argument("--fallback-mineru", action="store_true", help="Downgrade all Reducto-recommended files to MinerU")
     p_apply.add_argument("--fast", action="store_true", help="Fast MVP mode: defer heavy Reducto catalogs/PPTs and skip page-check for quick first publish")
+    p_apply.add_argument("--express", action="store_true", help="Express mode: extract all files including catalogs/PPTs, skip Stage 3 page-check; Stage 4 digests ledgers without the dual webpages")
     p_apply.add_argument("--evidence", default="", help="Verbatim user confirmation message stored in stage_authorization.evidence")
     p_apply.add_argument("--dry-run", action="store_true", help="Preview effective_pages and d_still_undecided without writing any files")
     p_apply.add_argument("--allow-undecided-d", action="store_true", help="Allow apply-plan even when some D-class items are not decided yet")
@@ -1037,6 +1073,7 @@ def main() -> int:
             out, Path(args.config).resolve(), args.approved_by, overrides, d_path,
             args.fallback_mineru, fast_mvp=args.fast, evidence=args.evidence,
             dry_run=args.dry_run, allow_undecided_d=args.allow_undecided_d,
+            express_mode=args.express,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0

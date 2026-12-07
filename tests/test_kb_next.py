@@ -571,6 +571,77 @@ class KbNextTests(unittest.TestCase):
                 key = f"{STRUCTURE_PREFIX}{struct_name}"
                 self.assertEqual(decisions.get(key, {}).get("status"), CONFIRMED, msg=f"unconfirmed structure: {key}")
 
+    def test_express_mode_keeps_catalogs_skips_review_and_resumes_full(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pkg = make_package(root / "pkg")
+            out = root / "run"
+            cfg = root / "kb-config.json"
+            cfg.write_text(json.dumps({"project_id": "P-001", "company": "甲公司"}, ensure_ascii=False), encoding="utf-8")
+
+            self.assertEqual(self.run_cli("plan", "--package", str(pkg), "--out", str(out), "--config", str(cfg)).returncode, 0)
+            # --fast and --express cannot be combined
+            bad = self.run_cli("apply-plan", "--out", str(out), "--config", str(cfg),
+                               "--approved-by", "测试员", "--evidence", "极速版", "--fast", "--express")
+            self.assertNotEqual(bad.returncode, 0)
+
+            d_file = root / "d-dec.jsonl"
+            d_file.write_text(
+                json.dumps({"item_id": "item-d-doc", "decision": "keep"}) + "\n"
+                + json.dumps({"item_id": "item-zip", "decision": "drop"}) + "\n",
+                encoding="utf-8",
+            )
+            ap = json.loads(self.run_cli("apply-plan", "--out", str(out), "--config", str(cfg),
+                                         "--approved-by", "测试员", "--evidence", "极速版开跑",
+                                         "--d-decisions", str(d_file), "--express").stdout)
+            self.assertTrue(ap["express_mode"])
+            self.assertFalse(ap["fast_mvp"])
+            self.assertEqual(ap["deferred_count"], 0)
+            self.assertEqual(ap["cloud_approvals"], ["mineru", "reducto"])
+            self.assertEqual(ap["effective_pages"]["mineru_pages"], 5)
+            self.assertEqual(ap["effective_pages"]["reducto_pages"], 9)
+
+            saved_cfg = load_json(cfg)
+            self.assertTrue(saved_cfg["express_mode"])
+            self.assertEqual(saved_cfg["build_stage"], "sources_only")
+            self.assertIn("极速版", saved_cfg["page_check"]["skip"])
+
+            # Simulate OCR + pipeline done -> skips Stage 3, Stage 4 still digests the ledgers without webpages
+            build = out / "04_知识库构建"
+            write_json(build / "routes.json", {iid: {"route": "kb", "source_hash": iid}
+                                              for iid in ("item-spec", "item-d-doc", "item-cat", "item-ppt")})
+            write_json(build / "page-triage.json", {"files": {iid: {"pages": {"1": {}, "2": {}}}
+                                                              for iid in ("item-cat", "item-ppt")}})
+            (build / "mineru-units").mkdir(parents=True, exist_ok=True)
+            (build / "reducto-units").mkdir(parents=True, exist_ok=True)
+            for iid in ("item-spec", "item-d-doc"):
+                write_json(build / "mineru-units" / f"{iid}.json",
+                           {"source": "mineru", "source_hash": iid, "units": [{"locator": "page 1 ocr", "text": "data"}]})
+            for iid in ("item-cat", "item-ppt"):
+                write_json(build / "reducto-units" / f"{iid}.json",
+                           {"source": "reducto", "source_hash": iid, "pages_read": [1, 2], "units": [{"locator": "page 1 ocr", "text": "cat"}]})
+            (build / "docs.jsonl").write_text("{}\n", encoding="utf-8")
+            record_pipeline(build, cfg, pkg)
+            st_exp = json.loads(self.run_cli("status", "--out", str(out), "--package", str(pkg), "--config", str(cfg)).stdout)
+            self.assertEqual(st_exp["schema_version"], "1.1")
+            self.assertEqual(st_exp["stage"], "stage4_governance")
+            self.assertTrue(st_exp["express_mode"])
+            self.assertIn("极速版不生成内部决策网页和客户确认网页", st_exp["instruction"])
+            self.assertEqual(self.run_cli("mark-stage4", "--out", str(out)).returncode, 0)
+            st_exp = json.loads(self.run_cli("status", "--out", str(out), "--package", str(pkg), "--config", str(cfg)).stdout)
+            self.assertEqual(st_exp["stage"], "stage5_curate_publish")
+
+            # Later: resume-full re-enables page-check and Stage 4 cleanly without re-extracting
+            res = json.loads(self.run_cli("resume-full", "--out", str(out), "--config", str(cfg), "--approved-by", "测试员").stdout)
+            self.assertTrue(res["resumed_full"])
+            self.assertFalse((build / "stage4-done.json").exists())
+            self.assertEqual(res["restored_count"], 0)
+            self.assertEqual(res["next_stage"], "stage3_page_check")
+            restored_cfg = load_json(cfg)
+            self.assertNotIn("express_mode", restored_cfg)
+            self.assertNotIn("page_check", restored_cfg)
+            self.assertEqual(restored_cfg["build_stage"], "sources_only")
+
 
 if __name__ == "__main__":
     unittest.main()

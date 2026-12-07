@@ -559,6 +559,7 @@ def check_citations(article: str, citation_rows: list[tuple[str, list[str]]], fa
             covered_keys.add(fkey)
             if not issues and not unsupported:
                 verified_keys.add(fkey)
+        is_customer_layer = any(item.get("layer") != "外部公共知识" for item in cited_items)
         checked_rows.append({
             "quote": quote,
             "ids": ids,
@@ -566,8 +567,11 @@ def check_citations(article: str, citation_rows: list[tuple[str, list[str]]], fa
             "issues": issues,
             "warnings": warnings,
             "has_risky_citation": has_risky,
+            "is_customer_layer": is_customer_layer,
+            "has_hard_facts": bool(quote_facts),
             "kb_refs": list(dict.fromkeys(f"{i['page']}#{i['section']}（{i['layer']}）" for i in cited_items)),
             "sources": list(dict.fromkeys(s for i in cited_items for s in (i.get("sources") or []))),
+            "source_links": list(dict.fromkeys(t for i in cited_items for t in (i.get("source_links") or []))),
         })
     uncovered = [{"kind": kind, "text": text} for kind, text in all_facts if norm(text) not in covered_keys]
     total = len(all_facts)
@@ -591,8 +595,56 @@ def check_citations(article: str, citation_rows: list[tuple[str, list[str]]], fa
     }
 
 
-def trace_report(citations: dict[str, Any], title: str = "") -> str:
+def build_source_stem_index(vault: Path | None) -> dict[str, str]:
+    """Map source markdown file stem -> vault-relative path (without .md) under 02_源资料/10_净化原文."""
+    index: dict[str, str] = {}
+    if not vault:
+        return index
+    src_root = vault / "02_源资料/10_净化原文"
+    if not src_root.is_dir():
+        return index
+    for md_file in sorted(src_root.rglob("*.md")):
+        index.setdefault(md_file.stem, md_file.relative_to(vault).with_suffix("").as_posix())
+    return index
+
+
+def format_extracted_draft_links(row: dict[str, Any], stem_index: dict[str, str]) -> str:
+    """Format clickable Obsidian links jumping straight to the extracted draft location."""
+    raw_targets = row.get("source_links") or row.get("sources") or []
+    links: list[str] = []
+    for raw in raw_targets:
+        file_part, anchor = (raw.split("#", 1) + [""])[:2] if "#" in raw else (raw, "")
+        file_clean = file_part.removesuffix(".md").strip()
+        stem = Path(file_clean).name
+        if "/" not in file_clean and stem in stem_index:
+            resolved_path = stem_index[stem]
+        else:
+            resolved_path = file_clean
+        target = f"{resolved_path}#{anchor}" if anchor else resolved_path
+        label = f"{stem} · {anchor}" if anchor else stem
+        wikilink = f"[[{target}|{label}]]"
+        if wikilink not in links:
+            links.append(wikilink)
+    return "；".join(links) if links else ("；".join(row.get("kb_refs") or []) or "见对应知识页")
+
+
+EXPRESS_HEADING = "极速版交付前核对清单"
+EXPRESS_NOTE = ("本知识库是极速版，画册/PPT 的提取稿没有逐页对照原图核对。下面每句都用了型号、规格或数字："
+                "交付前逐条点开提取稿位置，对照原件那一页确认一致；不一致的改成原件的写法或删掉。")
+
+
+def express_unchecked_rows(citations: dict[str, Any] | None, express_unchecked: bool) -> list[dict[str, Any]]:
+    if not express_unchecked or not citations:
+        return []
+    """Customer-fact rows carrying a model, spec, standard or number: only these need a look at the original."""
+    return [r for r in citations.get("rows", []) if r.get("is_customer_layer", True) and r.get("has_hard_facts")
+            and not r.get("has_risky_citation")]
+
+
+def trace_report(citations: dict[str, Any], title: str = "",
+                 express_unchecked: bool = False, vault: Path | None = None) -> str:
     """Human-readable 引用追溯.md: 文章原话 -> 知识库哪一节 -> 原始资料哪一页."""
+    stem_index = build_source_stem_index(vault)
     lines = ["# 引用追溯" + (f"：{title}" if title else ""), "",
              f"硬事实共 {citations['total_facts']} 处，已标引用 {citations['cited_facts']} 处，"
              f"核对通过 {citations['verified_facts']} 处（{citations['coverage_rate']}）。",
@@ -617,8 +669,17 @@ def trace_report(citations: dict[str, Any], title: str = "") -> str:
     if risky_rows:
         lines.extend(["## 发版前需人工对照原件确认（本篇引用了带 ⚠ 的条目）", ""])
         for row in risky_rows:
+            draft_links = format_extracted_draft_links(row, stem_index)
             src = "；".join(row["sources"]) or "；".join(row["kb_refs"]) or "见对应知识页"
-            lines.append(f"- `{row['quote']}`（{', '.join(row['ids'])}）→ 原件出处：{src}")
+            lines.append(f"- `{row['quote']}`（{', '.join(row['ids'])}）→ 提取稿直达：{draft_links}（原件出处：{src}）")
+        lines.append("")
+    exp_rows = express_unchecked_rows(citations, express_unchecked)
+    if exp_rows:
+        lines.extend([f"## {EXPRESS_HEADING}", "", EXPRESS_NOTE, ""])
+        for row in exp_rows:
+            draft_links = format_extracted_draft_links(row, stem_index)
+            src = "；".join(row["sources"]) or "；".join(row["kb_refs"]) or "见对应知识页"
+            lines.append(f"- `{row['quote']}`（{', '.join(row['ids'])}）→ 提取稿直达：{draft_links}（原件出处：{src}）")
         lines.append("")
     if citations["uncovered"]:
         lines.extend(["## 未标引用的硬事实（请确认是否需要补标或属于通用常识）", ""])
@@ -627,7 +688,8 @@ def trace_report(citations: dict[str, Any], title: str = "") -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def report(result: dict[str, Any]) -> str:
+def report(result: dict[str, Any], express_unchecked: bool = False, vault: Path | None = None) -> str:
+    stem_index = build_source_stem_index(vault)
     lines = ["# 文章硬事实核对", "",
              f"核对了 {result['checked']} 处型号、标准、认证、规格和数字：资料包里有 {result['in_pack']} 处。"]
     citations = result.get("citations")
@@ -635,10 +697,12 @@ def report(result: dict[str, Any]) -> str:
         lines.append(f"引用表核对：共 {len(citations['rows'])} 条引用，通过 {len(citations['rows']) - citations['failed_rows']} 条；"
                      f"硬事实引用覆盖率 {citations['verified_facts']}/{citations['total_facts']}（{citations['coverage_rate']}）；"
                      f"正文引用占比 {citations['cited_words']}/{citations['total_words']} 词（{citations['word_rate']}）。")
+    exp_rows = express_unchecked_rows(citations, express_unchecked)
     has_cit_issue = bool(citations and (citations["failed_rows"] or citations["warning_rows"]))
-    if not (result["missing"] or result["risky"] or result["uncurated"] or result["competitors"] or has_cit_issue):
+    if not (result["missing"] or result["risky"] or result["uncurated"] or result["competitors"] or has_cit_issue or exp_rows):
         return "\n".join(lines + ["没有发现问题。"]) + "\n"
-    lines.append("下面的请写作方确认：改成资料包里的说法、改写成通用表述，或删掉。这只是提醒，不挡交付。")
+    if result["missing"] or result["risky"] or result["uncurated"] or result["competitors"] or has_cit_issue:
+        lines.append("下面的请写作方确认：改成资料包里的说法、改写成通用表述，或删掉。这只是提醒，不挡交付。")
     if result["missing"]:
         lines.extend(["", "## 资料包里没有"])
         for item in result["missing"]:
@@ -657,8 +721,15 @@ def report(result: dict[str, Any]) -> str:
     if risky_cit_rows:
         lines.extend(["", "## 发版前需人工对照原件确认（本篇引用了带 ⚠ 的条目）"])
         for row in risky_cit_rows:
+            draft_links = format_extracted_draft_links(row, stem_index)
             src = "；".join(row["sources"]) or "；".join(row["kb_refs"]) or "见对应知识页"
-            lines.append(f"- `{row['quote']}`（{', '.join(row['ids'])}）→ 原件出处：{src}")
+            lines.append(f"- `{row['quote']}`（{', '.join(row['ids'])}）→ 提取稿直达：{draft_links}（原件出处：{src}）")
+    if exp_rows:
+        lines.extend(["", f"## {EXPRESS_HEADING}", "", EXPRESS_NOTE, ""])
+        for row in exp_rows:
+            draft_links = format_extracted_draft_links(row, stem_index)
+            src = "；".join(row["sources"]) or "；".join(row["kb_refs"]) or "见对应知识页"
+            lines.append(f"- `{row['quote']}`（{', '.join(row['ids'])}）→ 提取稿直达：{draft_links}（原件出处：{src}）")
     if has_cit_issue and citations:
         other_rows = [r for r in citations["rows"] if not r["ok"] or any(w for w in r["warnings"] if "发版前请人工对照原件确认" not in w)]
         if other_rows:
@@ -672,6 +743,21 @@ def report(result: dict[str, Any]) -> str:
 def vault_config(vault: Path | None) -> dict[str, Any]:
     path = vault / "05_数据与审核/70_构建状态/kb-config.json" if vault else None
     return json.loads(path.read_text(encoding="utf-8")) if path and path.is_file() else {}
+
+
+def pack_express_flag(pack_paths: list[Path], config: dict[str, Any]) -> bool:
+    if config.get("express_mode") or (config.get("page_check") or {}).get("skip"):
+        return True
+    for p in pack_paths:
+        meta = p.with_suffix(".json")
+        if meta.is_file():
+            try:
+                data = json.loads(meta.read_text(encoding="utf-8"))
+                if data.get("vault_express_mode") or data.get("page_check_skipped"):
+                    return True
+            except (OSError, json.JSONDecodeError):
+                pass
+    return False
 
 
 def main() -> int:
@@ -700,6 +786,7 @@ def main() -> int:
         if t["fields"].get("vault") or any((p / "01_工作台").is_dir() for p in task_path.parents):
             vault = resolve_vault(None, task_path, t["fields"])
     config = vault_config(vault)
+    express_unchecked = pack_express_flag(pack_paths, config)
     article_text = read_article(Path(args.article))
     rules = load_rules(config, vault)
     prefixes = list(config.get("style_prefixes") or [])
@@ -717,7 +804,7 @@ def main() -> int:
         if task_path and task_path.is_file():
             from kb_lookup import parse_task
             title = parse_task(task_path)["fields"].get("title_or_topic", "")
-        write_text(trace_path, trace_report(cit_result, title))
+        write_text(trace_path, trace_report(cit_result, title, express_unchecked=express_unchecked, vault=vault))
         if vault and task_path and task_path.is_file():
             from kb_lookup import parse_task, update_article_ledger
             fields = parse_task(task_path)["fields"]
@@ -727,7 +814,7 @@ def main() -> int:
             ledger_status = "已交付" if fields.get("status") == "已交付" else "已核对"
             update_article_ledger(vault, task_key, fields.get("title_or_topic", ""),
                                   fields.get("writing_skill", ""), ledger_status, coverage=cov, task_path=task_path)
-    text = report(result)
+    text = report(result, express_unchecked=express_unchecked, vault=vault)
     if args.output:
         write_text(Path(args.output), text)
     print(json.dumps(result, ensure_ascii=False, indent=2) if args.json else text)
