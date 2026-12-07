@@ -1483,78 +1483,44 @@
           <li><strong>完整版</strong>：重点大客户或需要发离线确认网页给客户核对时勾选，走完全部 5 个阶段。</li>
         </ul>
 
-        <h3>2. 批量建库 4 步傻瓜式操作与 Prompt（不用记命令）</h3>
-        <div class="tab-group">
-          <div class="tabs">
-            <button type="button" class="tab-btn active" data-tab="batch-step1">1 · 建库前预估（0 Token）</button>
-            <button type="button" class="tab-btn" data-tab="batch-step2">2 · 批量初筛+出勾选网页</button>
-            <button type="button" class="tab-btn" data-tab="batch-step3">3 · 自动批量建库+出报告</button>
-            <button type="button" class="tab-btn" data-tab="batch-step4">4 · 挑达标库发共享盘+清理</button>
-            <button type="button" class="tab-btn" data-tab="batch-pause">暂停 / 断点续跑</button>
-          </div>
+        <h3>2. 一键开工 Prompt（发这 1 句就行，不用分步发指令）</h3>
+        <p>把下面 <code>&lt;...&gt;</code> 换成你的实际路径和名字，直接发给 AI（不需要单独先跑预估，也不需要记任何命令）：</p>
+        <div class="prompt-box">
+          <div class="prompt-bar"><span>Prompt · 多项目一键批量建库（发这 1 句就够了）</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="使用 $batch-kb 帮我批量处理这批客户项目的知识库建设：
+- 批量工作区：`&lt;批量工作区路径&gt;`
+- 原始资料目录：`&lt;资料根目录路径&gt;`（若项目文件夹命名不规则，请先帮我整理成导入清单 CSV）
+- 提交人：`&lt;你的名字&gt;`
+- 共享目标目录 / 存储配置：`&lt;storage-profile.json 路径或共享服务器路径&gt;`
 
-          <div class="tab-panel active" id="batch-step1">
-            <p>先扫描你电脑里杂乱的项目资料文件夹，出一张外行一眼能看懂的《01_建库预估总表》（不调用付费 API）：</p>
-            <div class="prompt-box">
-              <div class="prompt-bar"><span>Prompt · 第 1 步：初始化并生成建库预估总表</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="用 $batch-kb 初始化批量工作区 `&lt;批量工作区路径&gt;`，原始资料在 `&lt;资料根目录路径&gt;`（如果各项目文件夹命名不规则，先按我给出的项目路径整理导入清单 CSV）。
-先做只读评估并生成《01_建库预估总表》，告诉我每个项目有多少文件、多少页画册/PPT、预计耗时和大致 Token 范围，以及本机剩余硬盘空间是否够用，不要开始建库或调用付费 API。
-开始前先一口气检查并更新 batch-kb、prepare-seo-knowledge-materials、compile-enterprise-knowledge（若是 git 仓库就 git pull --ff-only，否则从 GitHub 拉取最新版覆盖；有更新就重读对应 SKILL.md；若离线则提醒我后用现有版本继续）。">用 $batch-kb 初始化批量工作区 `&lt;批量工作区路径&gt;`，原始资料在 `&lt;资料根目录路径&gt;`（如果各项目文件夹命名不规则，先按我给出的项目路径整理导入清单 CSV）。
-先做只读评估并生成《01_建库预估总表》，告诉我每个项目有多少文件、多少页画册/PPT、预计耗时和大致 Token 范围，以及本机剩余硬盘空间是否够用，不要开始建库或调用付费 API。
-开始前先一口气检查并更新 batch-kb、prepare-seo-knowledge-materials、compile-enterprise-knowledge（若是 git 仓库就 git pull --ff-only，否则从 GitHub 拉取最新版覆盖；有更新就重读对应 SKILL.md；若离线则提醒我后用现有版本继续）。</pre>
-            </div>
-          </div>
+请按以下两段自动推进（不要改动客户原文件，先全部建在本机待发布区）：
+1. 开始前先一口气检查并按需更新下面 3 个 Skill（若是 git 仓库就 git pull --ff-only，否则从各自 GitHub 仓库拉取最新版覆盖；有更新就重读对应 SKILL.md；若离线则提醒我一声后按现有版本继续）：
+   - batch-kb：https://github.com/anaisyli/batch-kb
+   - prepare-seo-knowledge-materials：https://github.com/anaisyli/prepare-seo-knowledge-materials
+   - compile-enterprise-knowledge：https://github.com/anaisyli/compile-enterprise-knowledge
+2. 自动完成初始化、空间/页数/用时预估、批量初筛（自动写入我的资料范围确认声明）以及阶段 1 预检，单个项目卡住时记录断点并跳过继续其余项目；然后把《01_建库预估总表》和离线《批次确认与D类勾选页.html》路径交给我，在这里停下等我勾选。
+3. 等我发回导出的 `batch-approval.json` 后，自动批量建库到本机待发布区（同样遇卡跳过并保留断点），全部完成后自动生成《03_批量建库报告》和 `publish-selection.csv` 汇报给我；我确定要发布的达标项目名单后，再先 `--dry-run` 预览规范化 UNC 链接并正式发布到共享目录，发布完清理已发布项目的本机临时文件释放空间。">使用 $batch-kb 帮我批量处理这批客户项目的知识库建设：
+- 批量工作区：`&lt;批量工作区路径&gt;`
+- 原始资料目录：`&lt;资料根目录路径&gt;`（若项目文件夹命名不规则，请先帮我整理成导入清单 CSV）
+- 提交人：`&lt;你的名字&gt;`
+- 共享目标目录 / 存储配置：`&lt;storage-profile.json 路径或共享服务器路径&gt;`
 
-          <div class="tab-panel" id="batch-step2">
-            <p>一键串联所有项目的初筛和阶段 1 预检，自动把成批 D 类文件分组放到一张离线网页里，让你一口气勾选确认：</p>
-            <div class="prompt-box">
-              <div class="prompt-bar"><span>Prompt · 第 2 步：一键初筛 + 预检 + 生成勾选网页</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="使用 $batch-kb 对工作区 `&lt;批量工作区路径&gt;` 运行批量初筛和阶段 1 预检（提交人：&lt;你的名字&gt;）。
-要求自动写入资料范围确认声明、不改源文件；个别项目卡住或需人工确认时先记录断点并跳过继续跑其余项目；全部完成后把离线《批次确认与D类勾选页.html》路径发给我，先不要开始建库。">使用 $batch-kb 对工作区 `&lt;批量工作区路径&gt;` 运行批量初筛和阶段 1 预检（提交人：&lt;你的名字&gt;）。
-要求自动写入资料范围确认声明、不改源文件；个别项目卡住或需人工确认时先记录断点并跳过继续跑其余项目；全部完成后把离线《批次确认与D类勾选页.html》路径发给我，先不要开始建库。</pre>
-            </div>
-            <div class="callout info" style="margin-bottom:0">
-              双击打开网页后，逐个项目选好 <strong>极速版 / 完整版</strong> 与分组 D 类文件去留，点<strong>「导出确认文件」</strong>保存 <code>batch-approval.json</code>。
-            </div>
-          </div>
+请按以下两段自动推进（不要改动客户原文件，先全部建在本机待发布区）：
+1. 开始前先一口气检查并按需更新下面 3 个 Skill（若是 git 仓库就 git pull --ff-only，否则从各自 GitHub 仓库拉取最新版覆盖；有更新就重读对应 SKILL.md；若离线则提醒我一声后按现有版本继续）：
+   - batch-kb：https://github.com/anaisyli/batch-kb
+   - prepare-seo-knowledge-materials：https://github.com/anaisyli/prepare-seo-knowledge-materials
+   - compile-enterprise-knowledge：https://github.com/anaisyli/compile-enterprise-knowledge
+2. 自动完成初始化、空间/页数/用时预估、批量初筛（自动写入我的资料范围确认声明）以及阶段 1 预检，单个项目卡住时记录断点并跳过继续其余项目；然后把《01_建库预估总表》和离线《批次确认与D类勾选页.html》路径交给我，在这里停下等我勾选。
+3. 等我发回导出的 `batch-approval.json` 后，自动批量建库到本机待发布区（同样遇卡跳过并保留断点），全部完成后自动生成《03_批量建库报告》和 `publish-selection.csv` 汇报给我；我确定要发布的达标项目名单后，再先 `--dry-run` 预览规范化 UNC 链接并正式发布到共享目录，发布完清理已发布项目的本机临时文件释放空间。</pre>
+        </div>
 
-          <div class="tab-panel" id="batch-step3">
-            <p>把你导出的 <code>batch-approval.json</code> 发给 AI，它会自动把通过确认的项目先建到<strong>本机待发布库</strong>，遇卡跳过并出统一汇总报告：</p>
-            <div class="prompt-box">
-              <div class="prompt-bar"><span>Prompt · 第 3 步：读取确认文件批量建库 + 出报告</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="使用 $batch-kb 读取 `&lt;batch-approval.json 路径&gt;`，在工作区 `&lt;批量工作区路径&gt;` 批量建库到本机待发布区（先不直接写进共享盘）。
-遇到需要人工干预或失败的项目就停下那一个并继续跑完其余项目，全部结束后生成《03_批量建库报告》和 `publish-selection.csv` 汇报给我。">使用 $batch-kb 读取 `&lt;batch-approval.json 路径&gt;`，在工作区 `&lt;批量工作区路径&gt;` 批量建库到本机待发布区（先不直接写进共享盘）。
-遇到需要人工干预或失败的项目就停下那一个并继续跑完其余项目，全部结束后生成《03_批量建库报告》和 `publish-selection.csv` 汇报给我。</pre>
-            </div>
-          </div>
-
-          <div class="tab-panel" id="batch-step4">
-            <p>打开 <code>reports/publish-selection.csv</code>，把确认达标的项目「发布」列改成 <code>是</code>，先预览、再正式上传到共享目录（自动把映射盘符转成规范 UNC 地址保证全团队能点开原件），最后清理本机临时文件：</p>
-            <div class="prompt-box">
-              <div class="prompt-bar"><span>Prompt · 第 4 步：自选达标库发布到共享目录 &amp; 清理本机空间</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="使用 $batch-kb 从 `&lt;批量工作区路径&gt;` 的 publish-selection.csv 读取“发布=是”的达标项目（共享存储配置在 `&lt;storage-profile.json 路径或共享服务器路径&gt;`）：
-1. 先用 --dry-run 预览目标共享路径和规范化后的 `\\&lt;共享服务器地址&gt;\&lt;共享目录&gt;\...` 原件链接；
-2. 我确认后再正式发布并校验断链数为 0；
-3. 发布成功后清理已发布项目的本机临时运行目录（run/ 与 _working/）释放硬盘空间。">使用 $batch-kb 从 `&lt;批量工作区路径&gt;` 的 publish-selection.csv 读取“发布=是”的达标项目（共享存储配置在 `&lt;storage-profile.json 路径或共享服务器路径&gt;`）：
-1. 先用 --dry-run 预览目标共享路径和规范化后的 `\\&lt;共享服务器地址&gt;\&lt;共享目录&gt;\...` 原件链接；
-2. 我确认后再正式发布并校验断链数为 0；
-3. 发布成功后清理已发布项目的本机临时运行目录（run/ 与 _working/）释放硬盘空间。</pre>
-            </div>
-          </div>
-
-          <div class="tab-panel" id="batch-pause">
-            <p>随时想下班关机、或中间暂停再续跑，完全不丢进度：</p>
-            <div class="prompt-box">
-              <div class="prompt-bar"><span>Prompt · 安全暂停与断点续跑</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="安全暂停：在 `&lt;批量工作区路径&gt;` 根目录建一个名叫 STOP 的空文件（或直接对 AI 说“用 $batch-kb 安全暂停工作区 &lt;批量工作区路径&gt;”），当前一步落盘后即停。
-
-下次续跑（删掉 STOP 后发给 AI）：
-用 $batch-kb 继续推进工作区 `&lt;批量工作区路径&gt;`，只看已有断点继续跑未完成的任务，并先汇报当前状态。">安全暂停：在 `&lt;批量工作区路径&gt;` 根目录建一个名叫 STOP 的空文件（或直接对 AI 说“用 $batch-kb 安全暂停工作区 &lt;批量工作区路径&gt;”），当前一步落盘后即停。
-
-下次续跑（删掉 STOP 后发给 AI）：
-用 $batch-kb 继续推进工作区 `&lt;批量工作区路径&gt;`，只看已有断点继续跑未完成的任务，并先汇报当前状态。</pre>
-            </div>
-          </div>
+        <p><strong>发完上面这 1 句后，你只需要拍板 2 次：</strong></p>
+        <ol>
+          <li><strong>第 1 次停下（刚筛完、还没花建库 Token）</strong>：AI 递给你《01_建库预估总表》和离线《批次确认与D类勾选页.html》。双击打开网页选好每个项目走 <strong>极速版（默认）</strong> 或 <strong>完整版</strong>、批量勾选 D 类去留，点<strong>「导出确认文件」</strong>把 <code>batch-approval.json</code> 发给 AI。</li>
+          <li><strong>第 2 次停下（全部建库完成）</strong>：AI 递给你《03_批量建库报告》汇总结果。在回复里告诉 AI 要发布哪几个达标项目（或在 <code>reports/publish-selection.csv</code> 把「发布」列填 <code>是</code>），AI 预览确认后一键规范化链接传上共享盘并清理本机临时空间。</li>
+        </ol>
+        <div class="callout info">
+          <strong>中途想安全暂停 / 下次续跑怎么办？</strong> 随时对 AI 说 <code>用 $batch-kb 安全暂停工作区 &lt;批量工作区路径&gt;</code>（或在工作区根目录新建一个名叫 <code>STOP</code> 的空文件），当前一步落盘后即停；下次删掉 <code>STOP</code> 后说 <code>用 $batch-kb 继续推进工作区 &lt;批量工作区路径&gt;</code>，直接从硬盘断点接着跑。
         </div>
       </section>
 
