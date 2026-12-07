@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+# Child scripts print UTF-8; read them the same way on Chinese Windows, whose default is GBK.
+UTF8_ENV = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
 
 import governance  # noqa: E402
 import governance_state as gs  # noqa: E402
@@ -404,11 +407,11 @@ class StateTests(unittest.TestCase):
         if webpage_builder.is_file():
             r_int = subprocess.run([sys.executable, str(webpage_builder), "--mode", "internal",
                                     "--data", str(internal_json), "--output", str(self.build / "内部决策" / "int.html")],
-                                   capture_output=True, text=True, check=False)
+                                   capture_output=True, text=True, encoding="utf-8", env=UTF8_ENV, check=False)
             self.assertEqual(r_int.returncode, 0, r_int.stderr)
             r_cus = subprocess.run([sys.executable, str(webpage_builder), "--mode", "customer",
                                     "--data", str(customer_json), "--output", str(self.build / "交付客户" / "cus.html")],
-                                   capture_output=True, text=True, check=False)
+                                   capture_output=True, text=True, encoding="utf-8", env=UTF8_ENV, check=False)
             self.assertEqual(r_cus.returncode, 0, r_cus.stderr)
 
         # apply_answers.py reads customer-feedback.v1 JSON natively.
@@ -433,7 +436,7 @@ class StateTests(unittest.TestCase):
         })
         res = subprocess.run([sys.executable, str(ROOT / "scripts" / "apply_answers.py"),
                               "--out", str(run_root), "--config", str(cfg), "--answers", str(feedback)],
-                             capture_output=True, text=True, check=False)
+                             capture_output=True, text=True, encoding="utf-8", env=UTF8_ENV, check=False)
         self.assertEqual(res.returncode, 0, res.stderr)
         out_json = json.loads(res.stdout)
         self.assertEqual(out_json["applied"], 1)

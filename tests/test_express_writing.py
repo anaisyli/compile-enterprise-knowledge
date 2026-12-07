@@ -91,13 +91,13 @@ class ExpressWritingTests(unittest.TestCase):
             article = task_dir / "终稿.md"
             article.write_text(
                 "# X100 Valve Specs\n\nThe X100 model operates at 1.6 MPa with a 316L body.\n"
-                "Our valves suit water treatment plants.\n",
+                "Our valves suit water treatment plants.\nWe operate 4 factories.\n",
                 encoding="utf-8",
             )
             citations = task_dir / "引用表.md"
             citations.write_text(
                 "| 文章原文 | 引用 |\n| --- | --- |\n| The X100 model operates at 1.6 MPa with a 316L body. | K1 |\n"
-                "| Our valves suit water treatment plants. | K1 |\n",
+                "| Our valves suit water treatment plants. | K1 |\n| We operate 4 factories. | K1 |\n",
                 encoding="utf-8",
             )
             output_md = task_dir / "核对提示.md"
@@ -122,6 +122,8 @@ class ExpressWritingTests(unittest.TestCase):
                 self.assertIn("提取稿直达：", section)
                 self.assertIn(expected_link, section)
                 self.assertIn("1.6 MPa", section)
+                # A plain count is not a hard fact, but still needs a look in an express vault.
+                self.assertIn("4 factories", section)
                 # A sentence without models or numbers needs no look at the original.
                 self.assertNotIn("water treatment", section)
 

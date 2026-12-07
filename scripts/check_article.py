@@ -568,7 +568,8 @@ def check_citations(article: str, citation_rows: list[tuple[str, list[str]]], fa
             "warnings": warnings,
             "has_risky_citation": has_risky,
             "is_customer_layer": is_customer_layer,
-            "has_hard_facts": bool(quote_facts),
+            # Plain counts such as "4 factories" are not hard facts, but the express checklist still lists them.
+            "has_hard_facts": bool(quote_facts) or bool(re.search(r"\d", quote)),
             "kb_refs": list(dict.fromkeys(f"{i['page']}#{i['section']}（{i['layer']}）" for i in cited_items)),
             "sources": list(dict.fromkeys(s for i in cited_items for s in (i.get("sources") or []))),
             "source_links": list(dict.fromkeys(t for i in cited_items for t in (i.get("source_links") or []))),
