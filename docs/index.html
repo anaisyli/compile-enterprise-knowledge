@@ -674,10 +674,106 @@
       padding: 12px 0 36px;
     }
 
+    /* Visual setup guide & collapsible boxes */
+    .setup-step {
+      margin: 14px 0;
+      padding: 14px 16px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .setup-step-head {
+      font-weight: 700;
+      font-size: 14.5px;
+      color: var(--text);
+      margin-bottom: 8px;
+    }
+    .setup-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .setup-shot {
+      margin: 0;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .setup-shot img {
+      width: 100%;
+      height: 190px;
+      object-fit: contain;
+      background: #f8fafc;
+      cursor: zoom-in;
+      display: block;
+      border-bottom: 1px solid var(--border);
+    }
+    .setup-shot figcaption {
+      padding: 7px 10px;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+    details.fold-box {
+      margin: 12px 0;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fff;
+      padding: 10px 14px;
+    }
+    details.fold-box > summary {
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--text);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    details.fold-box > summary::-webkit-details-marker { display: none; }
+    details.fold-box > summary::after {
+      content: "展开 ▾";
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--primary);
+    }
+    details.fold-box[open] > summary::after { content: "收起 ▴"; }
+    details.fold-box[open] > summary {
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .img-lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.82);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      z-index: 9999;
+      cursor: zoom-out;
+    }
+    .img-lightbox.open { display: flex; }
+    .img-lightbox img {
+      max-width: min(1100px, 95vw);
+      max-height: 90vh;
+      border-radius: 10px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      background: #fff;
+    }
+
     @media (max-width: 960px) {
       .layout { grid-template-columns: 1fr; padding: 14px; }
       .sidebar { position: static; max-height: none; }
       .quickfill-grid { grid-template-columns: 1fr; }
+      .setup-grid { grid-template-columns: 1fr; }
       .card { padding: 18px; }
       .flow-arrow { display: none; }
     }
@@ -1186,20 +1282,117 @@
           <span><strong>仓库：</strong><a href="https://github.com/anaisyli/compile-enterprise-knowledge" target="_blank" rel="noopener">GitHub ↗</a></span>
         </div>
 
-        <h3 id="skill-4-env">1. 建库前一次性环境准备（优化师自建项目首次必做）</h3>
+        <h3 id="skill-4-env">1. 建库前一次性环境准备（支持 Windows &amp; macOS，只需 3 步）</h3>
         <div class="progress-wrap">
           <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
-          <span class="progress-text" id="progressText">0 / 6 已就绪</span>
+          <span class="progress-text" id="progressText">0 / 3 已就绪</span>
           <button type="button" class="btn-ghost" id="resetChecklistBtn">重置勾选</button>
         </div>
         <ul class="checklist" id="checklistItems">
-          <li><label><input type="checkbox" data-check="env1" /><span>安装 <strong>Python 3.10+</strong> 并安装 PDF 读取依赖：<code>python -m pip install pymupdf pypdf</code>（PyMuPDF 用于阶段 1 快速扫描、分栏与原页截图）</span></label></li>
-          <li><label><input type="checkbox" data-check="env2" /><span>安装 <strong>LibreOffice</strong>（用于旧版 <code>.xls / .doc / .ppt</code> 及 PPT 截图；非默认路径可设环境变量 <code>LIBREOFFICE_PATH</code> 指向 <code>soffice.exe</code>）</span></label></li>
-          <li><label><input type="checkbox" data-check="env3" /><span>配套安装网页生成 Skill（推荐）：<a href="https://github.com/anaisyli/customer-confirmation-webpage" target="_blank" rel="noopener">customer-confirmation-webpage</a>（阶段 4 生成内嵌原图截图的双网页；未安装时自动降级输出文字清单与 CSV/JSON）</span></label></li>
-          <li><label><input type="checkbox" data-check="env4" /><span>运行 <code>python scripts/check_tools.py</code> 自检确认环境正常（如 Codex 沙盒拦截 LibreOffice，改用本机终端或非沙盒方式运行提取）</span></label></li>
-          <li><label><input type="checkbox" data-check="env5" /><span>配置 <strong>MinerU API Token</strong>（推荐，免费额度，适合类 Word PDF/规格书）：登录 <a href="https://mineru.net/apiManage/token" target="_blank" rel="noopener">mineru.net</a> 创建并记下到期日（<code>YYYY-MM-DD</code>），复制 Token 后双击 <code>scripts/setup_mineru.cmd</code> → 按 Enter → 输入到期日 → <strong>完全重启 Codex / Claude Code</strong></span></label></li>
-          <li><label><input type="checkbox" data-check="env6" /><span>配置 <strong>Reducto API Key</strong>（可选，按页计费，适合 PPT / 画册 / 设计密集 PDF）：登录 <a href="https://studio.reducto.ai/" target="_blank" rel="noopener">studio.reducto.ai</a> 复制 Key 后双击 <code>scripts/setup_reducto.cmd</code> → 按 Enter 校验 → 重启 AI 工具（未配时阶段 1 可说“全部改用 MinerU 免费额度”）</span></label></li>
+          <li><label><input type="checkbox" data-check="env1" /><span><strong>第 1 步（软件与依赖）</strong>：发下面一句 Prompt 给 AI 自检并打开一键脚本，自动装齐 Python 3.10+、PDF/图片依赖、LibreOffice 和配套网页 Skill</span></label></li>
+          <li><label><input type="checkbox" data-check="env2" /><span><strong>第 2 步（免费绑定 MinerU Token）</strong>：照下方 4 张图注册并复制 Token，一键脚本自动从剪贴板读入并记住 90 天到期日（以后 30 秒换新）</span></label></li>
+          <li><label><input type="checkbox" data-check="env3" /><span><strong>第 3 步（重启生效）</strong>：<strong>完全退出并重启</strong> Codex / Claude Code（Mac 用 <code>Cmd+Q</code> 彻底退出）</span></label></li>
         </ul>
+
+        <div class="callout info">
+          <strong>先看分工，不用手动记命令：</strong>软件安装与 API 绑定全部由本机一键脚本（Windows 用 <code>scripts/setup_env.cmd</code>，Mac 用 <code>scripts/setup_env.command</code>）完成。下面这句 Prompt 让 AI 帮你先检查环境、能装的直接装好，并把一键脚本路径打开或指给你双击，<strong>全程不会让你把 Key 贴进聊天框</strong>。
+        </div>
+
+        <div class="prompt-box">
+          <div class="prompt-bar"><span>Prompt · 一键环境体检并打开本机安装脚本（Windows / macOS 通用）</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="帮我检查并准备 compile-enterprise-knowledge 的运行环境（兼容 Windows / macOS）：
+1. 检查本机 Python 3.10+、pymupdf / pypdf / pillow、LibreOffice 以及同级目录的 customer-confirmation-webpage Skill，能自动补装的直接帮我补装并跑一遍 python scripts/check_tools.py。
+2. 告诉我本机 compile-enterprise-knowledge/scripts/setup_env.cmd（Windows）或 setup_env.command（macOS）的完整路径；如果允许打开终端/文件夹请直接帮我打开，好让我双击完成软件安装和 MinerU Token 绑定。
+3. 提醒我：不要把任何 API Token 粘贴进聊天框，配置完成后完全退出并重启 Codex / Claude Code。">帮我检查并准备 compile-enterprise-knowledge 的运行环境（兼容 Windows / macOS）：
+1. 检查本机 Python 3.10+、pymupdf / pypdf / pillow、LibreOffice 以及同级目录的 customer-confirmation-webpage Skill，能自动补装的直接帮我补装并跑一遍 python scripts/check_tools.py。
+2. 告诉我本机 compile-enterprise-knowledge/scripts/setup_env.cmd（Windows）或 setup_env.command（macOS）的完整路径；如果允许打开终端/文件夹请直接帮我打开，好让我双击完成软件安装和 MinerU Token 绑定。
+3. 提醒我：不要把任何 API Token 粘贴进聊天框，配置完成后完全退出并重启 Codex / Claude Code。</pre>
+        </div>
+
+        <h4>MinerU 免费 API 注册与绑定图文步骤（推荐，每天 5000 份免费额度）</h4>
+        <div class="setup-step">
+          <div class="setup-step-head">步骤 1：登录官网并进入「API」（支持 +86 手机号、微信、GitHub）</div>
+          <div>打开 <a href="https://mineru.net/" target="_blank" rel="noopener">mineru.net</a>，右上角点<strong>「登录」</strong>（选微信、GitHub 或手机号验证码快速登录）；登录后点击顶部导航栏的<strong>「API」</strong>（点击图片可放大查看）。</div>
+          <div class="setup-grid">
+            <figure class="setup-shot">
+              <img src="./assets/setup/mineru-1-home.png" alt="MinerU 官网顶部点 API" loading="lazy" />
+              <figcaption>① 进入 mineru.net，登录后点顶部「API」</figcaption>
+            </figure>
+            <figure class="setup-shot">
+              <img src="./assets/setup/mineru-2-login.jpg" alt="MinerU 登录方式" loading="lazy" />
+              <figcaption>② 支持 +86 手机号验证码、微信、GitHub 登录</figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <div class="setup-step">
+          <div class="setup-step-head">步骤 2：API 管理 → 创建 Token（名称随便起）</div>
+          <div>左侧菜单点<strong>「API 管理」</strong>，点击右侧黑色按钮<strong>「+ 创建 Token」</strong>；名称可以随便写（例如 <code>my-pc-01</code>），点<strong>「创建」</strong>。</div>
+          <div class="setup-grid">
+            <figure class="setup-shot">
+              <img src="./assets/setup/mineru-3-api-manage.png" alt="MinerU API 管理与创建 Token" loading="lazy" />
+              <figcaption>③ 左侧「API 管理」→ 右侧「+ 创建 Token」</figcaption>
+            </figure>
+            <figure class="setup-shot">
+              <img src="./assets/setup/mineru-4-create-name.png" alt="填写 Token 名称" loading="lazy" />
+              <figcaption>④ 名称随意填写，点击「创建」</figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <div class="setup-step">
+          <div class="setup-step-head">步骤 3：复制 Token，双击一键脚本按两次回车即完成绑定</div>
+          <div>弹出窗口点<strong>「复制 Token」</strong>（之后在 Token 管理列表里也可以随时再次复制或删掉过期旧 Token）。然后双击打开 <code>setup_env.cmd</code>（Windows）或 <code>setup_env.command</code>（Mac）：<strong>不要把 Token 粘贴进黑窗口</strong>，直接按 <strong>Enter</strong> 脚本会自动从剪贴板读取并清空；到期日脚本会自动按“今天 + 90 天”填好默认值，再按一次 <strong>Enter</strong> 确认，联网测试通过后<strong>完全重启 Codex</strong>。</div>
+          <div class="setup-grid">
+            <figure class="setup-shot">
+              <img src="./assets/setup/mineru-5-copy-token.png" alt="复制生成的 Token" loading="lazy" />
+              <figcaption>⑤ 点「复制 Token」（只点复制，别贴进聊天框）</figcaption>
+            </figure>
+            <figure class="setup-shot">
+              <img src="./assets/setup/mineru-6-token-list.png" alt="Token 列表管理" loading="lazy" />
+              <figcaption>⑥ 列表中可随时再次复制或删除过期 Token（90天有效）</figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <div class="callout ok">
+          <strong>🔄 90 天到期怎么更新？（30 秒换新，无需删重装）</strong><br />
+          快到期或已过期时，建库阶段 1 和月度体检会自动提醒。换新只需 3 步：① 打开 <a href="https://mineru.net/apiManage/token" target="_blank" rel="noopener">MinerU Token 管理页</a> 删旧建新并点「复制 Token」；② 再次双击同一个 <code>setup_env.cmd</code>（Win）或 <code>setup_env.command</code>（Mac），输入 <strong>2</strong>（仅换新 MinerU Token）→ 按回车读剪贴板 → 按回车默认 90 天 → 校验通过自动覆盖；③ 完全退出并重启 Codex 即可。
+        </div>
+
+        <details class="fold-box">
+          <summary>进阶 / 可选：Reducto API（当前中国 +86 手机验证有官方 Bug 暂缓注册，附替代方案）</summary>
+          <div class="callout warn" style="margin-top:0">
+            <strong>当前无需注册，也不用换平台：</strong>Reducto 注册时需要手机号验证，官方虽支持中国 <code>+86</code> 但目前存在官方临时 Bug（已联系 Reducto 技术团队排查，修好后会通知大家开启）。<br />
+            <strong>现在遇到超复杂画册怎么处理？</strong>完全不卡流程：① 常规 PDF、Word/PPT 和多数画册直接用 <strong>MinerU 免费额度</strong>即可；② 遇到跨栏/图文混排很重、MinerU 读不准的页，<strong>Codex/Claude 自己本身就能通过 <code>page_check</code> / <code>ai_read</code> 直接看原页截图识别和校对</strong>（阶段 1 选「MinerU + AI 看图核对」即可，不花额外费用）；③ 若整本上百页都是超高难度画册，也可以把初筛包发给已配好 Reducto 的知识库专员跑一次——解析缓存会跟着知识库走，你后续重跑直接复用，不用自己再调 Reducto。
+          </div>
+          <p>待官方修复后，注册与获取 Key 入口如下（点击放大）：打开 <a href="https://reducto.ai/" target="_blank" rel="noopener">reducto.ai</a> 点右上角 <strong>Log in</strong> → 选 Google 登录或点 <code>Create an account</code> → 左侧 <strong>API keys</strong> 创建后复制，双击 <code>setup_env</code> 选 <strong>3</strong>（或单独跑 <code>setup_reducto.cmd / .sh</code>）绑定即可。</p>
+          <div class="setup-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+            <figure class="setup-shot">
+              <img src="./assets/setup/reducto-1-home.png" alt="Reducto 官网首页" loading="lazy" />
+              <figcaption>① Reducto 首页点 Log in</figcaption>
+            </figure>
+            <figure class="setup-shot">
+              <img src="./assets/setup/reducto-2-login.jpg" alt="Reducto 登录页" loading="lazy" />
+              <figcaption>② Google 或 Create an account</figcaption>
+            </figure>
+            <figure class="setup-shot">
+              <img src="./assets/setup/reducto-3-api-keys.png" alt="Reducto API keys" loading="lazy" />
+              <figcaption>③ 左侧「API keys」创建 Key</figcaption>
+            </figure>
+          </div>
+        </details>
+
+        <details class="fold-box">
+          <summary>手动安装命令 &amp; 常见问题排查（一键脚本搞不定时点开看）</summary>
+          <ul>
+            <li><strong>Python 依赖</strong>：<code>python -m pip install pymupdf pypdf pillow</code>（下载慢可加 <code>-i https://pypi.tuna.tsinghua.edu.cn/simple</code>）。</li>
+            <li><strong>LibreOffice</strong>：Windows 装在非默认路径时，设环境变量 <code>LIBREOFFICE_PATH</code> 指向 <code>soffice.exe</code>；macOS 默认识别 <code>/Applications/LibreOffice.app/Contents/MacOS/soffice</code>。</li>
+            <li><strong>自检命令</strong>：在 Skill 目录下运行 <code>python scripts/check_tools.py</code>。如 Codex 沙盒拦截 LibreOffice，改用本机终端或非沙盒方式运行提取。</li>
+            <li><strong>单独更新 Key（不走菜单）</strong>：Windows 可直接双击 <code>scripts/setup_mineru.cmd</code> / <code>scripts/setup_reducto.cmd</code>；macOS 在终端跑 <code>bash scripts/setup_mineru.sh</code> / <code>bash scripts/setup_reducto.sh</code>。</li>
+          </ul>
+        </details>
+
         <div class="callout danger">
           <strong>安全红线：</strong>Token 和 API Key 只存本机环境变量，<strong>绝不要粘贴进 AI 对话框或发进工作群</strong>。云端上传前必须经过你在阶段 1 明确确认。
         </div>
@@ -2018,6 +2211,24 @@
       }
       window.addEventListener("scroll", updateActiveToc, { passive: true });
       updateActiveToc();
+
+      // 6. Setup screenshot lightbox zoom
+      var lightbox = document.createElement("div");
+      lightbox.className = "img-lightbox";
+      var lightboxImg = document.createElement("img");
+      lightbox.appendChild(lightboxImg);
+      document.body.appendChild(lightbox);
+      document.querySelectorAll(".setup-shot img").forEach(function (img) {
+        img.addEventListener("click", function () {
+          lightboxImg.src = img.src;
+          lightboxImg.alt = img.alt || "";
+          lightbox.classList.add("open");
+        });
+      });
+      lightbox.addEventListener("click", function () { lightbox.classList.remove("open"); });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") lightbox.classList.remove("open");
+      });
     })();
   </script>
 </body>

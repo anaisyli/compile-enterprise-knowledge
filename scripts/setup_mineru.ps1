@@ -34,7 +34,7 @@ function Invoke-Client([string]$Python, [string[]]$Arguments) {
     return [int]$LASTEXITCODE
 }
 
-Write-Host "MinerU 首次设置" -ForegroundColor Cyan
+Write-Host "MinerU 设置 / 90 天到期更新" -ForegroundColor Cyan
 Write-Host "Token 只保存在本机 Windows 用户环境变量里，不会写进 Skill、客户项目或日志。"
 Write-Host ""
 
@@ -79,12 +79,14 @@ if (($token.StartsWith('"') -and $token.EndsWith('"')) -or ($token.StartsWith("'
 if ($token.Length -lt 20) { throw "只收到 $($token.Length) 个字符，这不是完整的 MinerU Token。" }
 Write-Host "已收到 Token：$($token.Length) 个字符（内容不显示）。" -ForegroundColor Green
 
+$defaultExpiry = (Get-Date).AddDays(90).ToString("yyyy-MM-dd")
 do {
-    $expiry = Read-Host "第 3 步：输入 Token 到期日（格式 YYYY-MM-DD，例如 2026-12-31）"
+    $rawExpiry = Read-Host "第 3 步：输入 Token 到期日（直接按 Enter 默认 90 天后：$defaultExpiry，或手输 YYYY-MM-DD）"
+    $expiry = if ([string]::IsNullOrWhiteSpace($rawExpiry)) { $defaultExpiry } else { $rawExpiry.Trim() }
     $parsed = [datetime]::MinValue
     $valid = [datetime]::TryParseExact($expiry, "yyyy-MM-dd", [Globalization.CultureInfo]::InvariantCulture,
         [Globalization.DateTimeStyles]::None, [ref]$parsed)
-    if (-not $valid) { Write-Host "日期格式不对，例如 2026-12-31。" -ForegroundColor Yellow }
+    if (-not $valid) { Write-Host "日期格式不对，例如 $defaultExpiry。" -ForegroundColor Yellow }
 } until ($valid)
 
 [Environment]::SetEnvironmentVariable($TokenName, $token, "User")
