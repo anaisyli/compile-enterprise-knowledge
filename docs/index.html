@@ -1113,7 +1113,7 @@
         <h4 id="setup-sac">⚠ 自检出现「❌ PyMuPDF」怎么办？（Windows 关掉「智能应用控制」，1 分钟搞定）</h4>
         <div class="callout warn">
           <p style="margin-top:0"><strong>为什么会这样：</strong>有些 Windows 11 电脑打开了「智能应用控制」，它会把 PyMuPDF 当成陌生软件拦下来。<strong>不是每台电脑都开着</strong>，自检全是 ✅ 就跳过这一节。</p>
-          <p style="margin-bottom:0"><strong>不处理会怎样：</strong>Word / Excel / 普通 PDF 照常能读，但画册分栏读取、原页截图、「MinerU + AI 看图核对」会用不了，画册类知识库质量会明显变差。</p>
+          <p style="margin-bottom:0"><strong>不处理会怎样：</strong>Word / Excel / 普通 PDF 照常能读，但画册分栏读取、原页截图，以及<strong>「AI 自己看图处理 / 看图核对」</strong>会用不了，画册类知识库质量会明显变差。</p>
         </div>
         <p><strong>最省事的做法：</strong>复制下面这句发给 AI，它会帮你打开设置页面、一步步带你关掉，再自动重新检查：</p>
         <div class="prompt-box">
@@ -1206,7 +1206,7 @@
           <summary>进阶 / 可选：Reducto API（当前中国 +86 手机验证有官方 Bug 暂缓注册，附替代方案）</summary>
           <div class="callout warn" style="margin-top:0">
             <strong>当前无需注册，也不用换平台：</strong>Reducto 注册时需要手机号验证，官方虽支持中国 <code>+86</code> 但目前存在官方临时 Bug（已联系 Reducto 技术团队排查，修好后会通知大家开启）。<br />
-            <strong>现在遇到超复杂画册怎么处理？</strong>完全不卡流程：① 常规 PDF、Word/PPT 和多数画册直接用 <strong>MinerU 免费额度</strong>即可；② 遇到跨栏/图文混排很重、MinerU 读不准的页，<strong>Codex/Claude 自己本身就能通过 <code>page_check</code> / <code>ai_read</code> 直接看原页截图识别和校对</strong>（阶段 1 选「MinerU + AI 看图核对」即可，不花额外费用）；③ 若整本上百页都是超高难度画册，也可以把初筛包发给已配好 Reducto 的知识库专员跑一次——解析缓存会跟着知识库走，你后续重跑直接复用，不用自己再调 Reducto。
+            <strong>现在遇到超复杂画册怎么处理？</strong>完全不卡流程：① 没配 Reducto Key 时，系统会自动把原本建议用 Reducto 的画册、PPT <strong>默认改为由 AI 自己处理</strong>（本地按版面分栏提取 + 无字页由 AI 看图识别 + 完整版逐页核对，不调用 Reducto/MinerU 付费接口）；② 你也可以在确认页勾选或加参数改用 <strong>MinerU 免费额度</strong>；③ 若整本上百页都是超高难度画册，也可以把初筛包发给已配好 Reducto 的知识库专员跑一次——解析缓存会跟着知识库走，你后续重跑直接复用，不用自己再调 Reducto。
           </div>
           <p>待官方修复后，注册与获取 Key 入口如下（点击放大）：打开 <a href="https://reducto.ai/" target="_blank" rel="noopener">reducto.ai</a> 点右上角 <strong>Log in</strong> → 选 Google 登录或点 <code>Create an account</code> → 左侧 <strong>API keys</strong> 创建后复制，运行 <code>setup_env</code> 选 <strong>3</strong> 绑定即可。</p>
           <div class="setup-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
