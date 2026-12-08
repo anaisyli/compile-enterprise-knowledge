@@ -802,15 +802,18 @@
       <p class="sidebar-title">SOP 导航目录</p>
       <ul class="toc" id="toc">
         <li><a href="#overview" class="active">一、全流程总览与速查</a></li>
+        <li><a href="#setup">0 · 新电脑首次准备（1次）</a></li>
+        <li><a href="#setup-skills" class="toc-sub">0.1 一口气装齐 Skill</a></li>
+        <li><a href="#setup-env" class="toc-sub">0.2 一键装环境与 MinerU</a></li>
+        <li><a href="#setup-renew" class="toc-sub">0.3 90 天到期怎么换新</a></li>
         <li><a href="#skill-1">1 · 资料收集清单</a></li>
         <li><a href="#skill-2">2 · 建库前资料缺口体检</a></li>
         <li><a href="#skill-3">3 · 原始资料初筛</a></li>
         <li><a href="#skill-4">4 · 全量建库与日常维护</a></li>
-        <li><a href="#skill-4-env" class="toc-sub">4.1 建库前环境准备（1次）</a></li>
-        <li><a href="#skill-4-vault" class="toc-sub">4.2 知识库目录内容</a></li>
-        <li><a href="#skill-4-next" class="toc-sub">4.3 5 个磁盘断点建库</a></li>
-        <li><a href="#skill-4-maint" class="toc-sub">4.4 日常维护与月度体检</a></li>
-        <li><a href="#skill-4-share" class="toc-sub">4.5 共享盘分工与修链接</a></li>
+        <li><a href="#skill-4-vault" class="toc-sub">4.1 知识库目录内容</a></li>
+        <li><a href="#skill-4-next" class="toc-sub">4.2 5 个磁盘断点建库</a></li>
+        <li><a href="#skill-4-maint" class="toc-sub">4.3 日常维护与月度体检</a></li>
+        <li><a href="#skill-4-share" class="toc-sub">4.4 共享盘分工与修链接</a></li>
         <li><a href="#batch-kb">批量通道 · batch-kb（多项目）</a></li>
         <li><a href="#skill-5">5 · 离线决策网页（阶段 4）</a></li>
         <li><a href="#writing">6 · 接入写作与日常写作</a></li>
@@ -1008,9 +1011,34 @@
             </tbody>
           </table>
         </div>
+      </section>
 
-        <h3>一口气安装 / 更新多个 Skill（不用一个一个装）</h3>
-        <p>新电脑首次配置、或者需要把本机旧版一次性对齐最新规则时，<strong>不用一个一个仓库单独安装或更新</strong>。直接复制下面任意一段 Prompt 发给 Codex / Claude Code / WorkBuddy（如果只想装或更其中几个，把列表里不需要的删掉即可）：</p>
+      <!-- Step 0: One-time Onboarding -->
+      <section class="card" id="setup">
+        <div class="step-header">
+          <span class="step-num">第 0 步 · 只需 1 次</span>
+          <h2>新电脑首次准备：装齐 Skill + 配环境与免费 API</h2>
+        </div>
+
+        <div class="callout info">
+          <strong>先分清“装工具”和“平时用”：</strong><br />
+          • 本节 <strong>第 0 步</strong> 只需要在新电脑上做<strong>一次</strong>（支持 Windows &amp; macOS）；<br />
+          • 平时干活直接复制下面 <strong>1–7 步</strong> 的 Prompt 就行，每条 Prompt 末尾都已经自带<strong>“自动检查最新版”</strong>，做到哪步就自动对齐那一步的最新版，不用每次回来重装。
+        </div>
+
+        <div class="progress-wrap">
+          <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+          <span class="progress-text" id="progressText">0 / 3 已就绪</span>
+          <button type="button" class="btn-ghost" id="resetChecklistBtn">重置勾选</button>
+        </div>
+        <ul class="checklist" id="checklistItems">
+          <li><label><input type="checkbox" data-check="env1" /><span><strong>0.1 装齐 Skill</strong>：发下面 1 句 Prompt 给 AI，一口气把 7 个 Skill（或批量 3 件套）装齐并对齐到最新</span></label></li>
+          <li><label><input type="checkbox" data-check="env2" /><span><strong>0.2 一键装环境 + 绑免费 MinerU</strong>：跑一遍本机一键脚本装软件并绑定免费 MinerU Token（按图操作 1 分钟搞定）</span></label></li>
+          <li><label><input type="checkbox" data-check="env3" /><span><strong>0.3 完全退出并重启</strong> Codex / Claude Code（Mac 用 <code>Cmd+Q</code> 彻底退出再开）</span></label></li>
+        </ul>
+
+        <h3 id="setup-skills">0.1 一口气安装 / 更新 Skill（不用一个一个装）</h3>
+        <p>新电脑首次配置、或者我通知群里所有 Skill 有大更新时，复制下面任意一段 Prompt 发给 Codex / Claude Code / WorkBuddy 即可（只想装或更其中几个，把列表里不需要的删掉）：</p>
         <div class="tab-group">
           <div class="tabs">
             <button type="button" class="tab-btn active" data-tab="install-all">方式 A：一口气装 / 更全套 7 个 Skill</button>
@@ -1064,6 +1092,116 @@
 未安装就克隆/下载；已是 git 仓库就 git pull --ff-only；非 git 目录就从 GitHub 拉取最新版覆盖更新。完成后告诉我 3 个 Skill 各自的状态。</pre>
             </div>
           </div>
+        </div>
+
+        <h3 id="setup-env">0.2 一键装齐电脑环境 + 免费绑定 MinerU（支持 Windows &amp; macOS）</h3>
+        <p>装完 Skill 后，先给 AI 发下面这句，让它检查本机软件（Python 3.10+、PDF/图片库、LibreOffice）并把一键安装脚本打开给你双击，<strong>不用自己翻隐藏目录，也绝不要把 Key 贴进聊天框</strong>：</p>
+        <div class="prompt-box">
+          <div class="prompt-bar"><span>Prompt · 一键环境体检并打开本机安装脚本（Windows / macOS 通用）</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="帮我检查并准备 compile-enterprise-knowledge 的运行环境（兼容 Windows / macOS）：
+1. 检查本机 Python 3.10+、pymupdf / pypdf / pillow、LibreOffice 以及同级目录的 customer-confirmation-webpage Skill，能自动补装的直接帮我补装并跑一遍 python scripts/check_tools.py。
+2. 告诉我本机 compile-enterprise-knowledge/scripts/setup_env.cmd（Windows）或 setup_env.command（macOS）的完整路径；如果允许打开终端/文件夹请直接帮我打开，好让我双击完成软件安装和 MinerU Token 绑定。
+3. 提醒我：不要把任何 API Token 粘贴进聊天框，配置完成后完全退出并重启 Codex / Claude Code。">帮我检查并准备 compile-enterprise-knowledge 的运行环境（兼容 Windows / macOS）：
+1. 检查本机 Python 3.10+、pymupdf / pypdf / pillow、LibreOffice 以及同级目录的 customer-confirmation-webpage Skill，能自动补装的直接帮我补装并跑一遍 python scripts/check_tools.py。
+2. 告诉我本机 compile-enterprise-knowledge/scripts/setup_env.cmd（Windows）或 setup_env.command（macOS）的完整路径；如果允许打开终端/文件夹请直接帮我打开，好让我双击完成软件安装和 MinerU Token 绑定。
+3. 提醒我：不要把任何 API Token 粘贴进聊天框，配置完成后完全退出并重启 Codex / Claude Code。</pre>
+        </div>
+
+        <h4>MinerU 免费 API 注册与绑定图文步骤（推荐，每天 5000 份免费额度）</h4>
+        <div class="setup-step">
+          <div class="setup-step-head">步骤 1：登录官网并进入「API」（支持 +86 手机号、微信、GitHub）</div>
+          <div>打开 <a href="https://mineru.net/" target="_blank" rel="noopener">mineru.net</a>，右上角点<strong>「登录」</strong>（选微信、GitHub 或手机号验证码快速登录）；登录后点击顶部导航栏的<strong>「API」</strong>（点击图片可放大查看）。</div>
+          <div class="setup-grid">
+            <figure class="setup-shot">
+              <img src="./assets/setup/mineru-1-home.png" alt="MinerU 官网顶部点 API" loading="lazy" />
+              <figcaption>① 进入 mineru.net，登录后点顶部「API」</figcaption>
+            </figure>
+            <figure class="setup-shot">
+              <img src="./assets/setup/mineru-2-login.jpg" alt="MinerU 登录方式" loading="lazy" />
+              <figcaption>② 支持 +86 手机号验证码、微信、GitHub 登录</figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <div class="setup-step">
+          <div class="setup-step-head">步骤 2：API 管理 → 创建 Token（名称随便起）</div>
+          <div>左侧菜单点<strong>「API 管理」</strong>，点击右侧黑色按钮<strong>「+ 创建 Token」</strong>；名称可以随便写（例如 <code>my-pc-01</code>），点<strong>「创建」</strong>。</div>
+          <div class="setup-grid">
+            <figure class="setup-shot">
+              <img src="./assets/setup/mineru-3-api-manage.png" alt="MinerU API 管理与创建 Token" loading="lazy" />
+              <figcaption>③ 左侧「API 管理」→ 右侧「+ 创建 Token」</figcaption>
+            </figure>
+            <figure class="setup-shot">
+              <img src="./assets/setup/mineru-4-create-name.png" alt="填写 Token 名称" loading="lazy" />
+              <figcaption>④ 名称随意填写，点击「创建」</figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <div class="setup-step">
+          <div class="setup-step-head">步骤 3：复制 Token，在脚本黑框里连按两次回车即可</div>
+          <div>弹出窗口点<strong>「复制 Token」</strong>（之后在列表页也可随时点复制或删旧 Token）。然后双击打开 AI 帮找到的 <code>setup_env.cmd</code>（Windows）或 <code>setup_env.command</code>（Mac）：<strong>不要把 Token 粘贴进黑窗口</strong>，直接按一次 <strong>Enter</strong>（自动读入你刚复制的 Token），再按一次 <strong>Enter</strong>（自动帮你记好 90 天到期日），看到绿色“设置完成”后<strong>彻底关掉并重启 Codex</strong>（Mac 按 <code>Cmd+Q</code> 退出再开）。</div>
+          <div class="setup-grid">
+            <figure class="setup-shot">
+              <img src="./assets/setup/mineru-5-copy-token.png" alt="复制生成的 Token" loading="lazy" />
+              <figcaption>⑤ 点「复制 Token」（只点复制，别贴进聊天框）</figcaption>
+            </figure>
+            <figure class="setup-shot">
+              <img src="./assets/setup/mineru-6-token-list.png" alt="Token 列表管理" loading="lazy" />
+              <figcaption>⑥ 列表中可随时再次复制或删除过期 Token（90天有效）</figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <h3 id="setup-renew">0.3 📅 3 个月后 MinerU 过期了怎么办？（照着做 30 秒搞定）</h3>
+        <div class="callout ok">
+          <p style="margin-top:0">平时不用记日期，快到期时 AI 建库或月度体检会主动提醒你。真到期了只做这 3 件事（不用重装任何软件）：</p>
+          <ol style="margin-bottom:8px">
+            <li><strong>去网页换个新 Token</strong>：打开 <a href="https://mineru.net/apiManage/token" target="_blank" rel="noopener">MinerU 网页</a> → 点垃圾桶删掉过期的旧条 → 点「+ 创建 Token」→ 点<strong>「复制 Token」</strong>（点完就行，<strong>别发给 AI</strong>）。</li>
+            <li><strong>发下面这 1 句话给 AI 打开更新窗口</strong>：双击弹出的脚本黑框 → 敲数字 <strong><code>2</code></strong> 按回车 → 接着<strong>连按两次回车</strong>（会自动读入刚复制的新 Token 并记好新的 90 天，看到绿色提示后关掉黑框即可）。</li>
+            <li><strong>彻底关掉再重开 Codex / Claude Code</strong>（Mac 用 <code>Cmd+Q</code> 退出再开），就能继续用了。</li>
+          </ol>
+        </div>
+        <div class="prompt-box">
+          <div class="prompt-bar"><span>Prompt · MinerU 90 天到期换新（让 AI 直接打开更新窗口）</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="我的 MinerU 过期了，帮我打开更新脚本（compile-enterprise-knowledge/scripts/setup_env），不要让我把 Token 发在聊天框里。">我的 MinerU 过期了，帮我打开更新脚本（compile-enterprise-knowledge/scripts/setup_env），不要让我把 Token 发在聊天框里。</pre>
+        </div>
+
+        <details class="fold-box">
+          <summary>进阶 / 可选：Reducto API（当前中国 +86 手机验证有官方 Bug 暂缓注册，附替代方案）</summary>
+          <div class="callout warn" style="margin-top:0">
+            <strong>当前无需注册，也不用换平台：</strong>Reducto 注册时需要手机号验证，官方虽支持中国 <code>+86</code> 但目前存在官方临时 Bug（已联系 Reducto 技术团队排查，修好后会通知大家开启）。<br />
+            <strong>现在遇到超复杂画册怎么处理？</strong>完全不卡流程：① 常规 PDF、Word/PPT 和多数画册直接用 <strong>MinerU 免费额度</strong>即可；② 遇到跨栏/图文混排很重、MinerU 读不准的页，<strong>Codex/Claude 自己本身就能通过 <code>page_check</code> / <code>ai_read</code> 直接看原页截图识别和校对</strong>（阶段 1 选「MinerU + AI 看图核对」即可，不花额外费用）；③ 若整本上百页都是超高难度画册，也可以把初筛包发给已配好 Reducto 的知识库专员跑一次——解析缓存会跟着知识库走，你后续重跑直接复用，不用自己再调 Reducto。
+          </div>
+          <p>待官方修复后，注册与获取 Key 入口如下（点击放大）：打开 <a href="https://reducto.ai/" target="_blank" rel="noopener">reducto.ai</a> 点右上角 <strong>Log in</strong> → 选 Google 登录或点 <code>Create an account</code> → 左侧 <strong>API keys</strong> 创建后复制，运行 <code>setup_env</code> 选 <strong>3</strong> 绑定即可。</p>
+          <div class="setup-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+            <figure class="setup-shot">
+              <img src="./assets/setup/reducto-1-home.png" alt="Reducto 官网首页" loading="lazy" />
+              <figcaption>① Reducto 首页点 Log in</figcaption>
+            </figure>
+            <figure class="setup-shot">
+              <img src="./assets/setup/reducto-2-login.jpg" alt="Reducto 登录页" loading="lazy" />
+              <figcaption>② Google 或 Create an account</figcaption>
+            </figure>
+            <figure class="setup-shot">
+              <img src="./assets/setup/reducto-3-api-keys.png" alt="Reducto API keys" loading="lazy" />
+              <figcaption>③ 左侧「API keys」创建 Key</figcaption>
+            </figure>
+          </div>
+        </details>
+
+        <details class="fold-box">
+          <summary>手动安装命令 &amp; 常见问题排查（一键脚本搞不定时点开看）</summary>
+          <ul>
+            <li><strong>Python 依赖</strong>：<code>python -m pip install pymupdf pypdf pillow</code>（下载慢可加 <code>-i https://pypi.tuna.tsinghua.edu.cn/simple</code>）。</li>
+            <li><strong>LibreOffice</strong>：Windows 装在非默认路径时，设环境变量 <code>LIBREOFFICE_PATH</code> 指向 <code>soffice.exe</code>；macOS 默认识别 <code>/Applications/LibreOffice.app/Contents/MacOS/soffice</code>。</li>
+            <li><strong>自检命令</strong>：在 Skill 目录下运行 <code>python scripts/check_tools.py</code>。如 Codex 沙盒拦截 LibreOffice，改用本机终端或非沙盒方式运行提取。</li>
+            <li><strong>单独更新 Key（不走菜单）</strong>：Windows 可直接双击 <code>scripts/setup_mineru.cmd</code> / <code>scripts/setup_reducto.cmd</code>；macOS 在终端跑 <code>bash scripts/setup_mineru.sh</code> / <code>bash scripts/setup_reducto.sh</code>。</li>
+          </ul>
+        </details>
+
+        <div class="callout danger">
+          <strong>安全红线：</strong>Token 和 API Key 只存本机环境变量，<strong>绝不要粘贴进 AI 对话框或发进工作群</strong>。云端上传前必须经过你在阶段 1 明确确认。
         </div>
       </section>
 
@@ -1282,122 +1420,11 @@
           <span><strong>仓库：</strong><a href="https://github.com/anaisyli/compile-enterprise-knowledge" target="_blank" rel="noopener">GitHub ↗</a></span>
         </div>
 
-        <h3 id="skill-4-env">1. 建库前一次性环境准备（支持 Windows &amp; macOS，只需 3 步）</h3>
-        <div class="progress-wrap">
-          <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
-          <span class="progress-text" id="progressText">0 / 3 已就绪</span>
-          <button type="button" class="btn-ghost" id="resetChecklistBtn">重置勾选</button>
-        </div>
-        <ul class="checklist" id="checklistItems">
-          <li><label><input type="checkbox" data-check="env1" /><span><strong>第 1 步（软件与依赖）</strong>：发下面一句 Prompt 给 AI 自检并打开一键脚本，自动装齐 Python 3.10+、PDF/图片依赖、LibreOffice 和配套网页 Skill</span></label></li>
-          <li><label><input type="checkbox" data-check="env2" /><span><strong>第 2 步（免费绑定 MinerU Token）</strong>：照下方 4 张图注册并复制 Token，一键脚本自动从剪贴板读入并记住 90 天到期日（以后 30 秒换新）</span></label></li>
-          <li><label><input type="checkbox" data-check="env3" /><span><strong>第 3 步（重启生效）</strong>：<strong>完全退出并重启</strong> Codex / Claude Code（Mac 用 <code>Cmd+Q</code> 彻底退出）</span></label></li>
-        </ul>
-
-        <div class="callout info">
-          <strong>先看分工，不用手动记命令：</strong>软件安装与 API 绑定全部由本机一键脚本（Windows 用 <code>scripts/setup_env.cmd</code>，Mac 用 <code>scripts/setup_env.command</code>）完成。下面这句 Prompt 让 AI 帮你先检查环境、能装的直接装好，并把一键脚本路径打开或指给你双击，<strong>全程不会让你把 Key 贴进聊天框</strong>。
+        <div id="skill-4-env" class="callout info" style="margin-top:12px">
+          <strong>环境与 API 准备已统一放到最前面「第 0 步」：</strong>还没装过 Python / LibreOffice / MinerU？<a href="#setup-env">点这里去 0.2 一键安装 →</a>；3 个月后 MinerU 过期了？<a href="#setup-renew">点这里 30 秒换新 →</a>
         </div>
 
-        <div class="prompt-box">
-          <div class="prompt-bar"><span>Prompt · 一键环境体检并打开本机安装脚本（Windows / macOS 通用）</span><button type="button" class="copy-btn">复制</button></div>
-          <pre data-template="帮我检查并准备 compile-enterprise-knowledge 的运行环境（兼容 Windows / macOS）：
-1. 检查本机 Python 3.10+、pymupdf / pypdf / pillow、LibreOffice 以及同级目录的 customer-confirmation-webpage Skill，能自动补装的直接帮我补装并跑一遍 python scripts/check_tools.py。
-2. 告诉我本机 compile-enterprise-knowledge/scripts/setup_env.cmd（Windows）或 setup_env.command（macOS）的完整路径；如果允许打开终端/文件夹请直接帮我打开，好让我双击完成软件安装和 MinerU Token 绑定。
-3. 提醒我：不要把任何 API Token 粘贴进聊天框，配置完成后完全退出并重启 Codex / Claude Code。">帮我检查并准备 compile-enterprise-knowledge 的运行环境（兼容 Windows / macOS）：
-1. 检查本机 Python 3.10+、pymupdf / pypdf / pillow、LibreOffice 以及同级目录的 customer-confirmation-webpage Skill，能自动补装的直接帮我补装并跑一遍 python scripts/check_tools.py。
-2. 告诉我本机 compile-enterprise-knowledge/scripts/setup_env.cmd（Windows）或 setup_env.command（macOS）的完整路径；如果允许打开终端/文件夹请直接帮我打开，好让我双击完成软件安装和 MinerU Token 绑定。
-3. 提醒我：不要把任何 API Token 粘贴进聊天框，配置完成后完全退出并重启 Codex / Claude Code。</pre>
-        </div>
-
-        <h4>MinerU 免费 API 注册与绑定图文步骤（推荐，每天 5000 份免费额度）</h4>
-        <div class="setup-step">
-          <div class="setup-step-head">步骤 1：登录官网并进入「API」（支持 +86 手机号、微信、GitHub）</div>
-          <div>打开 <a href="https://mineru.net/" target="_blank" rel="noopener">mineru.net</a>，右上角点<strong>「登录」</strong>（选微信、GitHub 或手机号验证码快速登录）；登录后点击顶部导航栏的<strong>「API」</strong>（点击图片可放大查看）。</div>
-          <div class="setup-grid">
-            <figure class="setup-shot">
-              <img src="./assets/setup/mineru-1-home.png" alt="MinerU 官网顶部点 API" loading="lazy" />
-              <figcaption>① 进入 mineru.net，登录后点顶部「API」</figcaption>
-            </figure>
-            <figure class="setup-shot">
-              <img src="./assets/setup/mineru-2-login.jpg" alt="MinerU 登录方式" loading="lazy" />
-              <figcaption>② 支持 +86 手机号验证码、微信、GitHub 登录</figcaption>
-            </figure>
-          </div>
-        </div>
-
-        <div class="setup-step">
-          <div class="setup-step-head">步骤 2：API 管理 → 创建 Token（名称随便起）</div>
-          <div>左侧菜单点<strong>「API 管理」</strong>，点击右侧黑色按钮<strong>「+ 创建 Token」</strong>；名称可以随便写（例如 <code>my-pc-01</code>），点<strong>「创建」</strong>。</div>
-          <div class="setup-grid">
-            <figure class="setup-shot">
-              <img src="./assets/setup/mineru-3-api-manage.png" alt="MinerU API 管理与创建 Token" loading="lazy" />
-              <figcaption>③ 左侧「API 管理」→ 右侧「+ 创建 Token」</figcaption>
-            </figure>
-            <figure class="setup-shot">
-              <img src="./assets/setup/mineru-4-create-name.png" alt="填写 Token 名称" loading="lazy" />
-              <figcaption>④ 名称随意填写，点击「创建」</figcaption>
-            </figure>
-          </div>
-        </div>
-
-        <div class="setup-step">
-          <div class="setup-step-head">步骤 3：复制 Token，双击一键脚本按两次回车即完成绑定</div>
-          <div>弹出窗口点<strong>「复制 Token」</strong>（之后在 Token 管理列表里也可以随时再次复制或删掉过期旧 Token）。然后双击打开 <code>setup_env.cmd</code>（Windows）或 <code>setup_env.command</code>（Mac）：<strong>不要把 Token 粘贴进黑窗口</strong>，直接按 <strong>Enter</strong> 脚本会自动从剪贴板读取并清空；到期日脚本会自动按“今天 + 90 天”填好默认值，再按一次 <strong>Enter</strong> 确认，联网测试通过后<strong>完全重启 Codex</strong>。</div>
-          <div class="setup-grid">
-            <figure class="setup-shot">
-              <img src="./assets/setup/mineru-5-copy-token.png" alt="复制生成的 Token" loading="lazy" />
-              <figcaption>⑤ 点「复制 Token」（只点复制，别贴进聊天框）</figcaption>
-            </figure>
-            <figure class="setup-shot">
-              <img src="./assets/setup/mineru-6-token-list.png" alt="Token 列表管理" loading="lazy" />
-              <figcaption>⑥ 列表中可随时再次复制或删除过期 Token（90天有效）</figcaption>
-            </figure>
-          </div>
-        </div>
-
-        <div class="callout ok">
-          <strong>🔄 90 天到期怎么更新？（30 秒换新，无需删重装）</strong><br />
-          快到期或已过期时，建库阶段 1 和月度体检会自动提醒。换新只需 3 步：① 打开 <a href="https://mineru.net/apiManage/token" target="_blank" rel="noopener">MinerU Token 管理页</a> 删旧建新并点「复制 Token」；② 再次双击同一个 <code>setup_env.cmd</code>（Win）或 <code>setup_env.command</code>（Mac），输入 <strong>2</strong>（仅换新 MinerU Token）→ 按回车读剪贴板 → 按回车默认 90 天 → 校验通过自动覆盖；③ 完全退出并重启 Codex 即可。
-        </div>
-
-        <details class="fold-box">
-          <summary>进阶 / 可选：Reducto API（当前中国 +86 手机验证有官方 Bug 暂缓注册，附替代方案）</summary>
-          <div class="callout warn" style="margin-top:0">
-            <strong>当前无需注册，也不用换平台：</strong>Reducto 注册时需要手机号验证，官方虽支持中国 <code>+86</code> 但目前存在官方临时 Bug（已联系 Reducto 技术团队排查，修好后会通知大家开启）。<br />
-            <strong>现在遇到超复杂画册怎么处理？</strong>完全不卡流程：① 常规 PDF、Word/PPT 和多数画册直接用 <strong>MinerU 免费额度</strong>即可；② 遇到跨栏/图文混排很重、MinerU 读不准的页，<strong>Codex/Claude 自己本身就能通过 <code>page_check</code> / <code>ai_read</code> 直接看原页截图识别和校对</strong>（阶段 1 选「MinerU + AI 看图核对」即可，不花额外费用）；③ 若整本上百页都是超高难度画册，也可以把初筛包发给已配好 Reducto 的知识库专员跑一次——解析缓存会跟着知识库走，你后续重跑直接复用，不用自己再调 Reducto。
-          </div>
-          <p>待官方修复后，注册与获取 Key 入口如下（点击放大）：打开 <a href="https://reducto.ai/" target="_blank" rel="noopener">reducto.ai</a> 点右上角 <strong>Log in</strong> → 选 Google 登录或点 <code>Create an account</code> → 左侧 <strong>API keys</strong> 创建后复制，双击 <code>setup_env</code> 选 <strong>3</strong>（或单独跑 <code>setup_reducto.cmd / .sh</code>）绑定即可。</p>
-          <div class="setup-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
-            <figure class="setup-shot">
-              <img src="./assets/setup/reducto-1-home.png" alt="Reducto 官网首页" loading="lazy" />
-              <figcaption>① Reducto 首页点 Log in</figcaption>
-            </figure>
-            <figure class="setup-shot">
-              <img src="./assets/setup/reducto-2-login.jpg" alt="Reducto 登录页" loading="lazy" />
-              <figcaption>② Google 或 Create an account</figcaption>
-            </figure>
-            <figure class="setup-shot">
-              <img src="./assets/setup/reducto-3-api-keys.png" alt="Reducto API keys" loading="lazy" />
-              <figcaption>③ 左侧「API keys」创建 Key</figcaption>
-            </figure>
-          </div>
-        </details>
-
-        <details class="fold-box">
-          <summary>手动安装命令 &amp; 常见问题排查（一键脚本搞不定时点开看）</summary>
-          <ul>
-            <li><strong>Python 依赖</strong>：<code>python -m pip install pymupdf pypdf pillow</code>（下载慢可加 <code>-i https://pypi.tuna.tsinghua.edu.cn/simple</code>）。</li>
-            <li><strong>LibreOffice</strong>：Windows 装在非默认路径时，设环境变量 <code>LIBREOFFICE_PATH</code> 指向 <code>soffice.exe</code>；macOS 默认识别 <code>/Applications/LibreOffice.app/Contents/MacOS/soffice</code>。</li>
-            <li><strong>自检命令</strong>：在 Skill 目录下运行 <code>python scripts/check_tools.py</code>。如 Codex 沙盒拦截 LibreOffice，改用本机终端或非沙盒方式运行提取。</li>
-            <li><strong>单独更新 Key（不走菜单）</strong>：Windows 可直接双击 <code>scripts/setup_mineru.cmd</code> / <code>scripts/setup_reducto.cmd</code>；macOS 在终端跑 <code>bash scripts/setup_mineru.sh</code> / <code>bash scripts/setup_reducto.sh</code>。</li>
-          </ul>
-        </details>
-
-        <div class="callout danger">
-          <strong>安全红线：</strong>Token 和 API Key 只存本机环境变量，<strong>绝不要粘贴进 AI 对话框或发进工作群</strong>。云端上传前必须经过你在阶段 1 明确确认。
-        </div>
-
-        <h3 id="skill-4-vault">2. 全量整理的知识库里可以看什么？</h3>
+        <h3 id="skill-4-vault">1. 全量整理的知识库里可以看什么？</h3>
         <p>打开 Obsidian 知识库后，建议先看 <code>01_工作台/00_知识库总览.md</code>，主要包含两大核心内容及配套工作区：</p>
         <ol>
           <li><strong>源文件的提取文件</strong>：本地与官网净化原文（<code>02_源资料/10_净化原文/</code>，含 <code>官网页面/</code>）、官网快照（<code>02_源资料/30_官网快照/</code>），每份来源页均支持点击“打开原件”直接查看初筛包中的原始文件。</li>
@@ -1405,7 +1432,7 @@
           <li><strong>配套入口与台账</strong>：写作入口（<code>01_工作台/写作目录.md</code>）、文章台账与写作记录（<code>04_文章任务/</code>）、建站资料视图（<code>03_正式知识/80_建站资料/</code>）、素材库（<code>03_正式知识/90_素材/</code>，仅存提取转出图片；独立图片/视频/设计稿留在初筛包并登记在《素材索引》和 <code>00_素材清单.csv</code>）及审核台账（<code>05_数据与审核/</code>）。</li>
         </ol>
 
-        <h3 id="skill-4-next">3. 优化师自建全流程：5 个磁盘断点 + Agent 自定节奏（<code>kb_next.py</code>）</h3>
+        <h3 id="skill-4-next">2. 优化师自建全流程：5 个磁盘断点 + Agent 自定节奏（<code>kb_next.py</code>）</h3>
         <div class="callout info">
           <strong>核心机制（省心 + 防长对话失忆）：</strong>
           <ul style="margin-bottom:0">
@@ -1513,7 +1540,7 @@
           </table>
         </div>
 
-        <h3 id="skill-4-maint">4. 日常维护（含建立月度审核）</h3>
+        <h3 id="skill-4-maint">3. 日常维护（含建立月度审核）</h3>
         <p>知识库上线后，日常迭代直接复制下表对应 Prompt（<strong>长期只需保存初筛包和知识库两样，本地运行目录随时可删</strong>）：</p>
         <div class="table-wrap">
           <table>
@@ -1603,7 +1630,7 @@
 3. 根目录汇总报告位置（全库为 `月度体检总览_YYYY-MM.md`，部分项目为 `月度体检总览_YYYY-MM_部分项目.md`）。</pre>
         </div>
 
-        <h3 id="skill-4-share">5. 团队存储分工与修复链接（Windows Server / 跨电脑交付）</h3>
+        <h3 id="skill-4-share">4. 团队存储分工与修复链接（Windows Server / 跨电脑交付）</h3>
         <div class="table-wrap">
           <table>
             <thead>
