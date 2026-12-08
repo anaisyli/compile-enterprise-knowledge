@@ -944,9 +944,9 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
                 + ("极速版不生成内部决策网页和客户确认网页；消化完后用 governance_state.py review 生成极简清单，"
                    "再运行 kb_next.py mark-stage4 --out <运行目录>，按阶段 1 商定节奏继续阶段 5。"
                    if express else
-                   "然后同时导出并生成两份离线 HTML 网页（有对应事项才生成）："
-                   "1) 内部待办决策网页（governance_state.py review --webpage-json → customer-confirmation-webpage --mode internal）；"
-                   "2) 客户确认网页（governance_state.py cus-export --webpage-json → customer-confirmation-webpage --mode customer）。"
+                   "然后同时导出并生成两份离线 HTML 网页（有对应事项才生成，直接存进知识库 `<知识库>/05_数据与审核/10_确认网页与反馈/`，临时 `work/` 缓存留在本机运行目录）："
+                   "1) 内部待办决策网页（governance_state.py review --webpage-json → customer-confirmation-webpage --mode internal → 输出到 `内部决策/`）；"
+                   "2) 客户确认网页（governance_state.py cus-export --webpage-json → customer-confirmation-webpage --mode customer → 输出到 `交付客户/`，构建报告放 `内部交接/`）。"
                    "完成后运行 kb_next.py mark-stage4 --out <运行目录>，把两份网页路径交给用户；按阶段 1 商定节奏继续阶段 5，或在此停下提示开新对话。")
             ),
             "next_chat_prompt": next_prompt("阶段 5：整理正式知识与发布"),
