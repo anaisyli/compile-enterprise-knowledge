@@ -14,6 +14,7 @@ import tempfile
 import time
 import zipfile
 from pathlib import Path
+from typing import Any
 
 from office import convert_office, find_converter
 
@@ -55,7 +56,7 @@ def libreoffice() -> dict[str, object]:
 
 
 SMART_APP_CONTROL_FIX = ("Windows 的「智能应用控制」拦截了 PyMuPDF（不是每台电脑都开着）。打开 Windows 安全中心 → "
-                         "应用和浏览器控制 → 智能应用控制设置 → 选「关闭」，再重新运行本自检；公司统一管理、改不了的电脑请找 IT")
+                         "应用和浏览器控制 → 智能应用控制设置 → 选「关闭」，再重新运行本自检；还不行请先找知识库专员")
 
 
 def module(name: str, purpose: str) -> dict[str, object]:
@@ -86,13 +87,29 @@ def pymupdf() -> dict[str, object]:
     return report
 
 
+def summary(report: dict[str, Any], passed: bool) -> str:
+    """A plain verdict for people: failures first and loud, so nobody skims past them."""
+    names = {"libreoffice": "LibreOffice（旧版 Office 文件、PPT 截图）", "pypdf": "pypdf（PDF 文字）",
+             "pymupdf": "PyMuPDF（画册分栏、原页截图、AI 看图核对）"}
+    items = [(names[key], report[key]) for key in names]
+    lines = ["", "===== 环境自检结果 ====="]
+    lines += [f"❌ 失败：{name}\n   怎么办：{item.get('fix', '')}" for name, item in items if not item["ok"]]
+    lines += [f"✅ 成功：{name}" for name, item in items if item["ok"]]
+    lines.append("👉 全部通过，可以开始建库。" if passed and all(item["ok"] for _, item in items)
+                 else "👉 上面有 ❌ 的项目还没好，请按“怎么办”处理后重新自检。")
+    return "\n".join(lines)
+
+
 def main() -> int:
     report = {"python": sys.version.split()[0], "libreoffice": libreoffice(),
               "pypdf": module("pypdf", "读 PDF 文字层"), "pymupdf": pymupdf()}
     print(json.dumps(report, ensure_ascii=False, indent=2))
     # A missing PyMuPDF only costs layout reading; an installed one that cannot load is a machine problem to fix.
     blocked = bool(report["pymupdf"].get("installed")) and not report["pymupdf"]["ok"]
-    return 0 if report["libreoffice"]["ok"] and report["pypdf"]["ok"] and not blocked else 1
+    passed = report["libreoffice"]["ok"] and report["pypdf"]["ok"] and not blocked
+    # stdout stays pure JSON for scripts; the human verdict goes to stderr.
+    print(summary(report, passed), file=sys.stderr)
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":
