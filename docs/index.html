@@ -1097,19 +1097,21 @@
         </div>
 
         <h3 id="setup-env">0.2 一键装齐电脑环境 + 免费绑定 MinerU（支持 Windows &amp; macOS）</h3>
-        <p>装完 Skill 后，先给 AI 发下面这句，让它检查本机软件（Python 3.10+、PDF/图片库、LibreOffice）并把一键安装脚本打开给你双击，<strong>不用自己翻隐藏目录，也绝不要把 Key 贴进聊天框</strong>：</p>
+        <p>装完 Skill 后，<strong>双击 Skill 文件夹里的「安装向导」</strong>（Windows：<code>安装向导-Windows.cmd</code>；Mac：<code>安装向导-Mac.command</code>）。窗口里逐项显示 ✅ / ❌（Python 3.10+、PDF/图片库、LibreOffice、配套网页 Skill、MinerU Token），缺什么点右边的按钮或「一键补齐缺的」，<strong>不用敲命令，也绝不要把 Key 贴进聊天框</strong>。不知道 Skill 文件夹在哪？把下面这句发给 AI，它会帮你打开并在装好后再检查一遍：</p>
         <div class="prompt-box">
-          <div class="prompt-bar"><span>Prompt · 一键环境体检并打开本机安装脚本（Windows / macOS 通用）</span><button type="button" class="copy-btn">复制</button></div>
-          <pre data-template="帮我检查并准备 compile-enterprise-knowledge 的运行环境（兼容 Windows / macOS）：
-1. 检查本机 Python 3.10+、pymupdf / pypdf / pillow、LibreOffice 以及同级目录的 customer-confirmation-webpage Skill，能自动补装的直接帮我补装并跑一遍 python scripts/check_tools.py；如果 Windows 上 PyMuPDF 装好了却加载失败（DLL load failed），帮我打开 Windows 安全中心，一步步教我关闭「智能应用控制」，我回复“好了”后再自检。
-2. 告诉我本机 compile-enterprise-knowledge/scripts/setup_env.cmd（Windows）或 setup_env.command（macOS）的完整路径；如果允许打开终端/文件夹请直接帮我打开，好让我双击完成软件安装和 MinerU Token 绑定。
+          <div class="prompt-bar"><span>Prompt · 打开安装向导并环境体检（Windows / macOS 通用）</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="帮我准备 compile-enterprise-knowledge 的运行环境（兼容 Windows / macOS）：
+1. 找到本机 compile-enterprise-knowledge Skill 文件夹，直接帮我打开它（Windows 用资源管理器，macOS 用访达），并告诉我双击里面的「安装向导-Windows.cmd」（Windows）或「安装向导-Mac.command」（macOS），按窗口里的按钮装齐软件、绑定 MinerU Token。
+2. 我回复“装好了”之后，在 Skill 目录跑一遍 python scripts/check_tools.py；如果 Windows 上 PyMuPDF 装好了却加载失败（DLL load failed），帮我打开 Windows 安全中心，一步步教我关闭「智能应用控制」，我回复“好了”后再自检。
 3. 提醒我：不要把任何 API Token 粘贴进聊天框，配置完成后完全退出并重启 Codex / Claude Code。
-4. 最后用“✅ 成功 / ❌ 失败”表格逐项告诉我结果：失败的放最前面，加粗写清我要做什么。">帮我检查并准备 compile-enterprise-knowledge 的运行环境（兼容 Windows / macOS）：
-1. 检查本机 Python 3.10+、pymupdf / pypdf / pillow、LibreOffice 以及同级目录的 customer-confirmation-webpage Skill，能自动补装的直接帮我补装并跑一遍 python scripts/check_tools.py；如果 Windows 上 PyMuPDF 装好了却加载失败（DLL load failed），帮我打开 Windows 安全中心，一步步教我关闭「智能应用控制」，我回复“好了”后再自检。
-2. 告诉我本机 compile-enterprise-knowledge/scripts/setup_env.cmd（Windows）或 setup_env.command（macOS）的完整路径；如果允许打开终端/文件夹请直接帮我打开，好让我双击完成软件安装和 MinerU Token 绑定。
+4. 最后用“✅ 成功 / ❌ 失败”表格逐项告诉我结果：失败的放最前面，加粗写清我要做什么。">帮我准备 compile-enterprise-knowledge 的运行环境（兼容 Windows / macOS）：
+1. 找到本机 compile-enterprise-knowledge Skill 文件夹，直接帮我打开它（Windows 用资源管理器，macOS 用访达），并告诉我双击里面的「安装向导-Windows.cmd」（Windows）或「安装向导-Mac.command」（macOS），按窗口里的按钮装齐软件、绑定 MinerU Token。
+2. 我回复“装好了”之后，在 Skill 目录跑一遍 python scripts/check_tools.py；如果 Windows 上 PyMuPDF 装好了却加载失败（DLL load failed），帮我打开 Windows 安全中心，一步步教我关闭「智能应用控制」，我回复“好了”后再自检。
 3. 提醒我：不要把任何 API Token 粘贴进聊天框，配置完成后完全退出并重启 Codex / Claude Code。
 4. 最后用“✅ 成功 / ❌ 失败”表格逐项告诉我结果：失败的放最前面，加粗写清我要做什么。</pre>
         </div>
+
+        <p style="font-size:14px;color:#555">Mac 第一次双击如果提示“无法验证开发者”，右键这个文件 →「打开」→ 再点「打开」即可；装软件时终端窗口里会显示进度，问题都在弹出的对话框里回答。命令行版 <code>scripts/setup_env.cmd</code> / <code>setup_env.command</code> 仍保留，给 AI 或进阶用户用。</p>
 
         <h4 id="setup-sac">⚠ 自检出现「❌ PyMuPDF」怎么办？（Windows 关掉「智能应用控制」，1 分钟搞定）</h4>
         <div class="callout warn">
@@ -1175,8 +1177,8 @@
         </div>
 
         <div class="setup-step">
-          <div class="setup-step-head">步骤 3：复制 Token，在脚本黑框里连按两次回车即可</div>
-          <div>弹出窗口点<strong>「复制 Token」</strong>（之后在列表页也可随时点复制或删旧 Token）。然后双击打开 AI 帮找到的 <code>setup_env.cmd</code>（Windows）或 <code>setup_env.command</code>（Mac）：<strong>不要把 Token 粘贴进黑窗口</strong>，直接按一次 <strong>Enter</strong>（自动读入你刚复制的 Token），再按一次 <strong>Enter</strong>（自动帮你记好 90 天到期日），看到绿色“设置完成”后<strong>彻底关掉并重启 Codex</strong>（Mac 按 <code>Cmd+Q</code> 退出再开）。</div>
+          <div class="setup-step-head">步骤 3：复制 Token，回安装向导点「我已复制」即可</div>
+          <div>弹出窗口点<strong>「复制 Token」</strong>（之后在列表页也可随时点复制或删旧 Token）。然后回到<strong>安装向导</strong>，在「MinerU Token」一行点<strong>「绑定 Token」</strong>→ 点<strong>「我已复制」</strong>（自动读入你刚复制的 Token，<strong>不用粘贴到任何地方</strong>）→ 到期日默认已填好 90 天后 → 点<strong>「保存并验证」</strong>，看到“设置完成”后<strong>彻底关掉并重启 Codex</strong>（Mac 按 <code>Cmd+Q</code> 退出再开）。</div>
           <div class="setup-grid">
             <figure class="setup-shot">
               <img src="./assets/setup/mineru-5-copy-token.png" alt="复制生成的 Token" loading="lazy" />
@@ -1194,13 +1196,13 @@
           <p style="margin-top:0">平时不用记日期，快到期时 AI 建库或月度体检会主动提醒你。真到期了只做这 3 件事（不用重装任何软件）：</p>
           <ol style="margin-bottom:8px">
             <li><strong>去网页换个新 Token</strong>：打开 <a href="https://mineru.net/apiManage/token" target="_blank" rel="noopener">MinerU 网页</a> → 点垃圾桶删掉过期的旧条 → 点「+ 创建 Token」→ 点<strong>「复制 Token」</strong>（点完就行，<strong>别发给 AI</strong>）。</li>
-            <li><strong>发下面这 1 句话让 AI 帮你打开换新脚本</strong>：双击打开 AI 找到的 <code>setup_env.cmd</code>（Mac 用 <code>setup_env.command</code>）→ 在黑框里敲数字 <strong><code>2</code></strong> 按回车 → 接着<strong>连按两次回车</strong>（会自动读入刚复制的新 Token 并记好新的 90 天，看到绿色提示后关掉黑框即可）。</li>
+            <li><strong>双击 Skill 文件夹里的「安装向导」</strong>（找不到就把下面这句发给 AI 帮你打开）→ 在「MinerU Token」一行点<strong>「更新 Token」</strong>→「我已复制」→「保存并验证」（自动读入刚复制的新 Token 并记好新的 90 天）。</li>
             <li><strong>彻底关掉再重开 Codex / Claude Code</strong>（Mac 用 <code>Cmd+Q</code> 退出再开），就能继续用了。</li>
           </ol>
         </div>
         <div class="prompt-box">
-          <div class="prompt-bar"><span>Prompt · MinerU 90 天到期换新（让 AI 直接打开 setup_env）</span><button type="button" class="copy-btn">复制</button></div>
-          <pre data-template="我的 MinerU Token 快过期/已过期了，请帮我找到并打开本机 compile-enterprise-knowledge/scripts/setup_env.cmd（Mac 用 setup_env.command）让我更新 Token，不要让我把 Token 发在聊天框里。">我的 MinerU Token 快过期/已过期了，请帮我找到并打开本机 compile-enterprise-knowledge/scripts/setup_env.cmd（Mac 用 setup_env.command）让我更新 Token，不要让我把 Token 发在聊天框里。</pre>
+          <div class="prompt-bar"><span>Prompt · MinerU 90 天到期换新（让 AI 帮你打开安装向导）</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="我的 MinerU 过期了，帮我打开 compile-enterprise-knowledge 的 Skill 文件夹，告诉我双击里面的「安装向导」（Windows：安装向导-Windows.cmd；Mac：安装向导-Mac.command）更新 Token，不要让我把 Token 发在聊天框里。">我的 MinerU 过期了，帮我打开 compile-enterprise-knowledge 的 Skill 文件夹，告诉我双击里面的「安装向导」（Windows：安装向导-Windows.cmd；Mac：安装向导-Mac.command）更新 Token，不要让我把 Token 发在聊天框里。</pre>
         </div>
 
         <details class="fold-box">
@@ -1209,7 +1211,7 @@
             <strong>当前无需注册，也不用换平台：</strong>Reducto 注册时需要手机号验证，官方虽支持中国 <code>+86</code> 但目前存在官方临时 Bug（已联系 Reducto 技术团队排查，修好后会通知大家开启）。<br />
             <strong>现在遇到超复杂画册怎么处理？</strong>完全不卡流程：① 没配 Reducto Key 时，系统会自动把原本建议用 Reducto 的画册、PPT <strong>默认改为由 AI 自己处理</strong>（本地按版面分栏提取 + 无字页由 AI 看图识别 + 完整版逐页核对，不调用 Reducto/MinerU 付费接口）；② 你也可以在确认页勾选或加参数改用 <strong>MinerU 免费额度</strong>；③ 若整本上百页都是超高难度画册，也可以把初筛包发给已配好 Reducto 的知识库专员跑一次——解析缓存会跟着知识库走，你后续重跑直接复用，不用自己再调 Reducto。
           </div>
-          <p>待官方修复后，注册与获取 Key 入口如下（点击放大）：打开 <a href="https://reducto.ai/" target="_blank" rel="noopener">reducto.ai</a> 点右上角 <strong>Log in</strong> → 选 Google 登录或点 <code>Create an account</code> → 左侧 <strong>API keys</strong> 创建后复制，运行 <code>setup_env</code> 选 <strong>3</strong> 绑定即可。</p>
+          <p>待官方修复后，注册与获取 Key 入口如下（点击放大）：打开 <a href="https://reducto.ai/" target="_blank" rel="noopener">reducto.ai</a> 点右上角 <strong>Log in</strong> → 选 Google 登录或点 <code>Create an account</code> → 左侧 <strong>API keys</strong> 创建后复制，回到安装向导，在「进阶 · Reducto Key」一行点<strong>「配置 Key」</strong>绑定即可。</p>
           <div class="setup-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
             <figure class="setup-shot">
               <img src="./assets/setup/reducto-1-home.png" alt="Reducto 官网首页" loading="lazy" />
@@ -1227,13 +1229,14 @@
         </details>
 
         <details class="fold-box">
-          <summary>手动安装命令 &amp; 常见问题排查（一键脚本搞不定时点开看）</summary>
+          <summary>手动安装命令 &amp; 常见问题排查（安装向导搞不定时点开看）</summary>
           <ul>
             <li><strong>Python 依赖</strong>：<code>python -m pip install pymupdf pypdf pillow</code>（下载慢可加 <code>-i https://pypi.tuna.tsinghua.edu.cn/simple</code>）。</li>
             <li><strong>LibreOffice</strong>：Windows 装在非默认路径时，设环境变量 <code>LIBREOFFICE_PATH</code> 指向 <code>soffice.exe</code>；macOS 默认识别 <code>/Applications/LibreOffice.app/Contents/MacOS/soffice</code>。</li>
             <li><strong>自检命令</strong>：在 Skill 目录下运行 <code>python scripts/check_tools.py</code>。如 Codex 沙盒拦截 LibreOffice，改用本机终端或非沙盒方式运行提取。</li>
             <li><strong>PyMuPDF 报 <code>DLL load failed</code></strong>：Windows「智能应用控制」拦截，按上面 <a href="#setup-sac">自检 ❌ PyMuPDF 怎么办</a> 处理后重新自检，不用重装 PyMuPDF，也不用换 PDF 工具。</li>
-            <li><strong>单独更新 Key（不走菜单）</strong>：Windows 可直接双击 <code>scripts/setup_mineru.cmd</code> / <code>scripts/setup_reducto.cmd</code>；macOS 在终端跑 <code>bash scripts/setup_mineru.sh</code> / <code>bash scripts/setup_reducto.sh</code>。</li>
+            <li><strong>命令行版（不用图形向导时）</strong>：Windows 双击 <code>scripts/setup_env.cmd</code>，或单独更新 Key 用 <code>scripts/setup_mineru.cmd</code> / <code>scripts/setup_reducto.cmd</code>；macOS 在终端跑 <code>bash scripts/setup_env.command</code> / <code>bash scripts/setup_mineru.sh</code> / <code>bash scripts/setup_reducto.sh</code>。</li>
+            <li><strong>Mac 双击安装向导没反应或提示没有权限</strong>：在终端里运行 <code>bash 安装向导-Mac.command</code>（先 <code>cd</code> 到 Skill 文件夹），或让 AI 帮你运行。</li>
           </ul>
         </details>
 

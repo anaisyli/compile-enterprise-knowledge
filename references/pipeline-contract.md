@@ -580,7 +580,7 @@
 
 ## MinerU
 
-- 首次设置：每台电脑运行一次 `scripts/setup_mineru.cmd`。Token 存在 Windows 用户环境变量里，和 manage-article-knowledge 共用。
+- 首次设置：每台电脑双击一次 Skill 根目录的 `安装向导-Windows.cmd` / `安装向导-Mac.command` 绑定（命令行备选：`scripts/setup_mineru.cmd` / `scripts/setup_mineru.sh`）。Token 存在 Windows 用户环境变量里，和 manage-article-knowledge 共用。
 - `probe` 只看本机；`health-check` 上传不含客户信息的测试 PDF，本月通过后不重复消耗额度。服务端可能提前让 Token 失效，以在线检查为准。
 - `mineru_ocr.py plan` 列计划；`run` 只在有批准记录时上传，结果按文件哈希缓存，按页存成 `page N ocr`。
 - `--missing` 另加上已入库（`route: kb`）、还没有 MinerU 结果（`mineru-units/<item_id>.json` 的 `source` 不是 `mineru`）的 PDF/PPT，用于整批补跑；只有 AI 读图或看图核对的也算没走过。和 `--samples` 不能同用。批准范围照旧：配置有 `approved_item_ids` 时，超出的文件不上传。
@@ -599,7 +599,7 @@
 - OCR 或脱敏片段中的行内 HTML 加粗、斜体标签如果被切开，生成净化页时仅移除落单标签，保留文字、完整标签和表格结构。内部参考、提取平台与核对提示各自成段。删除完整举例名单时，在 `remove_text` 中一并圈定只为引出该名单的词和标点，避免留下悬空的 `such as`。
 - 人工已核对同名但内容不同的 Word/PDF，可以将 PDF 编号放入 `separate_format_items`，避免按另存格式去重；此选项不跳过来源哈希或其他校验。
 
-- 首次设置：每台电脑运行一次 `scripts/setup_reducto.cmd`，Key 存在 Windows 用户环境变量 `REDUCTO_API_KEY`。`reducto_client.py probe` 只看本机；`health-check` 在线验证 Key 不扣额度，加 `--parse` 解析一页测试 PDF。
+- 首次设置：每台电脑在 Skill 根目录的安装向导里配置一次（命令行备选：`scripts/setup_reducto.cmd` / `scripts/setup_reducto.sh`），Key 存在 Windows 用户环境变量 `REDUCTO_API_KEY`。`reducto_client.py probe` 只看本机；`health-check` 在线验证 Key 不扣额度，加 `--parse` 解析一页测试 PDF。
 - `reducto_ocr.py plan` 按 `page-triage.json` 列候选页：处理方式是“Reducto 整份 + AI 核对”的文件（按类型或单个文件）的全部页，减去同一文件哈希下 Reducto 已经解析过的页（MinerU 读过的页也送，因为选 Reducto 就是为了替换 MinerU）。单独指定了 Reducto 的单张图片列 1 页，原图上传（上传时带扩展名，Reducto 按扩展名识别类型）。还没有分级时提示先跑流水线。`--samples` 列还没定处理方式的各类样例的全部页，给用户试读对比。PPT 先转成 PDF，页码和流水线一致。
 - `run` 只在 `kb-config.json` 有 `"reducto": {approved, approved_by, approved_at, scope}` 时上传，可选 `approved_item_ids`、`max_pages`；只解析列出的页（`page_range`），按原文件页码（`original_page`）存成 `page N ocr`、`engine: reducto` 到 `reducto-units/<item_id>.json`，含 `source_hash`、`pages_read`、`job_ids`、`primary`。文件变了整份重读。
 - Figure 块是模型对图片、图表的描述，原始结果仍单独存在 `figures`。来源页按原页码在独立的“⚠ Reducto 图表描述（待核对）”小节里展示，注明不是已核实原文、不是 OCR 转写，并标出 JSON 缓存和 `figures` 数组位置；同页完全相同的描述只显示一次。描述经过与正文相同的价格、客户信息等清理，始终保留待核对标记，不进公开导出，也不替换或混入 MinerU、Reducto OCR 或文字层正文。只有 Figure 的页仍不算读过，继续归 AI 读图。

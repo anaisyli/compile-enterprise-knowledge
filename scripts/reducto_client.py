@@ -43,8 +43,8 @@ FAILURE_LABELS = {
     "local-workflow": "本地输入或路径问题",
 }
 FAILURE_ACTIONS = {
-    "credential-missing": f"运行 scripts/setup_reducto.cmd 配置 API Key（在 {KEY_PAGE} → API Keys 创建），然后完全重启 AI 工具。",
-    "credential-invalid": "Key 可能被撤销或复制不完整。在 Studio 重新创建后运行 setup_reducto.cmd，再完全重启 AI 工具。",
+    "credential-missing": f"双击 Skill 根目录的「安装向导」点「配置 Key」（或运行 scripts/setup_reducto.cmd）配置 API Key（在 {KEY_PAGE} → API Keys 创建），然后完全重启 AI 工具。",
+    "credential-invalid": "Key 可能被撤销或复制不完整。在 Studio 重新创建后在安装向导里点「更新 Key」（或运行 setup_reducto.cmd），再完全重启 AI 工具。",
     "quota-or-rate-limit": f"到 {KEY_PAGE} 查看额度和账单（价格见 {PRICING_PAGE}）；这不是 Key 坏了，不要重新配置。",
     "sandbox-network-permission": "在 AI 工具弹出的权限窗口里允许这条命令联网后重试；不要更换 Key。",
     "temporary-network-or-service": "稍后重试，最多 2 次；仍失败看 https://status.reducto.ai 。",
@@ -285,7 +285,7 @@ def make_test_pdf(path: Path, lines: list[str]) -> None:
 
 def probe() -> dict:
     key = resolve_key()
-    return {"ok": bool(key), "message": "已读取 Reducto API Key" if key else f"没有读取到 {KEY_ENV}，请先运行 scripts/setup_reducto.cmd"}
+    return {"ok": bool(key), "message": "已读取 Reducto API Key" if key else f"没有读取到 {KEY_ENV}，请先双击 Skill 根目录的「安装向导」配置（或运行 scripts/setup_reducto.cmd）"}
 
 
 def health_check(parse: bool = False, api: ReductoApi | None = None) -> dict:

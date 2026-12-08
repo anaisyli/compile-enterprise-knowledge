@@ -182,6 +182,10 @@
 
 ## 七、安装与首次准备（新电脑一次性配置）
 
+> **最简单：双击 Skill 根目录的安装向导**（Windows：`安装向导-Windows.cmd`；macOS：`安装向导-Mac.command`）。窗口里逐项显示 ✅ / ❌：Python、PDF / 图片库、LibreOffice、配套网页 Skill、MinerU Token，缺什么点对应按钮或「一键补齐缺的」；绑定 Token 时先在网页点「复制」，再回向导点「我已复制」，自动读取剪贴板并记好 90 天到期日（Token 不显示、不写日志）。Reducto 放在「进阶 · 可选」。下面是向导背后做的事和手动备选。
+>
+> macOS 若提示“无法验证开发者”，右键该文件 →「打开」一次即可。
+
 ### 1. 基础环境与配套 Skill（必装）
 
 1. 安装 **Python 3.10+**，并安装 PDF 读取依赖：
@@ -204,16 +208,16 @@
 > **安全提醒**：Token 只保存在本机 Windows 用户环境变量（`MINERU_API_TOKEN`、`MINERU_API_EXPIRES_ON`），**绝不要把 Token 粘贴进 AI 对话框**，也不要发进群里。
 
 1. 打开 <https://mineru.net/apiManage/token> 登录并创建 API Token，**记下到期日**（`YYYY-MM-DD`），只复制 Token 本身。
-2. 进入本 Skill 的 `scripts/` 目录，**双击运行 `setup_mineru.cmd`**。
-3. 看到提示后直接按 **Enter**（自动从剪贴板读取并清空，**不要在黑窗口里粘贴**），再输入到期日等待校验完成。
-4. **完全退出并重启 Codex / Claude Code** 生效。到期前月度体检会提前提醒，换新 Token 时重新双击覆盖即可。
+2. 双击 Skill 根目录的**安装向导**，在「MinerU Token」一行点**「绑定 Token」**→ 点**「我已复制，读取 Token」**（自动从剪贴板读取并清空，**不用粘贴**）→ 确认到期日 →「保存并验证」。命令行备选：`scripts/setup_mineru.cmd`（macOS：`bash scripts/setup_mineru.sh`）。
+3. 等在线校验完成。
+4. **完全退出并重启 Codex / Claude Code** 生效。到期前月度体检会提前提醒，换新 Token 时重新打开安装向导点「更新 Token」即可。
 
 ### 3. Reducto API Key 配置（推荐，按页计费，适合 PPT / 产品画册 / 复杂排版 PDF）
 
 > **安全提醒**：API Key 只保存在本机 Windows 用户环境变量（`REDUCTO_API_KEY`），**绝不要把 Key 粘贴进 AI 对话框**。
 
 1. 打开 <https://studio.reducto.ai/> 登录（新账号一般赠送 15,000 credits），点击 **API Keys → Create new API key**，只复制 Key 本身。
-2. 进入本 Skill 的 `scripts/` 目录，**双击运行 `setup_reducto.cmd`**，看到提示后直接按 **Enter** 自动读取并联网校验（只查任务列表，不消耗额度）。
+2. 在**安装向导**的「进阶 · Reducto Key」一行点**「配置 Key」**→「我已复制」→「保存并验证」（只查任务列表，不消耗额度）。命令行备选：`scripts/setup_reducto.cmd`（macOS：`bash scripts/setup_reducto.sh`）。
 3. **完全退出并重启 Codex / Claude Code** 生效。走阶段 1 一次确认（`kb_next.py apply-plan`）或手动单跑 `reducto_ocr.py plan` 批准页数后才会调用上传。
 
 ## 测试
