@@ -1062,7 +1062,7 @@
 - 本机还没安装的：直接克隆/下载到 skills 目录；
 - 已安装且是 git 仓库的：运行 git pull --ff-only 更新；
 - 已安装但不是 git 仓库的：从对应 GitHub 仓库拉取最新版覆盖更新。
-- 克隆或 git pull 连不上 GitHub 时：不要直接判定离线，先申请沙盒外/联网权限重试一次（我会批准）。
+- 克隆或 git pull 连不上 GitHub 时：不要直接判定离线，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）。
 完成后给我列一张简表，汇报每个 Skill 是“新装 / 已更新 / 已是最新 / 失败原因”。">帮我一口气安装或更新下面这 7 个企业知识库相关 Skill 到我的本地 skills 目录（只做安装和更新，先不要执行任何建库或写作任务）：
 1. https://github.com/anaisyli/generate-enterprise-knowledge-checklist
 2. https://github.com/anaisyli/audit-enterprise-knowledge
@@ -1076,7 +1076,7 @@
 - 本机还没安装的：直接克隆/下载到 skills 目录；
 - 已安装且是 git 仓库的：运行 git pull --ff-only 更新；
 - 已安装但不是 git 仓库的：从对应 GitHub 仓库拉取最新版覆盖更新。
-- 克隆或 git pull 连不上 GitHub 时：不要直接判定离线，先申请沙盒外/联网权限重试一次（我会批准）。
+- 克隆或 git pull 连不上 GitHub 时：不要直接判定离线，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）。
 完成后给我列一张简表，汇报每个 Skill 是“新装 / 已更新 / 已是最新 / 失败原因”。</pre>
             </div>
           </div>
@@ -1088,12 +1088,12 @@
 2. https://github.com/anaisyli/prepare-seo-knowledge-materials
 3. https://github.com/anaisyli/compile-enterprise-knowledge
 
-未安装就克隆/下载；已是 git 仓库就 git pull --ff-only；非 git 目录就从 GitHub 拉取最新版覆盖更新；连不上 GitHub 时先申请沙盒外/联网权限重试一次（我会批准），不要直接判定离线。完成后告诉我 3 个 Skill 各自的状态。">帮我一口气安装或更新这 3 个批量建库必备 Skill 到我的本地 skills 目录（只管安装和更新，先不要跑项目）：
+未安装就克隆/下载；已是 git 仓库就 git pull --ff-only；非 git 目录就从 GitHub 拉取最新版覆盖更新；连不上 GitHub 时先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理），不要直接判定离线。完成后告诉我 3 个 Skill 各自的状态。">帮我一口气安装或更新这 3 个批量建库必备 Skill 到我的本地 skills 目录（只管安装和更新，先不要跑项目）：
 1. https://github.com/anaisyli/batch-kb
 2. https://github.com/anaisyli/prepare-seo-knowledge-materials
 3. https://github.com/anaisyli/compile-enterprise-knowledge
 
-未安装就克隆/下载；已是 git 仓库就 git pull --ff-only；非 git 目录就从 GitHub 拉取最新版覆盖更新；连不上 GitHub 时先申请沙盒外/联网权限重试一次（我会批准），不要直接判定离线。完成后告诉我 3 个 Skill 各自的状态。</pre>
+未安装就克隆/下载；已是 git 仓库就 git pull --ff-only；非 git 目录就从 GitHub 拉取最新版覆盖更新；连不上 GitHub 时先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理），不要直接判定离线。完成后告诉我 3 个 Skill 各自的状态。</pre>
             </div>
           </div>
         </div>
@@ -1235,7 +1235,7 @@
             <li><strong>LibreOffice</strong>：Windows 装在非默认路径时，设环境变量 <code>LIBREOFFICE_PATH</code> 指向 <code>soffice.exe</code>；macOS 默认识别 <code>/Applications/LibreOffice.app/Contents/MacOS/soffice</code>。</li>
             <li><strong>自检命令</strong>：在 Skill 目录下运行 <code>python scripts/check_tools.py</code>。如 Codex 沙盒拦截 LibreOffice，改用本机终端或非沙盒方式运行提取。</li>
             <li><strong>PyMuPDF 报 <code>DLL load failed</code></strong>：Windows「智能应用控制」拦截，按上面 <a href="#setup-sac">自检 ❌ PyMuPDF 怎么办</a> 处理后重新自检，不用重装 PyMuPDF，也不用换 PDF 工具。</li>
-            <li><strong>更新 Skill 时 AI 说“连不上 GitHub / 当前离线”</strong>：多半不是真断网，而是 Codex 沙盒默认不让联网。直接回复“不是离线，请在沙盒外重新运行 git pull --ff-only，需要权限我批准”，弹窗点批准即可。嫌每次批准麻烦，可在 <code>~/.codex/config.toml</code> 加两行 <code>[sandbox_workspace_write]</code> 和 <code>network_access = true</code> 允许沙盒联网（会放宽沙盒限制，按需选择），改完重启 Codex。</li>
+            <li><strong>更新 Skill 时 AI 说“连不上 GitHub / 当前离线”</strong>：多半不是真断网，常见两个原因：① Codex 沙盒默认不让联网；② 电脑开了代理软件（如 Clash），但 git 不会自动走 Windows 系统代理。直接回复“不是离线，请在沙盒外重新运行 git pull --ff-only，需要权限我批准”，弹窗点批准即可。嫌每次批准麻烦，可在 <code>~/.codex/config.toml</code> 加两行 <code>[sandbox_workspace_write]</code> 和 <code>network_access = true</code> 允许沙盒联网（会放宽沙盒限制，按需选择），改完重启 Codex。开了代理软件的，让 AI 帮你执行一次 git config --global http.proxy http://127.0.0.1:端口号（端口号看代理软件设置，如 7890 / 7897）。</li>
             <li><strong>单独更新 Key（不走菜单）</strong>：Windows 可直接双击 <code>scripts/setup_mineru.cmd</code> / <code>scripts/setup_reducto.cmd</code>；macOS 在终端跑 <code>bash scripts/setup_mineru.sh</code> / <code>bash scripts/setup_reducto.sh</code>。</li>
           </ul>
         </details>
@@ -1272,8 +1272,8 @@
             <button type="button" class="copy-btn">复制</button>
           </div>
           <pre data-template="根据官网〈客户官网地址〉生成企业知识库资料清单。
-开始前先检查本机 generate-enterprise-knowledge-checklist 是否为 https://github.com/anaisyli/generate-enterprise-knowledge-checklist 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">根据官网〈客户官网地址〉生成企业知识库资料清单。
-开始前先检查本机 generate-enterprise-knowledge-checklist 是否为 https://github.com/anaisyli/generate-enterprise-knowledge-checklist 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
+开始前先检查本机 generate-enterprise-knowledge-checklist 是否为 https://github.com/anaisyli/generate-enterprise-knowledge-checklist 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">根据官网〈客户官网地址〉生成企业知识库资料清单。
+开始前先检查本机 generate-enterprise-knowledge-checklist 是否为 https://github.com/anaisyli/generate-enterprise-knowledge-checklist 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
         </div>
 
         <p><strong>第二步：用 ChatGPT 审核清单（强烈建议）</strong> — 清单生成后，建议将 Word 文件直接上传给 <strong>ChatGPT</strong> 审核一遍，重点排查行业知识准确性、英文术语规范及标题编号问题。</p>
@@ -1345,8 +1345,8 @@
             <div class="prompt-box">
               <div class="prompt-bar"><span>Prompt · 本地资料 + 官网体检</span><button type="button" class="copy-btn">复制</button></div>
               <pre data-template="用 audit-enterprise-knowledge 看一下 D:\客户资料\示例公司 和 https://www.example.com ，出一份缺口报告。
-开始前先检查本机 audit-enterprise-knowledge 是否为 https://github.com/anaisyli/audit-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 audit-enterprise-knowledge 看一下 D:\客户资料\示例公司 和 https://www.example.com ，出一份缺口报告。
-开始前先检查本机 audit-enterprise-knowledge 是否为 https://github.com/anaisyli/audit-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
+开始前先检查本机 audit-enterprise-knowledge 是否为 https://github.com/anaisyli/audit-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 audit-enterprise-knowledge 看一下 D:\客户资料\示例公司 和 https://www.example.com ，出一份缺口报告。
+开始前先检查本机 audit-enterprise-knowledge 是否为 https://github.com/anaisyli/audit-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
             </div>
           </div>
 
@@ -1436,11 +1436,11 @@
 我确认，这批资料可以用于本次知识库初筛，范围仅限本次提供的资料。
 整理包输出到 D:\SEO-Runs\&lt;项目名&gt;\02_初筛包，工作文件放在 D:\SEO-Runs\&lt;项目名&gt;\_working。
 不要修改源文件。
-开始前先检查本机 prepare-seo-knowledge-materials 是否为 https://github.com/anaisyli/prepare-seo-knowledge-materials 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">使用 $prepare-seo-knowledge-materials 初筛 D:\SEO-Runs\&lt;项目名&gt;\原始资料。
+开始前先检查本机 prepare-seo-knowledge-materials 是否为 https://github.com/anaisyli/prepare-seo-knowledge-materials 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">使用 $prepare-seo-knowledge-materials 初筛 D:\SEO-Runs\&lt;项目名&gt;\原始资料。
 我确认，这批资料可以用于本次知识库初筛，范围仅限本次提供的资料。
 整理包输出到 D:\SEO-Runs\&lt;项目名&gt;\02_初筛包，工作文件放在 D:\SEO-Runs\&lt;项目名&gt;\_working。
 不要修改源文件。
-开始前先检查本机 prepare-seo-knowledge-materials 是否为 https://github.com/anaisyli/prepare-seo-knowledge-materials 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
+开始前先检查本机 prepare-seo-knowledge-materials 是否为 https://github.com/anaisyli/prepare-seo-knowledge-materials 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
         </div>
         <div class="callout warn">
           <strong>提示：</strong>“我确认……范围仅限……”这句授权范围声明<strong>不能省略</strong>，缺少时 Skill 会在读取正文前停下。初筛以校验通过为准；若包含有价值的压缩包（图片、详情页、图纸、规格书等），可再说：“把这几个压缩包解压，筛成补充初筛包”。
@@ -1495,8 +1495,8 @@
             <div class="prompt-box">
               <div class="prompt-bar"><span>Prompt · 阶段 1 发起完整建库</span><button type="button" class="copy-btn">复制</button></div>
               <pre data-template="用 compile-enterprise-knowledge 把 &lt;初筛包路径&gt; 建成知识库，官网是 https://www.example.com ，发布到 &lt;知识库路径&gt;。
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 compile-enterprise-knowledge 把 &lt;初筛包路径&gt; 建成知识库，官网是 https://www.example.com ，发布到 &lt;知识库路径&gt;。
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 compile-enterprise-knowledge 把 &lt;初筛包路径&gt; 建成知识库，官网是 https://www.example.com ，发布到 &lt;知识库路径&gt;。
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
             </div>
           </div>
 
@@ -1504,8 +1504,8 @@
             <div class="prompt-box">
               <div class="prompt-bar"><span>Prompt · 极速版（读全画册/PPT + 自动消化待办，跳过看图挑错和双网页）</span><button type="button" class="copy-btn">复制</button></div>
               <pre data-template="用 compile-enterprise-knowledge 的极速版（--express）把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。请通过 MinerU 或 Reducto 读出全部可用资料（含画册与 PPT）并照常在阶段 4 自动消化待办，跳过阶段 3 逐页看图核对以及生成内部/客户双网页；以后有空随时再按补全命令追补即可。
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 compile-enterprise-knowledge 的极速版（--express）把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。请通过 MinerU 或 Reducto 读出全部可用资料（含画册与 PPT）并照常在阶段 4 自动消化待办，跳过阶段 3 逐页看图核对以及生成内部/客户双网页；以后有空随时再按补全命令追补即可。
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 compile-enterprise-knowledge 的极速版（--express）把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。请通过 MinerU 或 Reducto 读出全部可用资料（含画册与 PPT）并照常在阶段 4 自动消化待办，跳过阶段 3 逐页看图核对以及生成内部/客户双网页；以后有空随时再按补全命令追补即可。
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
             </div>
             <p class="callout ok" style="margin-top:0">写文章时遵循 <strong>「写具体，但交付前核对」</strong>（交付前点《极速版交付前核对清单》里的提取稿直达链接复核带型号/数字的句子）；日后补全看图核对与双网页也可用 <code>kb_next.py resume-full</code>。</p>
           </div>
@@ -1514,8 +1514,8 @@
             <div class="prompt-box">
               <div class="prompt-bar"><span>Prompt · 急着写文章？快车道极简版（--fast）</span><button type="button" class="copy-btn">复制</button></div>
               <pre data-template="用 compile-enterprise-knowledge 先出极简可用版（--fast），把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的 CUS/MAT/ANM 深度治理与双网页暂缓到二期补全。
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 compile-enterprise-knowledge 先出极简可用版（--fast），把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的 CUS/MAT/ANM 深度治理与双网页暂缓到二期补全。
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 compile-enterprise-knowledge 先出极简可用版（--fast），把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的 CUS/MAT/ANM 深度治理与双网页暂缓到二期补全。
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
             </div>
             <p class="callout ok" style="margin-top:0">以后有空补全时说：“把 <code>&lt;知识库路径&gt;</code> 里快车道暂缓的重画册、看图核对和待办治理补全（<code>kb_next.py resume-full</code>）”，旧文件冻结不重提。</p>
           </div>
@@ -1694,7 +1694,7 @@
         <p><strong>跨电脑交付 / 换路径时修复链接</strong>（打包发人时可跳过初筛包里的 <code>审计记录/按知识库名字/</code> 避免体积翻倍；放到目标路径后用 Obsidian 打开，发下面 Prompt）：</p>
         <div class="prompt-box">
           <div class="prompt-bar"><span>Prompt · 跨电脑交付 / 换路径修复链接</span><button type="button" class="copy-btn">复制</button></div>
-          <pre data-template="用 compile-enterprise-knowledge 帮我把一个从别的电脑拷过来的知识库修好链接（开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续）。
+          <pre data-template="用 compile-enterprise-knowledge 帮我把一个从别的电脑拷过来的知识库修好链接（开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续）。
 
 知识库：&lt;知识库路径&gt;
 初筛包：&lt;初筛包路径&gt;（如有多个初筛包，每行填一个）
@@ -1706,7 +1706,7 @@
 2. 没问题再正式运行（同一条命令去掉 --dry-run）。它会改链接、重建“打开原件”用的硬链接（SMB 共享盘自动降级为脱敏副本），最后自动检查一遍。
 3. 再单独检查一次：
    python scripts/kb_relink.py --vault &quot;&lt;知识库路径&gt;&quot; --check
-   告诉我 file_links、broken、wiki_links、wiki_broken 四个数。broken 和 wiki_broken 都应该是 0；不是 0 的话，把 examples 里的例子贴给我，不要自己改文件。">用 compile-enterprise-knowledge 帮我把一个从别的电脑拷过来的知识库修好链接（开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续）。
+   告诉我 file_links、broken、wiki_links、wiki_broken 四个数。broken 和 wiki_broken 都应该是 0；不是 0 的话，把 examples 里的例子贴给我，不要自己改文件。">用 compile-enterprise-knowledge 帮我把一个从别的电脑拷过来的知识库修好链接（开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续）。
 
 知识库：&lt;知识库路径&gt;
 初筛包：&lt;初筛包路径&gt;（如有多个初筛包，每行填一个）
@@ -1754,7 +1754,7 @@
 - 项目官网：&lt;有现成项目表就填表路径；没有或表里空着，这行可留空或删掉，AI 会自己找&gt;
 
 请按以下方式自动帮我处理（临时工作区由你在我电脑本机本地硬盘自动选一个目录即可，不要改动客户原文件；共享盘里的 01_Obsidian知识库、02_初筛包归档 和 03_批量建库记录 由你自动建好，不要额外上传原始文件）：
-1. 开始前先一口气检查并按需更新下面 3 个 Skill（若是 git 仓库就 git pull --ff-only，否则从各自 GitHub 仓库拉取最新版覆盖；有更新就重读对应 SKILL.md；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准），仍连不上 GitHub 再提醒我一声后按现有版本继续）：
+1. 开始前先一口气检查并按需更新下面 3 个 Skill（若是 git 仓库就 git pull --ff-only，否则从各自 GitHub 仓库拉取最新版覆盖；有更新就重读对应 SKILL.md；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理），仍连不上 GitHub 再提醒我一声后按现有版本继续）：
    - batch-kb：https://github.com/anaisyli/batch-kb
    - prepare-seo-knowledge-materials：https://github.com/anaisyli/prepare-seo-knowledge-materials
    - compile-enterprise-knowledge：https://github.com/anaisyli/compile-enterprise-knowledge
@@ -1769,7 +1769,7 @@
 - 项目官网：&lt;有现成项目表就填表路径；没有或表里空着，这行可留空或删掉，AI 会自己找&gt;
 
 请按以下方式自动帮我处理（临时工作区由你在我电脑本机本地硬盘自动选一个目录即可，不要改动客户原文件；共享盘里的 01_Obsidian知识库、02_初筛包归档 和 03_批量建库记录 由你自动建好，不要额外上传原始文件）：
-1. 开始前先一口气检查并按需更新下面 3 个 Skill（若是 git 仓库就 git pull --ff-only，否则从各自 GitHub 仓库拉取最新版覆盖；有更新就重读对应 SKILL.md；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准），仍连不上 GitHub 再提醒我一声后按现有版本继续）：
+1. 开始前先一口气检查并按需更新下面 3 个 Skill（若是 git 仓库就 git pull --ff-only，否则从各自 GitHub 仓库拉取最新版覆盖；有更新就重读对应 SKILL.md；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理），仍连不上 GitHub 再提醒我一声后按现有版本继续）：
    - batch-kb：https://github.com/anaisyli/batch-kb
    - prepare-seo-knowledge-materials：https://github.com/anaisyli/prepare-seo-knowledge-materials
    - compile-enterprise-knowledge：https://github.com/anaisyli/compile-enterprise-knowledge
@@ -1852,11 +1852,11 @@
 - 知识库目录（或运行目录）：&lt;知识库路径&gt;
 
 按最新 Skill 规则生成并输出到 内部决策/（严禁写入 交付客户/），测试通过后告诉我页面路径，不要改知识库。
-开始前先检查本机 customer-confirmation-webpage 是否为 https://github.com/anaisyli/customer-confirmation-webpage 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">使用 $customer-confirmation-webpage 的内部模式（--mode internal）生成内部待办离线决策页：
+开始前先检查本机 customer-confirmation-webpage 是否为 https://github.com/anaisyli/customer-confirmation-webpage 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">使用 $customer-confirmation-webpage 的内部模式（--mode internal）生成内部待办离线决策页：
 - 知识库目录（或运行目录）：&lt;知识库路径&gt;
 
 按最新 Skill 规则生成并输出到 内部决策/（严禁写入 交付客户/），测试通过后告诉我页面路径，不要改知识库。
-开始前先检查本机 customer-confirmation-webpage 是否为 https://github.com/anaisyli/customer-confirmation-webpage 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
+开始前先检查本机 customer-confirmation-webpage 是否为 https://github.com/anaisyli/customer-confirmation-webpage 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
             </div>
             <ol start="2">
               <li><strong>勾选与导出</strong>：浏览器打开 HTML（首页只计真正待决的事项组数，已自动结案与风险保留默认折叠在底部抽屉，支持按台账筛选、一键预填推荐项、放大尺寸图、逐条取消明细勾选），勾完点击导出 <code>governance-decisions.json</code>。</li>
@@ -1887,12 +1887,12 @@
 - 本次要问的 CUS 编号：&lt;例如 CUS-001~005，或写“全部待汇总 CUS”&gt;
 
 按最新 Skill 规则逐项核对原件并生成，只把最终 HTML 输出到 交付客户/ 目录，测试通过后告诉我发哪个文件，不要发给客户或改知识库。
-开始前先检查本机 customer-confirmation-webpage 是否为 https://github.com/anaisyli/customer-confirmation-webpage 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">使用 $customer-confirmation-webpage 为以下项目生成客户确认网页：
+开始前先检查本机 customer-confirmation-webpage 是否为 https://github.com/anaisyli/customer-confirmation-webpage 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">使用 $customer-confirmation-webpage 为以下项目生成客户确认网页：
 - 知识库目录：&lt;知识库路径&gt;
 - 本次要问的 CUS 编号：&lt;例如 CUS-001~005，或写“全部待汇总 CUS”&gt;
 
 按最新 Skill 规则逐项核对原件并生成，只把最终 HTML 输出到 交付客户/ 目录，测试通过后告诉我发哪个文件，不要发给客户或改知识库。
-开始前先检查本机 customer-confirmation-webpage 是否为 https://github.com/anaisyli/customer-confirmation-webpage 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
+开始前先检查本机 customer-confirmation-webpage 是否为 https://github.com/anaisyli/customer-confirmation-webpage 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
             </div>
             <ol start="2">
               <li><strong>标记已发并只发唯一 HTML 给客户</strong>：发出后告诉 AI <code>把批次 &lt;批次号&gt; 标为已发（cus-sent）</code> 并保留当次发出的 HTML 修订版；严禁发送 <code>内部决策/</code>、<code>webpage-work/</code>、初筛包或知识库（如邮箱拦截 <code>.html</code>，走公司允许的传输方式，<strong>不要擅自传公网托管</strong>）：</li>
@@ -1945,7 +1945,7 @@
 4. 改完自检：接入一节只有一份；旧的 manage-article-knowledge 接入一节已删除；里面没有抄 writer-guide 的规则细节；原流程的章节都还在；“先读知识库”和“知识库绝对只读”两处冲突已解除。
 
 完成后告诉我：改了哪个文件、新增还是替换了哪一节、是否已删除旧的 manage-article-knowledge 接入节、是否已解除原文的只读冲突、原流程是否完整保留。不要执行真实写作任务。
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">请给本写作 Skill 加上（或更新）“企业知识库接入（compile-enterprise-knowledge）”一节。只改接入节及下面第 2 条明确指出的两处冲突声明，不要删改、缩写或重写本 Skill 原有的选题、排重、大纲、写作、SEO/GEO、文风、图片、表格、DOCX、QA、发布和交付流程。
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">请给本写作 Skill 加上（或更新）“企业知识库接入（compile-enterprise-knowledge）”一节。只改接入节及下面第 2 条明确指出的两处冲突声明，不要删改、缩写或重写本 Skill 原有的选题、排重、大纲、写作、SEO/GEO、文风、图片、表格、DOCX、QA、发布和交付流程。
 
 1. 先定位本机已安装的 compile-enterprise-knowledge Skill（不要写死版本号或绝对路径），读它的 references/writer-guide.md。
 2. 接入一节只写这几条，不要把 writer-guide 的内容抄进来：
@@ -1959,7 +1959,7 @@
 4. 改完自检：接入一节只有一份；旧的 manage-article-knowledge 接入一节已删除；里面没有抄 writer-guide 的规则细节；原流程的章节都还在；“先读知识库”和“知识库绝对只读”两处冲突已解除。
 
 完成后告诉我：改了哪个文件、新增还是替换了哪一节、是否已删除旧的 manage-article-knowledge 接入节、是否已解除原文的只读冲突、原流程是否完整保留。不要执行真实写作任务。
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
         </div>
 
         <h3>第二步：进入日常写作流程（优化师怎么发 Prompt）</h3>
@@ -1977,13 +1977,13 @@
 - 写作要求：&lt;目标受众、词数、其他特殊要求；没有可不写&gt;
 - 交付目录：&lt;文章交付输出目录&gt;
 
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 &lt;你的写作 Skill&gt;，引用知识库 `&lt;知识库路径&gt;` 写一篇英文文章：
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 &lt;你的写作 Skill&gt;，引用知识库 `&lt;知识库路径&gt;` 写一篇英文文章：
 - 标题/主题：&lt;文章标题或主题&gt;
 - 核心关键词：&lt;关键词 1&gt;、&lt;关键词 2&gt;、&lt;关键词 3&gt;
 - 写作要求：&lt;目标受众、词数、其他特殊要求；没有可不写&gt;
 - 交付目录：&lt;文章交付输出目录&gt;
 
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
             </div>
           </div>
           <div class="tab-panel" id="write-auto">
@@ -1992,10 +1992,10 @@
               <pre data-template="用 &lt;你的写作 Skill&gt;，引用知识库 `&lt;知识库路径&gt;` 写 2 篇英文文章。
 项目要求/关键词表/选题库在 `&lt;路径&gt;`（没有可不写），最终交付包输出到 `&lt;文章交付输出目录&gt;`。
 
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 &lt;你的写作 Skill&gt;，引用知识库 `&lt;知识库路径&gt;` 写 2 篇英文文章。
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 &lt;你的写作 Skill&gt;，引用知识库 `&lt;知识库路径&gt;` 写 2 篇英文文章。
 项目要求/关键词表/选题库在 `&lt;路径&gt;`（没有可不写），最终交付包输出到 `&lt;文章交付输出目录&gt;`。
 
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 references/writer-guide.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
             </div>
           </div>
         </div>
@@ -2040,10 +2040,10 @@
         <p><strong>发送下面这段即可一步完成</strong>（输出还原稿与质量报告后自动把原文版 <code>引用表/追溯/核对提示</code> 归档到 <code>_原文版/</code> 并更新正式台账，不用再发第二次确认；如不想立刻更新台账，看下方速查表“先不要定稿”）：</p>
         <div class="prompt-box">
           <div class="prompt-bar"><span>Prompt · 还原降AI文章并直接定稿收尾</span><button type="button" class="copy-btn">复制</button></div>
-          <pre data-template="用 restore-humanized-article 还原这篇降AI文章并定稿收尾（开始前先检查本机该 Skill 是否为 https://github.com/anaisyli/restore-humanized-article 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续）：
+          <pre data-template="用 restore-humanized-article 还原这篇降AI文章并定稿收尾（开始前先检查本机该 Skill 是否为 https://github.com/anaisyli/restore-humanized-article 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续）：
 - 原文：&lt;写作 Skill 交付的原文 .docx&gt;
 - 降AI稿：&lt;humanized .docx&gt;
-- 知识库：&lt;知识库路径&gt;">用 restore-humanized-article 还原这篇降AI文章并定稿收尾（开始前先检查本机该 Skill 是否为 https://github.com/anaisyli/restore-humanized-article 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续）：
+- 知识库：&lt;知识库路径&gt;">用 restore-humanized-article 还原这篇降AI文章并定稿收尾（开始前先检查本机该 Skill 是否为 https://github.com/anaisyli/restore-humanized-article 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续）：
 - 原文：&lt;写作 Skill 交付的原文 .docx&gt;
 - 降AI稿：&lt;humanized .docx&gt;
 - 知识库：&lt;知识库路径&gt;</pre>
