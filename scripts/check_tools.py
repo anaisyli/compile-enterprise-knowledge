@@ -54,16 +54,45 @@ def libreoffice() -> dict[str, object]:
     return {"ok": True, "found": path, "seconds": round(time.time() - start, 1)}
 
 
+SMART_APP_CONTROL_FIX = ("Windows 的「智能应用控制」拦截了 PyMuPDF（不是每台电脑都开着）。打开 Windows 安全中心 → "
+                         "应用和浏览器控制 → 智能应用控制设置 → 选「关闭」，再重新运行本自检；公司统一管理、改不了的电脑请找 IT")
+
+
 def module(name: str, purpose: str) -> dict[str, object]:
-    ok = importlib.util.find_spec(name) is not None
-    return {"ok": ok, "purpose": purpose, **({} if ok else {"fix": f"python -m pip install {name}"})}
+    """Import the module for real: an installed module whose DLL is blocked must not pass."""
+    if importlib.util.find_spec(name) is None:
+        return {"ok": False, "purpose": purpose, "fix": f"python -m pip install {name}"}
+    try:
+        importlib.import_module(name)
+    except (ImportError, OSError) as exc:
+        return {"ok": False, "installed": True, "purpose": purpose, "error": f"{type(exc).__name__}: {str(exc)[:300]}",
+                "fix": SMART_APP_CONTROL_FIX if sys.platform == "win32" else f"python -m pip install --force-reinstall {name}"}
+    return {"ok": True, "purpose": purpose}
+
+
+def pymupdf() -> dict[str, object]:
+    report = module("pymupdf", "画册按版面分栏读、附原页图、AI 读图")
+    if not report["ok"]:
+        return report
+    try:
+        import pymupdf as fitz  # type: ignore[import-not-found]
+        with fitz.open() as document:
+            page = document.new_page()
+            page.insert_text((72, 72), "check")
+            page.get_pixmap()
+    except Exception as exc:  # Report what went wrong, whatever it was.
+        return {**report, "ok": False, "installed": True, "error": f"{type(exc).__name__}: {str(exc)[:300]}",
+                "fix": "python -m pip install --force-reinstall pymupdf"}
+    return report
 
 
 def main() -> int:
     report = {"python": sys.version.split()[0], "libreoffice": libreoffice(),
-              "pypdf": module("pypdf", "读 PDF 文字层"), "pymupdf": module("pymupdf", "画册按版面分栏读、附原页图、AI 读图")}
+              "pypdf": module("pypdf", "读 PDF 文字层"), "pymupdf": pymupdf()}
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 0 if report["libreoffice"]["ok"] and report["pypdf"]["ok"] else 1
+    # A missing PyMuPDF only costs layout reading; an installed one that cannot load is a machine problem to fix.
+    blocked = bool(report["pymupdf"].get("installed")) and not report["pymupdf"]["ok"]
+    return 0 if report["libreoffice"]["ok"] and report["pypdf"]["ok"] and not blocked else 1
 
 
 if __name__ == "__main__":

@@ -168,6 +168,13 @@ if (-not $pipOk) {
     if ($LASTEXITCODE -ne 0) { throw "pip 安装 pymupdf / pypdf / pillow 失败，请检查网络后重试。" }
 }
 Write-Host "  ✅ pymupdf / pypdf / pillow 已就绪。" -ForegroundColor Green
+& $pyInfo.Path -c "import pymupdf" 2>$null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  ⚠ PyMuPDF 已安装但无法加载，通常是 Windows「智能应用控制」拦截了它（不是每台电脑都开着）。" -ForegroundColor Yellow
+    Write-Host "    处理：Windows 安全中心 → 应用和浏览器控制 → 智能应用控制设置 → 选「关闭」，然后重新运行本脚本。" -ForegroundColor Yellow
+    Write-Host "    公司统一管理、改不了的电脑请找 IT。不处理也能建库，但画册分栏、原页截图和 AI 看图核对会用不了。" -ForegroundColor Yellow
+    try { Start-Process "windowsdefender://appbrowser" } catch {}
+}
 
 # 3. LibreOffice
 Write-Host "[3/5] 检查 LibreOffice..." -ForegroundColor Cyan

@@ -805,6 +805,7 @@
         <li><a href="#setup">0 · 新电脑首次准备（1次）</a></li>
         <li><a href="#setup-skills" class="toc-sub">0.1 一口气装齐 Skill</a></li>
         <li><a href="#setup-env" class="toc-sub">0.2 一键装环境与 MinerU</a></li>
+        <li><a href="#setup-sac" class="toc-sub">PyMuPDF 被 Windows 拦截</a></li>
         <li><a href="#setup-renew" class="toc-sub">0.3 90 天到期怎么换新</a></li>
         <li><a href="#skill-1">1 · 资料收集清单</a></li>
         <li><a href="#skill-2">2 · 建库前资料缺口体检</a></li>
@@ -1099,12 +1100,33 @@
         <div class="prompt-box">
           <div class="prompt-bar"><span>Prompt · 一键环境体检并打开本机安装脚本（Windows / macOS 通用）</span><button type="button" class="copy-btn">复制</button></div>
           <pre data-template="帮我检查并准备 compile-enterprise-knowledge 的运行环境（兼容 Windows / macOS）：
-1. 检查本机 Python 3.10+、pymupdf / pypdf / pillow、LibreOffice 以及同级目录的 customer-confirmation-webpage Skill，能自动补装的直接帮我补装并跑一遍 python scripts/check_tools.py。
+1. 检查本机 Python 3.10+、pymupdf / pypdf / pillow、LibreOffice 以及同级目录的 customer-confirmation-webpage Skill，能自动补装的直接帮我补装并跑一遍 python scripts/check_tools.py；如果 Windows 上 PyMuPDF 装好了却加载失败（DLL load failed），提醒我按 SOP 关闭「智能应用控制」后再自检。
 2. 告诉我本机 compile-enterprise-knowledge/scripts/setup_env.cmd（Windows）或 setup_env.command（macOS）的完整路径；如果允许打开终端/文件夹请直接帮我打开，好让我双击完成软件安装和 MinerU Token 绑定。
 3. 提醒我：不要把任何 API Token 粘贴进聊天框，配置完成后完全退出并重启 Codex / Claude Code。">帮我检查并准备 compile-enterprise-knowledge 的运行环境（兼容 Windows / macOS）：
-1. 检查本机 Python 3.10+、pymupdf / pypdf / pillow、LibreOffice 以及同级目录的 customer-confirmation-webpage Skill，能自动补装的直接帮我补装并跑一遍 python scripts/check_tools.py。
+1. 检查本机 Python 3.10+、pymupdf / pypdf / pillow、LibreOffice 以及同级目录的 customer-confirmation-webpage Skill，能自动补装的直接帮我补装并跑一遍 python scripts/check_tools.py；如果 Windows 上 PyMuPDF 装好了却加载失败（DLL load failed），提醒我按 SOP 关闭「智能应用控制」后再自检。
 2. 告诉我本机 compile-enterprise-knowledge/scripts/setup_env.cmd（Windows）或 setup_env.command（macOS）的完整路径；如果允许打开终端/文件夹请直接帮我打开，好让我双击完成软件安装和 MinerU Token 绑定。
 3. 提醒我：不要把任何 API Token 粘贴进聊天框，配置完成后完全退出并重启 Codex / Claude Code。</pre>
+        </div>
+
+        <h4 id="setup-sac">⚠ Windows 小插曲：PyMuPDF 装好了却用不了？（关掉「智能应用控制」即可）</h4>
+        <div class="callout warn">
+          <p style="margin-top:0"><strong>什么情况会遇到：</strong>部分 Windows 11 电脑开着「智能应用控制」，它会拦截 PyMuPDF（AI 自检会提示 PyMuPDF 已安装但加载失败，或报 <code>DLL load failed</code>）。<strong>不是每台电脑都开着</strong>，很多同事的电脑本来就是关闭的；自检通过就不用管这一节。</p>
+          <p><strong>不处理有什么影响：</strong>Word / Excel / 普通 PDF 文字照常能读，但画册按版面分栏读取、原页截图、「MinerU + AI 看图核对」会用不了，画册类知识库质量会明显下降。</p>
+          <p style="margin-bottom:0"><strong>怎么解决（1 分钟）：</strong>Windows 安全中心 → <strong>应用和浏览器控制</strong> → <strong>智能应用控制设置</strong> → 选<strong>「关闭」</strong>，然后让 AI 重新跑一次 <code>python scripts/check_tools.py</code>，看到 PyMuPDF 通过即可。公司统一管理、改不了这个设置的电脑请找 IT。</p>
+        </div>
+        <div class="setup-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+          <figure class="setup-shot">
+            <img src="./assets/setup/sac-1-security-center.png" alt="Windows 安全中心点应用和浏览器控制" loading="lazy" />
+            <figcaption>① 打开「Windows 安全中心」，点「应用和浏览器控制」</figcaption>
+          </figure>
+          <figure class="setup-shot">
+            <img src="./assets/setup/sac-2-app-browser-control.png" alt="点智能应用控制设置" loading="lazy" />
+            <figcaption>② 点「智能应用控制设置」</figcaption>
+          </figure>
+          <figure class="setup-shot">
+            <img src="./assets/setup/sac-3-turn-off.png" alt="智能应用控制选关闭" loading="lazy" />
+            <figcaption>③ 选「关闭」，再让 AI 重新自检</figcaption>
+          </figure>
         </div>
 
         <h4>MinerU 免费 API 注册与绑定图文步骤（推荐，每天 5000 份免费额度）</h4>
@@ -1196,6 +1218,7 @@
             <li><strong>Python 依赖</strong>：<code>python -m pip install pymupdf pypdf pillow</code>（下载慢可加 <code>-i https://pypi.tuna.tsinghua.edu.cn/simple</code>）。</li>
             <li><strong>LibreOffice</strong>：Windows 装在非默认路径时，设环境变量 <code>LIBREOFFICE_PATH</code> 指向 <code>soffice.exe</code>；macOS 默认识别 <code>/Applications/LibreOffice.app/Contents/MacOS/soffice</code>。</li>
             <li><strong>自检命令</strong>：在 Skill 目录下运行 <code>python scripts/check_tools.py</code>。如 Codex 沙盒拦截 LibreOffice，改用本机终端或非沙盒方式运行提取。</li>
+            <li><strong>PyMuPDF 报 <code>DLL load failed</code></strong>：Windows「智能应用控制」拦截，按上面 <a href="#setup-sac">关闭智能应用控制</a> 的 3 步处理后重新自检，不用重装 PyMuPDF，也不用换 PDF 工具。</li>
             <li><strong>单独更新 Key（不走菜单）</strong>：Windows 可直接双击 <code>scripts/setup_mineru.cmd</code> / <code>scripts/setup_reducto.cmd</code>；macOS 在终端跑 <code>bash scripts/setup_mineru.sh</code> / <code>bash scripts/setup_reducto.sh</code>。</li>
           </ul>
         </details>
