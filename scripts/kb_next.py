@@ -154,8 +154,8 @@ def recommend_method(path: Path | None, suffix: str, catalog: bool, relpath: str
                 "reason": "版式较规整（类 Word 转 PDF / 规格书），适合 MinerU 免费额度",
                 "layout": layout}
     if suffix in PICTURE_FILES:
-        return {"method": "ai", "pages": 1, "reason": "单张图片默认 AI 看图读取（不上传云端）"}
-    return {"method": "local", "pages": 0, "reason": "本地直接读取（不上传云端）"}
+        return {"method": "ai", "pages": 1, "reason": "单张图片默认 AI 看图读取（不调用 MinerU/Reducto；图片会发给当前 AI 服务）"}
+    return {"method": "local", "pages": 0, "reason": "本地直接读取（不调用 MinerU/Reducto）"}
 
 
 def load_triage_map(packages: list[Path]) -> dict[str, dict[str, Any]]:
@@ -280,7 +280,7 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
             routed_files.append(entry_rec)
         elif route.get("reason") == "image_needs_review":
             unhandled["images_to_read"].append({"item_id": item_id, "name": name, "folder": Path(rel).parent.as_posix(),
-                                                "reason": "单张图片待识别（默认 AI 看图，不上传云端）"})
+                                                "reason": "单张图片待识别（默认 AI 看图，不调用 MinerU/Reducto）"})
         elif route["route"] in {"media", "asset"} or suffix in DESIGN_FILES | VIDEO_FILES | AUDIO_FILES | PICTURE_FILES:
             unhandled["media_kept"].append({"item_id": item_id, "name": name, "folder": Path(rel).parent.as_posix(),
                                             "reason": route.get("reason") or "素材/音视频/设计稿按原件保留"})
@@ -354,12 +354,12 @@ def render_stage1_plan_md(plan: dict[str, Any]) -> str:
         f"- **Reducto（按页计费，PPT / 画册 / 复杂设计排版）**：{s['reducto_files']} 份，共 **{s['reducto_pages']}** 页"
         + (f"（另有 {s['reducto_unknown_pages']} 份页数待定）" if s["reducto_unknown_pages"] else "")
         + f"；本机 Key：{cred['reducto_message']}（套餐/计费见 {REDUCTO_PRICING_PAGE} ，余额见 {REDUCTO_KEY_PAGE} ）",
-        f"- **本地直读（Word / Excel / TXT / 单图）**：{s['local_files']} 份（不上传云端）",
+        f"- **本地直读（Word / Excel / TXT / 单图）**：{s['local_files']} 份（不调用 MinerU/Reducto）",
         "- 注：若下方 D 类文件有捞回（`keep`）的 PDF/PPT，其页数需一并计入上述总页数再给用户确认。",
     ]
     if s.get("ai_files"):
         ai_line = (
-            f"- **AI 自己处理（本地文字层 + 无字页 AI 看图，不上传云端）**：{s['ai_files']} 份，共 **{s.get('ai_pages', 0)}** 页"
+            f"- **AI 自己处理（本地文字层 + 无字页 AI 看图，不调用 MinerU/Reducto；看图页会发给当前 AI 服务）**：{s['ai_files']} 份，共 **{s.get('ai_pages', 0)}** 页"
             + (f"（另有 {s['ai_unknown_pages']} 份页数待定）" if s.get("ai_unknown_pages") else "")
         )
         lines.insert(-1, ai_line)
@@ -368,7 +368,7 @@ def render_stage1_plan_md(plan: dict[str, Any]) -> str:
         for f in (*plan.get("routed_files", []), *plan.get("d_undecided", []))
     )
     if (s["reducto_files"] or has_reducto_fallback) and not cred["reducto_ok"]:
-        lines.append("- ℹ **提示**：本机未配置 Reducto Key，原本建议使用 Reducto 的画册/PPT 已默认改为 **AI 自己处理**（不上传云端、0 付费页）；若想改用免费 MinerU 可在确认时加 `--fallback-mineru`，或配置 Key 后重跑预检。")
+        lines.append("- ℹ **提示**：本机未配置 Reducto Key，原本建议使用 Reducto 的画册/PPT 已默认改为 **AI 自己处理**（不调用 MinerU/Reducto、0 付费页；看图页仍会发给当前使用的 AI 服务，只有配置本地模型时才完全不出本机）；若想改用免费 MinerU 可在确认时加 `--fallback-mineru`，或配置 Key 后重跑预检。")
     if plan["routed_files"]:
         lines.extend(["", "| 文件 | 推荐方式 | 页数 | 分流依据 |", "| --- | --- | ---: | --- |"])
         for f in plan["routed_files"]:
@@ -1115,7 +1115,7 @@ def main() -> int:
     p_apply.add_argument("--dry-run", action="store_true", help="Preview effective_pages and d_still_undecided without writing any files")
     p_apply.add_argument("--allow-undecided-d", action="store_true", help="Allow apply-plan even when some D-class items are not decided yet")
 
-    p_resume = sub.add_parser("resume-full", help="Upgrade a --fast MVP build to full: restore deferred catalogs/PPTs and re-enable page-check")
+    p_resume = sub.add_parser("resume-full", help="Upgrade a --fast (MVP) or --express build to full: --fast restores deferred catalogs/PPTs; both re-enable page-check and the dual webpages")
     p_resume.add_argument("--out", required=True, help="Run directory")
     p_resume.add_argument("--config", required=True, help="kb-config.json")
     p_resume.add_argument("--approved-by", required=True, help="Person approving phase-2 full build")
@@ -1129,7 +1129,7 @@ def main() -> int:
     p_status.add_argument("--vault")
     p_status.add_argument("--json", action="store_true")
 
-    p_m4 = sub.add_parser("mark-stage4", help="Mark Stage 4 (governance + dual webpages) complete")
+    p_m4 = sub.add_parser("mark-stage4", help="Mark Stage 4 complete (full: governance + dual webpages; --express: governance only, no webpages needed)")
     p_m4.add_argument("--out", required=True, help="Run directory")
     p_m4.add_argument("--internal-html", default="", help="Path to generated internal decision HTML (if any)")
     p_m4.add_argument("--customer-html", default="", help="Path to generated customer confirmation HTML (if any)")
