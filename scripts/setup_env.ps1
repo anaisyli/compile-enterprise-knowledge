@@ -1,87 +1,19 @@
 ﻿param(
     [switch]$SelfTest,
-    [ValidateSet("auto", "all", "mineru", "reducto")]
+    [ValidateSet("auto", "all", "mineru", "reducto", "python", "deps", "libreoffice", "webpage")]
     [string]$Mode = "auto"
 )
 
 # One-click Windows environment + API setup & renewal for compile-enterprise-knowledge.
 # Tokens stay in local Windows user environment variables and clipboard only; never sent to AI chat.
+# The single-step modes (python / deps / libreoffice / webpage) run without prompts; the
+# graphical wizard (安装向导-Windows.cmd) uses them so both share one install routine.
 
 $ErrorActionPreference = "Stop"
-$SkillRoot = Split-Path $PSScriptRoot -Parent
-$SkillsHome = Split-Path $SkillRoot -Parent
+. (Join-Path $PSScriptRoot "setup_common.ps1")
 $CheckTools = Join-Path $PSScriptRoot "check_tools.py"
 $MinerUScript = Join-Path $PSScriptRoot "setup_mineru.ps1"
 $ReductoScript = Join-Path $PSScriptRoot "setup_reducto.ps1"
-$WebpageRepoUrl = "https://github.com/anaisyli/customer-confirmation-webpage.git"
-
-function Find-Python310Plus {
-    $candidates = [System.Collections.Generic.List[string]]::new()
-    foreach ($name in @("python.exe", "python3.exe")) {
-        $cmd = Get-Command $name -ErrorAction SilentlyContinue
-        if ($cmd -and $cmd.Source -notlike "*WindowsApps*") { $candidates.Add($cmd.Source) }
-    }
-    foreach ($base in @(
-        (Join-Path $env:LOCALAPPDATA "Programs\Python"),
-        "C:\Python312", "C:\Python311", "C:\Python310",
-        "C:\Program Files\Python312", "C:\Program Files\Python311"
-    )) {
-        if (Test-Path -LiteralPath $base) {
-            Get-ChildItem -LiteralPath $base -Filter "python.exe" -Recurse -Depth 2 -ErrorAction SilentlyContinue |
-                ForEach-Object { $candidates.Add($_.FullName) }
-        }
-    }
-    $runtimeRoot = Join-Path $env:USERPROFILE ".cache\codex-runtimes"
-    if (Test-Path -LiteralPath $runtimeRoot) {
-        Get-ChildItem -LiteralPath $runtimeRoot -Recurse -Filter python.exe -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -like "*\dependencies\python\python.exe" } |
-            ForEach-Object { $candidates.Add($_.FullName) }
-    }
-    foreach ($candidate in ($candidates | Select-Object -Unique)) {
-        if (-not $candidate -or -not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
-        try {
-            $ver = & $candidate -c "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')" 2>$null
-            if ($ver -match '^(\d+)\.(\d+)$') {
-                $maj = [int]$Matches[1]; $min = [int]$Matches[2]
-                if ($maj -gt 3 -or ($maj -eq 3 -and $min -ge 10)) {
-                    return @{ Path = $candidate; Version = $ver }
-                }
-            }
-        } catch {}
-    }
-    return $null
-}
-
-function Find-LibreOffice {
-    if ($env:LIBREOFFICE_PATH -and (Test-Path -LiteralPath $env:LIBREOFFICE_PATH -PathType Leaf)) {
-        return $env:LIBREOFFICE_PATH
-    }
-    $cmd = Get-Command "soffice.exe" -ErrorAction SilentlyContinue
-    if ($cmd) { return $cmd.Source }
-    foreach ($p in @(
-        "C:\Program Files\LibreOffice\program\soffice.exe",
-        "C:\Program Files (x86)\LibreOffice\program\soffice.exe"
-    )) {
-        if (Test-Path -LiteralPath $p -PathType Leaf) { return $p }
-    }
-    return $null
-}
-
-function Get-MinerUState {
-    $token = $env:MINERU_API_TOKEN
-    if ([string]::IsNullOrWhiteSpace($token)) { $token = [Environment]::GetEnvironmentVariable("MINERU_API_TOKEN", "User") }
-    if ([string]::IsNullOrWhiteSpace($token)) { $token = $env:MINERU_TOKEN }
-    $exp = $env:MINERU_API_EXPIRES_ON
-    if ([string]::IsNullOrWhiteSpace($exp)) { $exp = [Environment]::GetEnvironmentVariable("MINERU_API_EXPIRES_ON", "User") }
-    $daysLeft = $null
-    if ($exp -and ($exp -match '^\d{4}-\d{2}-\d{2}$')) {
-        try {
-            $dt = [datetime]::ParseExact($exp, "yyyy-MM-dd", [Globalization.CultureInfo]::InvariantCulture)
-            $daysLeft = [int][math]::Floor(($dt - (Get-Date).Date).TotalDays)
-        } catch {}
-    }
-    return @{ Configured = (-not [string]::IsNullOrWhiteSpace($token)); ExpiresOn = $exp; DaysLeft = $daysLeft }
-}
 
 if ($SelfTest) {
     foreach ($req in @($CheckTools, $MinerUScript, $ReductoScript)) {
@@ -95,8 +27,21 @@ if ($SelfTest) {
     exit 0
 }
 
+switch ($Mode) {
+    "python" { [void](Install-PythonStep); exit 0 }
+    "deps" {
+        $py = Find-Python310Plus
+        if (-not $py) { throw "还没有 Python 3.10+，请先安装 Python。" }
+        if (-not (Install-PdfDepsStep $py.Path)) { exit 4 }
+        exit 0
+    }
+    "libreoffice" { if (Install-LibreOfficeStep) { exit 0 } else { exit 1 } }
+    "webpage" { if (Install-WebpageSkillStep) { exit 0 } else { exit 1 } }
+}
+
 Write-Host "=====================================================" -ForegroundColor Cyan
 Write-Host "  企业知识库 · Windows 一键环境准备与 API 设置" -ForegroundColor Cyan
+Write-Host "  （更推荐：双击 Skill 根目录的「安装向导-Windows.cmd」用图形界面完成）" -ForegroundColor Cyan
 Write-Host "=====================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -141,35 +86,11 @@ if ($Mode -eq "reducto") {
 
 # 1. Python 3.10+
 Write-Host "[1/5] 检查 Python 3.10+..." -ForegroundColor Cyan
-if (-not $pyInfo) {
-    $winget = Get-Command "winget.exe" -ErrorAction SilentlyContinue
-    if ($winget) {
-        Write-Host "未检测到 Python 3.10+，正在通过 winget 安装 Python 3.12（用户级）..." -ForegroundColor Yellow
-        & $winget.Source install -e --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements
-        $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
-        $pyInfo = Find-Python310Plus
-    }
-    if (-not $pyInfo) {
-        throw "未安装 Python 3.10+。请打开 https://www.python.org/downloads/ 下载安装 Python 3.12（务必勾选 Add python.exe to PATH），完成后重新运行本脚本。"
-    }
-}
-Write-Host "  ✅ Python $($pyInfo.Version)：$($pyInfo.Path)" -ForegroundColor Green
+$pyInfo = Install-PythonStep
 
 # 2. Python packages
 Write-Host "[2/5] 安装 / 检查 PDF 与图片依赖 (pymupdf, pypdf, pillow)..." -ForegroundColor Cyan
-$pipOk = $false
-try {
-    & $pyInfo.Path -m pip install --upgrade pymupdf pypdf pillow
-    if ($LASTEXITCODE -eq 0) { $pipOk = $true }
-} catch {}
-if (-not $pipOk) {
-    Write-Host "官方源安装失败，尝试使用清华镜像重装..." -ForegroundColor Yellow
-    & $pyInfo.Path -m pip install --upgrade pymupdf pypdf pillow -i https://pypi.tuna.tsinghua.edu.cn/simple
-    if ($LASTEXITCODE -ne 0) { throw "pip 安装 pymupdf / pypdf / pillow 失败，请检查网络后重试。" }
-}
-Write-Host "  ✅ pymupdf / pypdf / pillow 已就绪。" -ForegroundColor Green
-& $pyInfo.Path -c "import pymupdf" 2>$null
-if ($LASTEXITCODE -ne 0) {
+if (-not (Install-PdfDepsStep $pyInfo.Path)) {
     Write-Host "  ⚠ PyMuPDF 已安装但无法加载，通常是 Windows「智能应用控制」拦截了它（不是每台电脑都开着）。" -ForegroundColor Yellow
     Write-Host "    处理：Windows 安全中心 → 应用和浏览器控制 → 智能应用控制设置 → 选「关闭」，然后重新运行本脚本。" -ForegroundColor Yellow
     Write-Host "    还不行请先找知识库专员。不处理也能建库，但画册分栏、原页截图和 AI 看图核对会用不了。" -ForegroundColor Yellow
@@ -178,43 +99,13 @@ if ($LASTEXITCODE -ne 0) {
 
 # 3. LibreOffice
 Write-Host "[3/5] 检查 LibreOffice..." -ForegroundColor Cyan
-if (-not $loPath) {
-    $winget = Get-Command "winget.exe" -ErrorAction SilentlyContinue
-    if ($winget) {
-        Write-Host "未检测到 LibreOffice，正在通过 winget 安装..." -ForegroundColor Yellow
-        & $winget.Source install -e --id TheDocumentFoundation.LibreOffice --accept-package-agreements --accept-source-agreements
-        $loPath = Find-LibreOffice
-    }
-}
-if ($loPath) {
-    Write-Host "  ✅ LibreOffice：$loPath" -ForegroundColor Green
-} else {
+if (-not (Install-LibreOfficeStep)) {
     Write-Host "  ⚠ 未自动安装 LibreOffice（仅影响旧版 .xls/.doc/.ppt 与 PPT 截图）。可前往 https://www.libreoffice.org/download/ 手动安装。" -ForegroundColor Yellow
 }
 
 # 4. Companion skill: customer-confirmation-webpage
 Write-Host "[4/5] 检查配套网页 Skill (customer-confirmation-webpage)..." -ForegroundColor Cyan
-$webpageDir = Join-Path $SkillsHome "customer-confirmation-webpage"
-if (Test-Path -LiteralPath (Join-Path $webpageDir "SKILL.md") -PathType Leaf) {
-    Write-Host "  ✅ 已安装：$webpageDir" -ForegroundColor Green
-} else {
-    $git = Get-Command "git.exe" -ErrorAction SilentlyContinue
-    if ($git) {
-        Write-Host "未找到配套 Skill，正在克隆到 $webpageDir ..." -ForegroundColor Yellow
-        try {
-            & $git.Source clone $WebpageRepoUrl $webpageDir
-            if ($LASTEXITCODE -eq 0) {
-                Write-Host "  ✅ 已安装：$webpageDir" -ForegroundColor Green
-            } else {
-                Write-Host "  ⚠ 自动克隆未成功（可稍后在 Codex 中按 SOP 安装 $WebpageRepoUrl）。" -ForegroundColor Yellow
-            }
-        } catch {
-            Write-Host "  ⚠ 自动克隆失败：$($_.Exception.Message)" -ForegroundColor Yellow
-        }
-    } else {
-        Write-Host "  ⚠ 未检测到 git，跳过自动下载 $WebpageRepoUrl（不影响基础建库）。" -ForegroundColor Yellow
-    }
-}
+[void](Install-WebpageSkillStep)
 
 # 5. API Tokens
 Write-Host "[5/5] MinerU / Reducto API 配置..." -ForegroundColor Cyan

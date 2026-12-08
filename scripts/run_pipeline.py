@@ -19,8 +19,8 @@ from uuid import uuid4
 from build_progress import (PIPELINE_CHECKPOINT, VERIFY_REPORT, batch_id, curation_inputs,
                             extracted_inputs, file_digest, output_digests, package_digests,
                             package_input_digests, routing_inputs)
-from kb_common import (BUILD_DIRECTORY, LOCK_HOLDER, SITE_VIEW_ROOT, load_config, load_json, run_lock, sha256_file,
-                       site_view_unset, write_json)
+from kb_common import (BUILD_DIRECTORY, LOCK_HOLDER, SITE_VIEW_ROOT, canonical_path, load_config, load_json,
+                       run_lock, sha256_file, site_view_unset, write_json)
 from kb_state import STATE, config_base, json_object, record_adopted, restore
 
 
@@ -155,9 +155,10 @@ def main() -> int:
     checkpoint_path = build / PIPELINE_CHECKPOINT
     previous = load_json(checkpoint_path) if checkpoint_path.is_file() else {}
     checkpoint_path.unlink(missing_ok=True)
+    vault: Path | None = None
     if args.vault:
         # Only the package and the vault are kept long term; the run folder is rebuilt from them.
-        vault = Path(args.vault).resolve()
+        vault = canonical_path(args.vault)
         published_checkpoint = vault / STATE / PIPELINE_CHECKPOINT
         if (not previous or "build_id" not in previous) and published_checkpoint.is_file():
             previous = load_json(published_checkpoint)
@@ -206,6 +207,10 @@ def main() -> int:
     if not args.package:
         print("要指定 --package，或者用 --vault 从知识库读取上次用的初筛包。")
         return 2
+    cfg_hint = load_config(Path(args.config)) if args.config and Path(args.config).is_file() else {}
+    args.package = [str(canonical_path(p, cfg_hint.get("drive_mappings"))) for p in args.package]
+    if args.vault:
+        vault = canonical_path(args.vault, cfg_hint.get("drive_mappings"))
     for package in args.package:
         if not (Path(package) / "审计记录" / "package-manifest.json").is_file():
             print(f"{package} 不是初筛包。没筛选过的资料先用 prepare-seo-knowledge-materials 生成初筛包，再来建库。")
@@ -319,13 +324,13 @@ def main() -> int:
         "config": config_hash,
         "config_path": str(config_path) if config_hash else None,
         "mineru_dir": str(mineru_dir) if mineru_dir else None,
-        "normalization_vault": str(Path(args.vault).resolve()) if args.vault else None,
+        "normalization_vault": str(vault) if vault is not None else None,
     }
     verification_snapshots: dict[str, object] | None = None
     for script, arguments in stages:
-        if script == "verify_kb.py" and args.vault:
+        if script == "verify_kb.py" and vault is not None:
             from refresh_navigation import normalize_build
-            normalize_build(out, Path(args.vault).resolve())
+            normalize_build(out, vault)
         if script == "verify_kb.py":
             if package_input_digests([Path(path) for path in args.package]) != checkpoint["package_inputs"]:
                 print("初筛包输入在构建期间发生变化；这次结果作废，请重跑 run_pipeline.py。")

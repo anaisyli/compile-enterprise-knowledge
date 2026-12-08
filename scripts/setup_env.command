@@ -1,48 +1,98 @@
 #!/usr/bin/env bash
 # Double-clickable macOS Terminal setup & MinerU renewal helper for compile-enterprise-knowledge.
+# Single-step modes (python / deps / libreoffice / webpage) run without prompts; the dialog
+# wizard (安装向导-Mac.command in the Skill root) uses them so both share one install routine.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SKILL_ROOT="$(dirname "$SCRIPT_DIR")"
-SKILLS_HOME="$(dirname "$SKILL_ROOT")"
+# shellcheck source=setup_common.sh
+. "$SCRIPT_DIR/setup_common.sh"
 CHECK_TOOLS="$SCRIPT_DIR/check_tools.py"
 MINERU_SH="$SCRIPT_DIR/setup_mineru.sh"
 REDUCTO_SH="$SCRIPT_DIR/setup_reducto.sh"
-WEBPAGE_URL="https://github.com/anaisyli/customer-confirmation-webpage.git"
 
-# Load user shell env if launched directly from Finder
-[ -f "$HOME/.zshrc" ] && source "$HOME/.zshrc" 2>/dev/null || true
-[ -f "$HOME/.bash_profile" ] && source "$HOME/.bash_profile" 2>/dev/null || true
-
-find_python() {
-  for p in /opt/homebrew/bin/python3 /usr/local/bin/python3 /Library/Frameworks/Python.framework/Versions/Current/bin/python3 "$(command -v python3 2>/dev/null || true)"; do
-    [ -n "$p" ] && [ -x "$p" ] || continue
-    if "$p" -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" 2>/dev/null; then
-      echo "$p"
-      return 0
-    fi
-  done
-  return 1
+install_python() {
+  PY_BIN="$(find_python || true)"
+  if [ -z "$PY_BIN" ] && command -v brew >/dev/null 2>&1; then
+    echo "未找到 Python 3.10+，正在通过 Homebrew 安装 python@3.12..."
+    brew install python@3.12 || true
+    PY_BIN="$(find_python || true)"
+  fi
+  if [ -z "$PY_BIN" ]; then
+    echo "错误：未安装 Python 3.10+。请打开 https://www.python.org/downloads/macos/ 安装后重试。" >&2
+    return 1
+  fi
+  echo "  ✅ Python：$PY_BIN ($("$PY_BIN" --version 2>&1))"
 }
 
-find_libreoffice() {
-  if [ -n "${LIBREOFFICE_PATH:-}" ] && [ -x "$LIBREOFFICE_PATH" ]; then
-    echo "$LIBREOFFICE_PATH"; return 0
+install_deps() {
+  install_pip() {
+    "$PY_BIN" -m pip install --upgrade "$@" pymupdf pypdf pillow >/dev/null 2>&1
+  }
+  if install_pip; then
+    :
+  elif install_pip --user; then
+    :
+  elif install_pip --break-system-packages; then
+    :
+  else
+    "$PY_BIN" -m pip install --upgrade --break-system-packages pymupdf pypdf pillow -i https://pypi.tuna.tsinghua.edu.cn/simple || return 1
   fi
-  if [ -x "/Applications/LibreOffice.app/Contents/MacOS/soffice" ]; then
-    echo "/Applications/LibreOffice.app/Contents/MacOS/soffice"; return 0
-  fi
-  command -v soffice 2>/dev/null || true
+  echo "  ✅ pymupdf / pypdf / pillow 已就绪。"
 }
+
+install_libreoffice() {
+  LO_BIN="$(find_libreoffice || true)"
+  if [ -z "$LO_BIN" ] && command -v brew >/dev/null 2>&1; then
+    echo "未找到 LibreOffice，正在通过 Homebrew 安装..."
+    brew install --cask libreoffice || true
+    LO_BIN="$(find_libreoffice || true)"
+  fi
+  if [ -n "$LO_BIN" ]; then
+    echo "  ✅ LibreOffice：$LO_BIN"
+  else
+    echo "  ⚠ 未自动安装 LibreOffice（可从 https://www.libreoffice.org/download/ 手动安装）。"
+    return 1
+  fi
+}
+
+install_webpage() {
+  local dir git_bin
+  dir="$(webpage_dir)"
+  if [ -f "$dir/SKILL.md" ]; then
+    echo "  ✅ 已安装：$dir"
+    return 0
+  fi
+  git_bin="$(find_git || true)"
+  if [ -z "$git_bin" ]; then
+    echo "  ⚠ 未检测到 git，跳过自动安装配套 Skill。"
+    return 1
+  fi
+  "$git_bin" clone "$WEBPAGE_URL" "$dir" || { echo "  ⚠ 克隆未成功，可稍后手动安装 $WEBPAGE_URL"; return 1; }
+  echo "  ✅ 已安装：$dir"
+}
+
+MODE="${1:-auto}"
+case "$MODE" in
+  python) install_python; exit $? ;;
+  deps)
+    PY_BIN="$(find_python || true)"
+    [ -n "$PY_BIN" ] || { echo "还没有 Python 3.10+，请先安装 Python。" >&2; exit 1; }
+    install_deps; exit $? ;;
+  libreoffice) install_libreoffice; exit $? ;;
+  webpage) install_webpage; exit $? ;;
+esac
+
+load_saved_env
 
 echo "====================================================="
 echo "  企业知识库 · macOS 一键环境准备与 API 设置"
+echo "  （更推荐：双击 Skill 根目录的「安装向导-Mac.command」用弹窗完成）"
 echo "====================================================="
 echo ""
 
 PY_BIN="$(find_python || true)"
 LO_BIN="$(find_libreoffice || true)"
-MODE="${1:-auto}"
 
 if [ "$MODE" = "auto" ] && [ -n "$PY_BIN" ] && [ -n "$LO_BIN" ]; then
   echo "检测到基础环境已安装（Python + LibreOffice）。"
@@ -75,70 +125,31 @@ elif [ "$MODE" = "reducto" ]; then
 fi
 
 echo "[1/5] 检查 Python 3.10+..."
-if [ -z "$PY_BIN" ]; then
-  if command -v brew >/dev/null 2>&1; then
-    echo "未找到 Python 3.10+，正在通过 Homebrew 安装 python@3.12..."
-    brew install python@3.12
-    PY_BIN="$(find_python || true)"
-  fi
-fi
-if [ -z "$PY_BIN" ]; then
-  echo "错误：未安装 Python 3.10+。请打开 https://www.python.org/downloads/macos/ 安装后重试。" >&2
-  exit 1
-fi
-echo "  ✅ Python：$PY_BIN ($("$PY_BIN" --version 2>&1))"
+install_python || exit 1
 
 echo "[2/5] 安装 PDF 与图片依赖 (pymupdf, pypdf, pillow)..."
-install_pip() {
-  "$PY_BIN" -m pip install --upgrade "$@" pymupdf pypdf pillow >/dev/null 2>&1
-}
-if install_pip; then
-  :
-elif install_pip --user; then
-  :
-elif install_pip --break-system-packages; then
-  :
-else
-  "$PY_BIN" -m pip install --upgrade --break-system-packages pymupdf pypdf pillow -i https://pypi.tuna.tsinghua.edu.cn/simple
-fi
-echo "  ✅ pymupdf / pypdf / pillow 已就绪。"
+install_deps || echo "  ⚠ pip 安装失败，请检查网络后重试。"
 
 echo "[3/5] 检查 LibreOffice..."
-if [ -z "$LO_BIN" ] && command -v brew >/dev/null 2>&1; then
-  echo "未找到 LibreOffice，正在通过 Homebrew 安装..."
-  brew install --cask libreoffice || true
-  LO_BIN="$(find_libreoffice || true)"
-fi
-if [ -n "$LO_BIN" ]; then
-  echo "  ✅ LibreOffice：$LO_BIN"
-else
-  echo "  ⚠ 未自动安装 LibreOffice（可从 https://www.libreoffice.org/download/ 手动安装）。"
-fi
+install_libreoffice || true
 
 echo "[4/5] 检查配套网页 Skill (customer-confirmation-webpage)..."
-WEBPAGE_DIR="$SKILLS_HOME/customer-confirmation-webpage"
-if [ -f "$WEBPAGE_DIR/SKILL.md" ]; then
-  echo "  ✅ 已安装：$WEBPAGE_DIR"
-elif command -v git >/dev/null 2>&1; then
-  git clone "$WEBPAGE_URL" "$WEBPAGE_DIR" || echo "  ⚠ 克隆未成功，可稍后手动安装 $WEBPAGE_URL"
-else
-  echo "  ⚠ 未检测到 git，跳过自动安装配套 Skill。"
-fi
+install_webpage || true
 
 echo "[5/5] MinerU / Reducto API 配置..."
 if [ -n "${MINERU_API_TOKEN:-}" ]; then
   echo "  MinerU 当前已配置（到期日：${MINERU_API_EXPIRES_ON:-未记录}）。"
   read -r -p "  是否重新绑定 / 更新 MinerU Token？(y/N)：" ANS_M
-  [[ "$ANS_M" =~ ^[yY]$ ]] && PYTHON_BIN="$PY_BIN" bash "$MINERU_SH"
+  if [[ "$ANS_M" =~ ^[yY]$ ]]; then PYTHON_BIN="$PY_BIN" bash "$MINERU_SH" || true; fi
 else
   read -r -p "  是否现在绑定 MinerU 免费 Token？(Y/n)：" ANS_M
-  [[ ! "$ANS_M" =~ ^[nN]$ ]] && PYTHON_BIN="$PY_BIN" bash "$MINERU_SH"
+  if [[ ! "$ANS_M" =~ ^[nN]$ ]]; then PYTHON_BIN="$PY_BIN" bash "$MINERU_SH" || true; fi
 fi
 
 echo ""
 echo "  [可选] Reducto API Key（当前中国 +86 注册暂缓期可直接跳过）。"
 read -r -p "  是否配置 Reducto API Key？(y/N)：" ANS_R
-[[ "$ANS_R" =~ ^[yY]$ ]] && PYTHON_BIN="$PY_BIN" bash "$REDUCTO_SH"
+if [[ "$ANS_R" =~ ^[yY]$ ]]; then PYTHON_BIN="$PY_BIN" bash "$REDUCTO_SH" || true; fi
 
 echo ""
 echo "正在运行最终环境自检 (check_tools.py)..."

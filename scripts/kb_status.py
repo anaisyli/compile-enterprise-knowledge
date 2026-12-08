@@ -16,8 +16,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from kb_common import (BUILD_DIRECTORY, MODULES, PAGED_FILES, TIERS, load_json, load_jsonl, parse_frontmatter, read_by,
-                       remaining_ocr_pages, run_lock, site_view_enabled, write_json, write_text)
+from kb_common import (BUILD_DIRECTORY, MODULES, PAGED_FILES, TIERS, canonical_path, load_json, load_jsonl, parse_frontmatter,
+                       read_by, remaining_ocr_pages, run_lock, site_view_enabled, write_json, write_text)
 from curate import page_sections
 from mineru_client import probe
 from review_cells import progress_of, t3_gate
@@ -797,7 +797,7 @@ def main() -> int:
     args = parse_args()
     month = resolve_month(args.month)
     if args.vault_root:
-        vault_root = Path(args.vault_root).resolve()
+        vault_root = canonical_path(args.vault_root)
         if not vault_root.is_dir():
             raise SystemExit(f"找不到知识库根目录：{vault_root}")
         batch = run_batch_monthly(vault_root, month, parse_project_filters(args.projects))
@@ -806,7 +806,7 @@ def main() -> int:
     if not args.out:
         if not args.vault:
             raise SystemExit("请提供 --vault-root（批量月度体检）、--vault --monthly（单库月度体检），或 --out（建库总览）。")
-        vault = Path(args.vault).resolve()
+        vault = canonical_path(args.vault)
         if not vault.is_dir():
             raise SystemExit(f"找不到知识库目录：{vault}")
         vstate = gather_vault(vault, month)
@@ -826,7 +826,7 @@ def main() -> int:
     if not run_lock(Path(args.out).resolve(), "kb_status.py"):
         return 3
     run = Path(args.out).resolve()
-    vault = Path(args.vault).resolve() if args.vault else None
+    vault = canonical_path(args.vault) if args.vault else None
     state = gather(run, vault)
     page = overview(state)
     write_text(run / BUILD_DIRECTORY / "总览.md", "\n".join(page) + "\n")

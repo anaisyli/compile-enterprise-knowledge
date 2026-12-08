@@ -4,13 +4,15 @@
 from __future__ import annotations
 
 import atexit
+import ctypes
 import hashlib
 import json
+import ntpath
 import os
 import re
 import sys
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Iterable
 
 
@@ -89,10 +91,140 @@ CLEAN_DIRECTORY = "03_净化md"
 BUILD_DIRECTORY = "04_知识库构建"
 
 
+_DRIVE_PREFIX_RE = re.compile(r"^([A-Za-z]:)([\\/].*)?$")
+
+
+def _strip_extended_prefix(text: str) -> str:
+    if text.startswith("\\\\?\\UNC\\") or text.startswith("\\\\?\\unc\\"):
+        return "\\\\" + text[8:]
+    if text.startswith("\\\\?\\") and len(text) >= 6 and text[5] == ":":
+        return text[4:]
+    return text
+
+
+def _normalize_unc(text: str) -> str:
+    cleaned = _strip_extended_prefix(text).lstrip("\\/").replace("/", "\\")
+    normalized = ntpath.normpath("\\\\" + cleaned)
+    # Collapse trailing slash on a bare \\server\share share root so K: and K:\ match.
+    parts = [part for part in normalized.lstrip("\\").split("\\") if part]
+    if len(parts) == 2:
+        return f"\\\\{parts[0]}\\{parts[1]}"
+    return normalized
+
+
+def _parse_drive_mappings(drive_mappings: dict[str, str] | None = None) -> dict[str, str]:
+    raw: dict[str, Any] = {}
+    env_json = os.environ.get("EKB_DRIVE_MAPPINGS", "").strip()
+    if env_json:
+        try:
+            loaded = json.loads(env_json)
+            if isinstance(loaded, dict):
+                raw.update(loaded)
+        except json.JSONDecodeError:
+            pass
+    if isinstance(drive_mappings, dict):
+        raw.update(drive_mappings)
+    cleaned: dict[str, str] = {}
+    for key, value in raw.items():
+        drive = str(key).strip().rstrip("\\/")
+        if len(drive) == 1 and drive.isalpha():
+            drive += ":"
+        drive = drive.upper()
+        if not re.match(r"^[A-Z]:$", drive):
+            continue
+        target = _strip_extended_prefix(str(value).strip())
+        if not target:
+            continue
+        if target.startswith("//") or target.startswith("\\\\"):
+            target = _normalize_unc(target)
+        else:
+            target = target.rstrip("\\/")
+        cleaned[drive] = target
+    return cleaned
+
+
+def _wnet_unc_for_drive(drive: str) -> str:
+    if os.name != "nt" or not hasattr(ctypes, "windll"):
+        return ""
+    try:
+        wnet_get = ctypes.windll.mpr.WNetGetConnectionW
+        size = ctypes.c_uint32(1024)
+        buf = ctypes.create_unicode_buffer(size.value)
+        rc = wnet_get(drive.upper(), buf, ctypes.byref(size))
+        if rc == 234 and size.value > 0:  # ERROR_MORE_DATA
+            buf = ctypes.create_unicode_buffer(size.value)
+            rc = wnet_get(drive.upper(), buf, ctypes.byref(size))
+        if rc == 0 and buf.value:
+            return _normalize_unc(buf.value)
+    except OSError:
+        return ""
+    return ""
+
+
+def _registry_unc_for_drive(drive: str) -> str:
+    if os.name != "nt" or not drive or not drive[0].isalpha():
+        return ""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, f"Network\\{drive[0].upper()}") as key:
+            remote, _ = winreg.QueryValueEx(key, "RemotePath")
+        if isinstance(remote, str) and remote.strip():
+            return _normalize_unc(remote.strip())
+    except OSError:
+        return ""
+    return ""
+
+
+def _rewrite_mapped_drive(target: str, rest: str) -> Path:
+    suffix = rest.lstrip("\\/")
+    combined = target.rstrip("\\/") + ("\\" + suffix if suffix else "")
+    if combined.startswith("//") or combined.startswith("\\\\"):
+        return Path(_normalize_unc(combined))
+    return Path(ntpath.normpath(combined))
+
+
+def canonical_path(path: Path | str, drive_mappings: dict[str, str] | None = None) -> Path:
+    """Resolve mapped Windows drive paths to canonical UNC paths when possible."""
+    text = _strip_extended_prefix(str(path).strip())
+    if not text:
+        return Path(path)
+    if text.startswith("//") or text.startswith("\\\\"):
+        return Path(_normalize_unc(text))
+    mappings = _parse_drive_mappings(drive_mappings)
+    match = _DRIVE_PREFIX_RE.match(text)
+    if match:
+        drive = match.group(1).upper()
+        rest = (match.group(2) or "").replace("/", "\\")
+        target = mappings.get(drive) or _wnet_unc_for_drive(drive)
+        if target:
+            return _rewrite_mapped_drive(target, rest)
+    if os.name == "nt" or not match:
+        try:
+            resolved = str(Path(text).resolve())
+        except OSError:
+            resolved = text
+    else:
+        resolved = ntpath.normpath(text.replace("/", "\\"))
+    resolved = _strip_extended_prefix(resolved)
+    if resolved.startswith("//") or resolved.startswith("\\\\"):
+        return Path(_normalize_unc(resolved))
+    resolved_match = _DRIVE_PREFIX_RE.match(resolved)
+    if resolved_match:
+        drive = resolved_match.group(1).upper()
+        rest = (resolved_match.group(2) or "").replace("/", "\\")
+        target = mappings.get(drive) or _registry_unc_for_drive(drive)
+        if target:
+            return _rewrite_mapped_drive(target, rest)
+    return Path(resolved)
+
+
 def long_path(path: Path | str) -> str:
     """Return a path that survives the Windows 260-character limit."""
     text = os.path.abspath(str(path))
     if os.name == "nt" and len(text) >= 240 and not text.startswith("\\\\?\\"):
+        if text.startswith("\\\\"):
+            return "\\\\?\\UNC\\" + text[2:]
         return "\\\\?\\" + text
     return text
 
@@ -397,6 +529,7 @@ def load_config(path: Path | None) -> dict[str, Any]:
     config.setdefault("vocabularies", [])
     config.setdefault("client_answers", {})
     config.setdefault("company", "")
+    config.setdefault("drive_mappings", {})
     return normalize_file_decisions(config)
 
 
@@ -614,9 +747,14 @@ def infer_model_from_title(title: str) -> str:
     return ""
 
 
-def path_uri(path: Path) -> str:
+def path_uri(path: Path | str, drive_mappings: dict[str, str] | None = None) -> str:
     """Build a file URI that Windows Obsidian can open for both local drives and UNC shares."""
-    uri = path.resolve().as_uri()
+    resolved = canonical_path(path, drive_mappings=drive_mappings)
+    text = str(resolved)
+    if text.startswith("\\\\") or text.startswith("//") or _DRIVE_PREFIX_RE.match(text):
+        uri = PureWindowsPath(text).as_uri()
+    else:
+        uri = resolved.resolve().as_uri()
     # Python turns \\server\share into file://server/share; Windows Obsidian strips file:///
     # and collapses extra forward slashes, so UNC shares need file:///%5C%5Cserver/share.
     if uri.startswith("file://") and not uri.startswith("file:///"):

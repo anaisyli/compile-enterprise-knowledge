@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from kb_common import MANIFEST_NAME, load_json, path_uri, sha256_file, write_json
+from kb_common import MANIFEST_NAME, canonical_path, load_json, path_uri, sha256_file, write_json
 from publish_vault import ARCHIVE, PROJECT_INFO, RECEIPT, normalized_hash
 from render_kb import ALIAS_FOLDER, NAME_MAP_CSV
 
@@ -208,14 +208,14 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="Only say what would change")
     parser.add_argument("--check", action="store_true", help="Only check that every link opens here; change nothing")
     args = parser.parse_args()
-    vault = Path(args.vault).resolve()
+    vault = canonical_path(args.vault)
     if args.check:
         report = check_links(vault)
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 1 if report["broken"] or report["wiki_broken"] else 0
     if not args.package:
         parser.error("要指定 --package（初筛包现在的位置），只检查链接时用 --check")
-    packages = [Path(p).resolve() for p in args.package]
+    packages = [canonical_path(p) for p in args.package]
     for package in packages:
         if not (package / MANIFEST_NAME).is_file():
             raise SystemExit(f"{package} 不是初筛包（没有 {MANIFEST_NAME}）")

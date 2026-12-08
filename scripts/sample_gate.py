@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 from extract_blocks import configured_route, format_pairs, is_catalog
-from kb_common import BUILD_DIRECTORY, MANIFEST_NAME, load_config, load_json, run_lock
+from kb_common import BUILD_DIRECTORY, MANIFEST_NAME, canonical_path, load_config, load_json, run_lock
 from samples import TYPES, gate, kind_of, load_decisions, save_gate, sync_reducto_primary
 
 
@@ -50,7 +50,7 @@ def main() -> int:
     config.setdefault("client_answers", {})
     build = Path(args.out).resolve() / BUILD_DIRECTORY
     build.mkdir(parents=True, exist_ok=True)
-    entries = entries_of([Path(p).resolve() for p in args.package], config)
+    entries = entries_of([canonical_path(p, config.get("drive_mappings")) for p in args.package], config)
     decisions = load_decisions(build)
     result = gate(entries, config, decisions)
     save_gate(build, result)

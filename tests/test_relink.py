@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -112,6 +113,43 @@ class RelinkTests(unittest.TestCase):
             report = check_links(vault)
         self.assertEqual((report["wiki_links"], report["wiki_broken"]), (2, 1))
         self.assertEqual(report["examples"], ["01_工作台/30_版本与变更入口.md → [[00_版本说明]]"])
+
+
+class TestCanonicalPath(unittest.TestCase):
+    def test_explicit_drive_mappings_and_unc_normalization(self) -> None:
+        from kb_common import canonical_path, load_config, long_path
+
+        mappings = {"k": "//fileserver/share/"}
+        self.assertEqual(str(canonical_path(r"K:\初筛包\foo\..\a.pdf", mappings)), r"\\fileserver\share\初筛包\a.pdf")
+        self.assertEqual(canonical_path("K:", mappings), Path(r"\\fileserver\share"))
+        self.assertEqual(canonical_path("K:\\", mappings), Path(r"\\fileserver\share"))
+        self.assertEqual(str(canonical_path(r"\\?\UNC\fileserver\share\doc.pdf")), r"\\fileserver\share\doc.pdf")
+        self.assertEqual(load_config(None)["drive_mappings"], {})
+        if os.name == "nt":
+            self.assertEqual(long_path(r"\\fileserver\share" + "\\" + "a" * 240), r"\\?\UNC\fileserver\share" + "\\" + "a" * 240)
+
+    def test_env_var_and_wnet_and_registry_fallbacks(self) -> None:
+        from unittest.mock import patch
+        import kb_common
+
+        with patch.dict(os.environ, {"EKB_DRIVE_MAPPINGS": json.dumps({"Z:": r"\\nas01\kb-share"})}):
+            self.assertEqual(str(kb_common.canonical_path(r"Z:\项目\资料.pdf")), r"\\nas01\kb-share\项目\资料.pdf")
+
+        with patch.object(kb_common, "_wnet_unc_for_drive", return_value=r"\\fileserver\share"):
+            self.assertEqual(str(kb_common.canonical_path(r"Q:\包\a.pdf")), r"\\fileserver\share\包\a.pdf")
+
+        # Elevated / disconnected drive fallback: WNet returns "", Path.resolve() keeps Q:\, registry catches it.
+        with patch.object(kb_common, "_wnet_unc_for_drive", return_value=""), \
+             patch.object(kb_common, "_registry_unc_for_drive", return_value=r"\\fileserver\share"):
+            self.assertEqual(str(kb_common.canonical_path(r"Q:\包\b.pdf")), r"\\fileserver\share\包\b.pdf")
+
+    def test_path_uri_turns_mapped_drive_into_obsidian_unc_uri(self) -> None:
+        from kb_common import path_uri
+
+        self.assertEqual(
+            path_uri(r"K:\中文 资料\a.pdf", {"K:": r"\\fileserver\share"}),
+            "file:///%5C%5Cfileserver/share/%E4%B8%AD%E6%96%87%20%E8%B5%84%E6%96%99/a.pdf",
+        )
 
 
 if __name__ == "__main__":

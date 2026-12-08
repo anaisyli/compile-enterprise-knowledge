@@ -78,6 +78,7 @@ from kb_common import (
     ROLE_ORDER,
     TIERS,
     TRIAGE_NAME,
+    canonical_path,
     file_extension,
     load_config,
     load_json,
@@ -897,7 +898,7 @@ def main() -> int:
         shutil.copy2(args.config, build / "kb-config.json")  # Saved into the vault at publish.
     assets, triage, package_of, point_files = [], {}, {}, []
     for raw in args.package:
-        package = Path(raw).resolve()
+        package = canonical_path(raw, config.get("drive_mappings"))
         if not (package / MANIFEST_NAME).is_file():
             raise SystemExit(f"不是初筛包，缺少 {MANIFEST_NAME}：{package}。请先用 prepare-seo-knowledge-materials 筛选。")
         for asset in load_json(package / MANIFEST_NAME)["assets"]:
@@ -1207,7 +1208,7 @@ def main() -> int:
     existing_info = load_json(build / "run-info.json") if (build / "run-info.json").is_file() else {}
     write_json(build / "run-info.json", {
         **existing_info,
-        "packages": [str(Path(p).resolve()) for p in args.package],
+        "packages": [str(canonical_path(p, config.get("drive_mappings"))) for p in args.package],
         "images": args.images,
         "max_image_mb": str(args.max_image_mb),
     })
@@ -1220,7 +1221,7 @@ def main() -> int:
                 "display_name": route["asset"].get("display_name"),
                 # Where the file sits in its package, for the name map and the client's table.
                 "path": route["asset"].get("path"),
-                "package": str(package_of[item_id].resolve()) if item_id in package_of else None,
+                "package": str(canonical_path(package_of[item_id], config.get("drive_mappings"))) if item_id in package_of else None,
                 "decision": route["asset"].get("decision"),
                 "resource_type": route["asset"].get("resource_type"),
                 "source_hash": route["asset"].get("source_hash", ""),

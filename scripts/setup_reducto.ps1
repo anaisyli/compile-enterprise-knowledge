@@ -4,28 +4,11 @@
 
 # One-time Reducto setup for a computer. The API key is read from the clipboard, saved as a
 # Windows user environment variable, and never printed, logged, or written to a project.
+# Graphical alternative: double-click 安装向导-Windows.cmd in the Skill root.
 
 $ErrorActionPreference = "Stop"
-$KeyName = "REDUCTO_API_KEY"
+. (Join-Path $PSScriptRoot "setup_common.ps1")
 $Client = Join-Path $PSScriptRoot "reducto_client.py"
-
-function Find-Python {
-    $candidates = [System.Collections.Generic.List[string]]::new()
-    foreach ($name in @("python.exe", "python3.exe", "py.exe")) {
-        $command = Get-Command $name -ErrorAction SilentlyContinue
-        if ($command -and $command.Source -notlike "*WindowsApps*") { $candidates.Add($command.Source) }
-    }
-    $runtimeRoot = Join-Path $env:USERPROFILE ".cache\codex-runtimes"
-    if (Test-Path -LiteralPath $runtimeRoot) {
-        Get-ChildItem -LiteralPath $runtimeRoot -Recurse -Filter python.exe -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -like "*\dependencies\python\python.exe" } |
-            ForEach-Object { $candidates.Add($_.FullName) }
-    }
-    foreach ($candidate in $candidates) {
-        if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) { return $candidate }
-    }
-    return $null
-}
 
 function Invoke-Client([string]$Python, [string[]]$Arguments) {
     # Show the JSON on screen; only the exit code is returned, or it would mix into the result.
@@ -40,10 +23,11 @@ Write-Host ""
 if (-not (Test-Path -LiteralPath $Client -PathType Leaf)) {
     throw "找不到 reducto_client.py。请从完整的 Skill 目录运行本脚本。"
 }
-$python = Find-Python
-if (-not $python) {
-    throw "找不到 Python。请先安装 Python 3.10 以上版本，或先启动一次 Codex / Claude Code，再重新运行。"
+$pyInfo = Find-Python310Plus
+if (-not $pyInfo) {
+    throw "找不到 Python 3.10+。请先双击 Skill 根目录的「安装向导-Windows.cmd」安装，或先启动一次 Codex / Claude Code，再重新运行。"
 }
+$python = $pyInfo.Path
 
 if ($SelfTest) {
     $saved = $env:REDUCTO_API_KEY
@@ -56,27 +40,13 @@ if ($SelfTest) {
     exit 0
 }
 
-Write-Host "第 1 步：打开 https://studio.reducto.ai ，用你自己的账号登录（新账号送 15,000 credits），左侧 API Keys → Create new API key。"
+Write-Host "第 1 步：打开 $ReductoKeyPage ，用你自己的账号登录（新账号送 15,000 credits），左侧 API Keys → Create new API key。"
 Write-Host "第 2 步：复制整串 Key（只复制 Key 本身，不要带 Bearer、引号、空格或 REDUCTO_API_KEY=）。"
 [void](Read-Host "复制好后回到这里按 Enter（不要把 Key 粘贴进这个窗口）")
-$clipboard = Get-Clipboard -Raw -ErrorAction Stop
-try { Set-Clipboard -Value " " -ErrorAction Stop } catch {
-    Write-Host "提醒：剪贴板没能清空，设置完成后请随便复制一段普通文字覆盖它。" -ForegroundColor Yellow
-}
-if ($null -eq $clipboard) { throw "剪贴板里没有文字。复制 Key 后重新运行。" }
-$key = $clipboard.TrimEnd([char[]]"`r`n")
-$clipboard = $null
-if ([string]::IsNullOrWhiteSpace($key)) { throw "剪贴板是空的。复制 Key 后重新运行。" }
-if ($key.Contains("`r") -or $key.Contains("`n")) { throw "剪贴板里有多行文字。只复制 Key 那一串。" }
-if ($key -ne $key.Trim()) { throw "Key 前后有空格。只复制 Key 本身。" }
-if ($key.StartsWith("Bearer ", [StringComparison]::OrdinalIgnoreCase)) { throw "不要带 'Bearer ' 前缀，只复制 Key 本身。" }
-if ($key.StartsWith("REDUCTO_API_KEY", [StringComparison]::OrdinalIgnoreCase)) { throw "不要带 'REDUCTO_API_KEY=' 前缀，只复制 Key 本身。" }
-if (($key.StartsWith('"') -and $key.EndsWith('"')) -or ($key.StartsWith("'") -and $key.EndsWith("'"))) { throw "不要带引号，只复制 Key 本身。" }
-if ($key.Length -lt 20) { throw "只收到 $($key.Length) 个字符，这不是完整的 Reducto API Key。" }
+$key = Read-ClipboardSecret -Label "Reducto API Key" -EnvName "REDUCTO_API_KEY"
 Write-Host "已收到 Key：$($key.Length) 个字符（内容不显示）。" -ForegroundColor Green
 
-[Environment]::SetEnvironmentVariable($KeyName, $key, "User")
-$env:REDUCTO_API_KEY = $key
+Save-ReductoKey $key
 $key = $null
 
 Write-Host ""
