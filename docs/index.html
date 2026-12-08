@@ -1194,13 +1194,13 @@
           <p style="margin-top:0">平时不用记日期，快到期时 AI 建库或月度体检会主动提醒你。真到期了只做这 3 件事（不用重装任何软件）：</p>
           <ol style="margin-bottom:8px">
             <li><strong>去网页换个新 Token</strong>：打开 <a href="https://mineru.net/apiManage/token" target="_blank" rel="noopener">MinerU 网页</a> → 点垃圾桶删掉过期的旧条 → 点「+ 创建 Token」→ 点<strong>「复制 Token」</strong>（点完就行，<strong>别发给 AI</strong>）。</li>
-            <li><strong>发下面这 1 句话让 AI 打开换新脚本</strong>：双击 AI 打开的 <code>setup_mineru.cmd</code>（Mac 运行 <code>setup_mineru.sh</code>）→ 在黑框里<strong>连按两次回车</strong>（自动读入刚复制的新 Token 并记好新的 90 天，看到绿色提示后关掉黑框即可；如果打开的是 <code>setup_env</code>，先敲数字 <code>2</code> 回车再连按两次回车）。</li>
+            <li><strong>发下面这 1 句话让 AI 帮你打开换新脚本</strong>：双击打开 AI 找到的 <code>setup_env.cmd</code>（Mac 用 <code>setup_env.command</code>）→ 在黑框里敲数字 <strong><code>2</code></strong> 按回车 → 接着<strong>连按两次回车</strong>（会自动读入刚复制的新 Token 并记好新的 90 天，看到绿色提示后关掉黑框即可）。</li>
             <li><strong>彻底关掉再重开 Codex / Claude Code</strong>（Mac 用 <code>Cmd+Q</code> 退出再开），就能继续用了。</li>
           </ol>
         </div>
         <div class="prompt-box">
-          <div class="prompt-bar"><span>Prompt · MinerU 90 天到期换新（让 AI 直接打开换新脚本）</span><button type="button" class="copy-btn">复制</button></div>
-          <pre data-template="我的 MinerU Token 快过期/已过期了，请帮我找到并打开本机 compile-enterprise-knowledge/scripts/setup_mineru.cmd（Mac 用 setup_mineru.sh）让我更新 Token，不要让我把 Token 发在聊天框里。">我的 MinerU Token 快过期/已过期了，请帮我找到并打开本机 compile-enterprise-knowledge/scripts/setup_mineru.cmd（Mac 用 setup_mineru.sh）让我更新 Token，不要让我把 Token 发在聊天框里。</pre>
+          <div class="prompt-bar"><span>Prompt · MinerU 90 天到期换新（让 AI 直接打开 setup_env）</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="我的 MinerU Token 快过期/已过期了，请帮我找到并打开本机 compile-enterprise-knowledge/scripts/setup_env.cmd（Mac 用 setup_env.command）让我更新 Token，不要让我把 Token 发在聊天框里。">我的 MinerU Token 快过期/已过期了，请帮我找到并打开本机 compile-enterprise-knowledge/scripts/setup_env.cmd（Mac 用 setup_env.command）让我更新 Token，不要让我把 Token 发在聊天框里。</pre>
         </div>
 
         <details class="fold-box">
