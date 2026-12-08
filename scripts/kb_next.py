@@ -36,8 +36,8 @@ from build_progress import (PIPELINE_CHECKPOINT, RECEIPT_PATH, VERIFY_REPORT, ba
 from extract_blocks import (AUDIO_FILES, DESIGN_FILES, DRAWING_MAX_PAGES, DRAWING_NAME, NOT_DRAWING,
                             PICTURE_FILES, VIDEO_FILES, configured_route, format_pairs, is_catalog)
 from kb_common import (BUILD_DIRECTORY, MANIFEST_NAME, TRIAGE_NAME, file_extension,
-                       load_config, load_json, load_jsonl, long_path, run_lock,
-                       unapproved_d, write_json, write_text)
+                       load_config, load_json, load_jsonl, long_path, remaining_ocr_pages,
+                       run_lock, unapproved_d, write_json, write_text)
 from mineru_client import probe as probe_mineru
 from reducto_client import KEY_PAGE as REDUCTO_KEY_PAGE, PRICING_PAGE as REDUCTO_PRICING_PAGE, probe as probe_reducto
 from samples import (CONFIRMED, DECISIONS, FILE_PREFIX, METHODS, PAGED_KINDS,
@@ -182,6 +182,7 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
     triage_map = load_triage_map(packages)
     mineru_state = probe_mineru()
     reducto_state = probe_reducto()
+    reducto_ok = bool(reducto_state.get("ok"))
 
     routed_files: list[dict[str, Any]] = []
     d_undecided: list[dict[str, Any]] = []
@@ -230,12 +231,21 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
                 hint = "图片/设计稿/音视频：如属公司资料建议捞回进素材库 (keep)"
             else:
                 hint = "文档：AI 需快速初判是否捞回入库 (keep)、丢弃 (drop) 或问客户 (ask_client)"
+            rec_method = rec["method"]
+            rec_reason = rec.get("reason", "")
+            orig_method = ""
+            if rec_method == "reducto" and not reducto_ok:
+                orig_method = "reducto"
+                rec_method = "ai"
+                rec_reason = f"{rec_reason}（本机未配 Reducto API，默认改由 AI 自己处理）"
             item = {
                 "item_id": item_id, "name": name, "folder": Path(rel).parent.as_posix(),
                 "suffix": suffix or "无扩展名", "pages": rec.get("pages"),
-                "recommended_method": rec["method"], "method_reason": rec.get("reason", ""),
+                "recommended_method": rec_method, "method_reason": rec_reason,
                 "screening": screening_reason, "hint": hint,
             }
+            if orig_method:
+                item["original_method"] = orig_method
             d_undecided.append(item)
             unhandled["d_undecided"].append(item)
             continue
@@ -253,11 +263,21 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
                 continue
             if rec.get("error"):
                 unhandled["errors"].append({"item_id": item_id, "name": name, "reason": rec["error"]})
-            routed_files.append({
+            method = rec["method"]
+            reason = rec["reason"]
+            orig_method = ""
+            if method == "reducto" and not reducto_ok:
+                orig_method = "reducto"
+                method = "ai"
+                reason = f"{reason}（本机未配 Reducto API，默认改由 AI 自己处理）"
+            entry_rec: dict[str, Any] = {
                 "item_id": item_id, "name": name, "folder": Path(rel).parent.as_posix(),
-                "kind": kind, "suffix": suffix, "method": rec["method"],
-                "pages": rec.get("pages"), "reason": rec["reason"],
-            })
+                "kind": kind, "suffix": suffix, "method": method,
+                "pages": rec.get("pages"), "reason": reason,
+            }
+            if orig_method:
+                entry_rec["original_method"] = orig_method
+            routed_files.append(entry_rec)
         elif route.get("reason") == "image_needs_review":
             unhandled["images_to_read"].append({"item_id": item_id, "name": name, "folder": Path(rel).parent.as_posix(),
                                                 "reason": "单张图片待识别（默认 AI 看图，不上传云端）"})
@@ -270,7 +290,8 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
 
     mineru_files = [f for f in routed_files if f["method"] == "mineru"]
     reducto_files = [f for f in routed_files if f["method"] == "reducto"]
-    local_files = [f for f in routed_files if f["method"] in {"local", "ai", "text"}]
+    ai_files = [f for f in routed_files if f["method"] == "ai"]
+    local_files = [f for f in routed_files if f["method"] in {"local", "text"}]
 
     plan_data = {
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -297,6 +318,9 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
             "reducto_files": len(reducto_files),
             "reducto_pages": sum(f["pages"] or 0 for f in reducto_files),
             "reducto_unknown_pages": sum(1 for f in reducto_files if f["pages"] is None),
+            "ai_files": len(ai_files),
+            "ai_pages": sum(f["pages"] or 0 for f in ai_files),
+            "ai_unknown_pages": sum(1 for f in ai_files if f["pages"] is None),
             "local_files": len(local_files),
             "d_undecided": len(d_undecided),
             "archives": len(unhandled["archives"]),
@@ -333,8 +357,18 @@ def render_stage1_plan_md(plan: dict[str, Any]) -> str:
         f"- **本地直读（Word / Excel / TXT / 单图）**：{s['local_files']} 份（不上传云端）",
         "- 注：若下方 D 类文件有捞回（`keep`）的 PDF/PPT，其页数需一并计入上述总页数再给用户确认。",
     ]
-    if s["reducto_files"] and not cred["reducto_ok"]:
-        lines.append("- ⚠ **提示**：有文件建议使用 Reducto，但本机未配置 Reducto Key；可先双击 `scripts/setup_reducto.cmd` 配置，或在确认时加 `--fallback-mineru` 全部降级为 MinerU。")
+    if s.get("ai_files"):
+        ai_line = (
+            f"- **AI 自己处理（本地文字层 + 无字页 AI 看图，不上传云端）**：{s['ai_files']} 份，共 **{s.get('ai_pages', 0)}** 页"
+            + (f"（另有 {s['ai_unknown_pages']} 份页数待定）" if s.get("ai_unknown_pages") else "")
+        )
+        lines.insert(-1, ai_line)
+    has_reducto_fallback = any(
+        f.get("original_method") == "reducto"
+        for f in (*plan.get("routed_files", []), *plan.get("d_undecided", []))
+    )
+    if (s["reducto_files"] or has_reducto_fallback) and not cred["reducto_ok"]:
+        lines.append("- ℹ **提示**：本机未配置 Reducto Key，原本建议使用 Reducto 的画册/PPT 已默认改为 **AI 自己处理**（不上传云端、0 付费页）；若想改用免费 MinerU 可在确认时加 `--fallback-mineru`，或配置 Key 后重跑预检。")
     if plan["routed_files"]:
         lines.extend(["", "| 文件 | 推荐方式 | 页数 | 分流依据 |", "| --- | --- | ---: | --- |"])
         for f in plan["routed_files"]:
@@ -481,36 +515,52 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
         if d_item and d_item.get("recommended_method") in {"mineru", "reducto", "ai", "local"}:
             suffix = d_item.get("suffix", "")
             kind = kind_of(d_item["name"], "", "")
-            effective_files.append({
+            rec_d: dict[str, Any] = {
                 "item_id": iid, "name": d_item["name"], "kind": kind,
                 "suffix": suffix, "method": d_item["recommended_method"],
                 "pages": d_item.get("pages"),
-            })
+            }
+            if d_item.get("original_method"):
+                rec_d["original_method"] = d_item["original_method"]
+            effective_files.append(rec_d)
 
+    reducto_ok = bool(probe_reducto().get("ok"))
+    ai_files_applied: list[dict[str, Any]] = []
     for entry in effective_files:
         iid = entry["item_id"]
         kind = entry["kind"]
         raw_method = overrides.get(iid, entry["method"])
+        is_heavy_design = (raw_method == "reducto") or (entry.get("original_method") == "reducto")
         # Check --fast deferral BEFORE --fallback-mineru so heavy catalogs/PPTs are never pulled into Phase 1.
-        if fast_mvp and raw_method == "reducto":
-            deferred[iid] = {"name": entry["name"], "kind": kind, "method": "reducto",
+        if fast_mvp and is_heavy_design:
+            deferred[iid] = {"name": entry["name"], "kind": kind, "method": "reducto" if reducto_ok else "ai",
                              "pages": entry.get("pages"), "source_hash": plan.get("source_hashes", {}).get(iid, "")}
             excluded[iid] = "快车道极简版暂缓，二期补全"
             continue
-        method = "mineru" if (fallback_mineru and raw_method == "reducto") else raw_method
+        if fallback_mineru and is_heavy_design:
+            method = "mineru"
+        elif raw_method == "reducto" and not reducto_ok:
+            method = "ai"
+        else:
+            method = raw_method
         kinds_present.add(kind)
         item_kinds[iid] = kind
         if kind in PAGED_KINDS and method in METHODS:
             decisions[f"{FILE_PREFIX}{iid}"] = {"method": method}
             if method in cloud_files:
                 cloud_files[method].append(entry)
+            elif method == "ai":
+                ai_files_applied.append(entry)
 
     # Stage 1 one-shot approval supersedes manual per-kind and per-structure sample confirmation.
     for kind in sorted(set(TYPES) | kinds_present):
         existing = dict(decisions.get(kind) or {})
         existing["status"] = CONFIRMED
         if kind in PAGED_KINDS and kind in kinds_present and "method" not in existing:
-            existing["method"] = "reducto" if (kind in {"catalog_pdf", "ppt"} and not fallback_mineru) else "mineru"
+            if kind in {"catalog_pdf", "ppt"}:
+                existing["method"] = "mineru" if fallback_mineru else ("reducto" if reducto_ok else "ai")
+            else:
+                existing["method"] = "mineru"
         decisions[kind] = existing
 
     for name in ("表格", "流程图", "时间轴", "地图", "图表", "尺寸图"):
@@ -599,6 +649,9 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
             "reducto_files": len(eff_reducto),
             "reducto_pages": sum(e.get("pages") or 0 for e in eff_reducto),
             "reducto_unknown_pages": sum(1 for e in eff_reducto if e.get("pages") is None),
+            "ai_files": len(ai_files_applied),
+            "ai_pages": sum(e.get("pages") or 0 for e in ai_files_applied),
+            "ai_unknown_pages": sum(1 for e in ai_files_applied if e.get("pages") is None),
         },
         "deferred_count": len(deferred),
         "deferred_items": list(deferred),
@@ -655,10 +708,17 @@ def resume_full_from_fast(out: Path, config_path: Path, approved_by: str,
     used_methods: set[str] = set()
     restored_by_method: dict[str, set[str]] = {"mineru": set(), "reducto": set()}
 
+    reducto_ok = bool(probe_reducto().get("ok"))
     for iid, info in deferred.items():
         excluded.pop(iid, None)
         kind = info.get("kind", "catalog_pdf")
-        method = "mineru" if fallback_mineru else info.get("method", "reducto")
+        base_method = info.get("method", "reducto")
+        if fallback_mineru:
+            method = "mineru"
+        elif base_method == "reducto" and not reducto_ok:
+            method = "ai"
+        else:
+            method = base_method
         decisions[f"{FILE_PREFIX}{iid}"] = {"method": method}
         existing = dict(decisions.get(kind) or {})
         existing["status"] = CONFIRMED
@@ -787,6 +847,31 @@ def missing_ocr(build: Path, config: dict, decisions: dict, routes: dict,
     return pending["mineru"], pending["reducto"]
 
 
+def missing_ai_read(build: Path, config: dict, decisions: dict, routes: dict, mineru_dir: Path) -> list[str]:
+    """Return ai-routed files that still have unread OCR pages or unread no_extractable_content PDFs."""
+    missing: list[str] = []
+    excluded = set(config.get("excluded_items") or {}) | set(config.get("drawing_items") or [])
+    for key, val in sorted(decisions.items()):
+        if not key.startswith(FILE_PREFIX) or val.get("method") != "ai":
+            continue
+        iid = key.removeprefix(FILE_PREFIX)
+        if iid in excluded:
+            continue
+        route = routes.get(iid)
+        if not route:
+            continue
+        if route.get("route") == "kb" and route.get("ocr_pages"):
+            if remaining_ocr_pages(build, iid, route["ocr_pages"]):
+                missing.append(iid)
+        elif unreadable(route):
+            record = load_json(mineru_dir / f"{iid}.json") if (mineru_dir / f"{iid}.json").is_file() else {}
+            if record.get("source_hash") != route.get("source_hash") or not any(
+                (u.get("text") or "").strip() or u.get("empty") for u in record.get("units", [])
+            ):
+                missing.append(iid)
+    return sorted(missing)
+
+
 def detect_status(out: Path, packages: list[Path], config_path: Path | None, vault: Path | None) -> dict[str, Any]:
     """Inspect disk state only and report exact stage, progress counters, and next-chat prompt."""
     build = out / BUILD_DIRECTORY
@@ -854,23 +939,26 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
                           and checkpoint.get("routing") == routing_inputs(build, config))
     has_routes = routes_path.is_file() and triage_path.is_file() and checkpoint_current
     mineru_missing, reducto_missing = missing_ocr(build, config, decisions, routes if has_routes else {}, triage, mineru_dir)
+    ai_missing = missing_ai_read(build, config, decisions, routes if has_routes else {}, mineru_dir)
     previous_inputs = checkpoint.get("source_inputs", {})
     pc_skip = bool((config.get("page_check") or {}).get("skip"))
     needs_pc_refresh = not pc_skip and previous_inputs.get("page_check") != source_inputs["page_check"]
     ocr_changed = previous_inputs.get("ocr") != source_inputs["ocr"]
     needs_ocr_merge = bool(has_routes and ocr_changed and not needs_pc_refresh)
-    if not docs_path.is_file() or not has_routes or mineru_missing or reducto_missing or needs_ocr_merge or not checkpoint.get("build_id"):
+    if not docs_path.is_file() or not has_routes or mineru_missing or reducto_missing or ai_missing or needs_ocr_merge or not checkpoint.get("build_id"):
         if not has_routes:
             step_hint = (
                 "先运行 run_pipeline.py --images all（生成 routes.json 与 page-triage.json），"
-                "再按已批准的分流方案运行 mineru_ocr.py run / reducto_ocr.py run，"
-                "最后重跑一次 run_pipeline.py --images all 合入 OCR 结果并生成 page-check 待办。"
+                "再按已批准的分流方案运行 mineru_ocr.py run / reducto_ocr.py run（若为 AI 自己处理则在无字页时运行 ai_read.py export -> 看图转写 -> ai_read.py collect），"
+                "最后重跑一次 run_pipeline.py --images all 合入结果并生成 page-check 待办。"
             )
-        elif mineru_missing or reducto_missing:
-            step_hint = (
-                "routes.json 与 page-triage.json 已就绪；请运行 mineru_ocr.py run / reducto_ocr.py run 补齐未完成 OCR，"
-                "然后重跑 run_pipeline.py --images all 合入 OCR 结果并生成 page-check 待办。"
-            )
+        elif mineru_missing or reducto_missing or ai_missing:
+            parts = []
+            if mineru_missing or reducto_missing:
+                parts.append("运行 mineru_ocr.py run / reducto_ocr.py run 补齐云端 OCR")
+            if ai_missing:
+                parts.append("运行 ai_read.py export 导出图片，AI 看图转写后运行 ai_read.py collect")
+            step_hint = f"routes.json 与 page-triage.json 已就绪；请{'，并'.join(parts)}，然后重跑 run_pipeline.py --images all 合入结果并生成 page-check 待办。"
         elif needs_ocr_merge:
             step_hint = "OCR 结果已落盘但尚未合入来源层；请重跑 run_pipeline.py --images all 合入 OCR 并刷新 page-check 待办。"
         else:
@@ -882,7 +970,7 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
             "gate": "none",
             "routes_ready": has_routes,
             "needs_ocr_merge": needs_ocr_merge,
-            "ocr_pending": {"mineru_missing": mineru_missing, "reducto_missing": reducto_missing},
+            "ocr_pending": {"mineru_missing": mineru_missing, "reducto_missing": reducto_missing, "ai_missing": ai_missing},
             "instruction": step_hint,
             "next_chat_prompt": next_prompt("阶段 3：看图核对"),
         }

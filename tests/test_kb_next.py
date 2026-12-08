@@ -86,14 +86,21 @@ def make_package(pkg: Path) -> Path:
 
 
 class KbNextTests(unittest.TestCase):
-    def run_script(self, script: str, *args: str) -> subprocess.CompletedProcess[str]:
+    def run_script(self, script: str, *args: str, extra_env: dict[str, str | None] | None = None) -> subprocess.CompletedProcess[str]:
+        env = {**os.environ, "PYTHONUTF8": "1"}
+        if extra_env:
+            for key, value in extra_env.items():
+                if value is None:
+                    env.pop(key, None)
+                else:
+                    env[key] = value
         return subprocess.run(
             [sys.executable, "-B", str(SCRIPTS / script), *args], capture_output=True, text=True,
-            encoding="utf-8", env={**os.environ, "PYTHONUTF8": "1"}, check=False,
+            encoding="utf-8", env=env, check=False,
         )
 
-    def run_cli(self, *args: str) -> subprocess.CompletedProcess[str]:
-        return self.run_script("kb_next.py", *args)
+    def run_cli(self, *args: str, extra_env: dict[str, str | None] | None = None) -> subprocess.CompletedProcess[str]:
+        return self.run_script("kb_next.py", *args, extra_env=extra_env)
 
     def test_guided_build_publishes_only_the_completed_batch(self) -> None:
         from tests.test_package_only import make_docx, sha
@@ -204,7 +211,8 @@ class KbNextTests(unittest.TestCase):
             cfg = root / "kb-config.json"
             cfg.write_text(json.dumps({"project_id": "P-001", "company": "甲公司"}, ensure_ascii=False), encoding="utf-8")
 
-            res = self.run_cli("plan", "--package", str(pkg), "--out", str(out), "--config", str(cfg), "--json")
+            res = self.run_cli("plan", "--package", str(pkg), "--out", str(out), "--config", str(cfg), "--json",
+                               extra_env={"REDUCTO_API_KEY": "test-reducto-key"})
             self.assertEqual(res.returncode, 0, res.stderr)
             data = json.loads(res.stdout)
 
@@ -241,7 +249,8 @@ class KbNextTests(unittest.TestCase):
             cfg = root / "kb-config.json"
             cfg.write_text(json.dumps({"project_id": "P-001", "company": "甲公司"}, ensure_ascii=False), encoding="utf-8")
 
-            plan = json.loads(self.run_cli("plan", "--package", str(pkg), "--out", str(out), "--config", str(cfg), "--json").stdout)
+            plan = json.loads(self.run_cli("plan", "--package", str(pkg), "--out", str(out), "--config", str(cfg), "--json",
+                                           extra_env={"REDUCTO_API_KEY": "test-reducto-key"}).stdout)
             d_by_id = {d["item_id"]: d for d in plan["d_undecided"]}
             self.assertEqual(d_by_id["item-d-cad"]["recommended_method"], "asset")
             self.assertEqual(d_by_id["item-d-cad"]["pages"], 0)
@@ -254,7 +263,8 @@ class KbNextTests(unittest.TestCase):
                 encoding="utf-8",
             )
             ap = json.loads(self.run_cli("apply-plan", "--out", str(out), "--config", str(cfg),
-                                         "--approved-by", "测试员", "--evidence", "同意", "--d-decisions", str(d_file)).stdout)
+                                         "--approved-by", "测试员", "--evidence", "同意", "--d-decisions", str(d_file),
+                                         extra_env={"REDUCTO_API_KEY": "test-reducto-key"}).stdout)
             self.assertEqual(ap["effective_pages"]["reducto_pages"], 9)
             saved_cfg = json.loads(cfg.read_text(encoding="utf-8"))
             self.assertIn("item-d-cad", saved_cfg.get("drawing_items", []))
@@ -273,7 +283,8 @@ class KbNextTests(unittest.TestCase):
             st1 = json.loads(self.run_cli("status", "--out", str(out), "--package", str(pkg), "--config", str(cfg)).stdout)
             self.assertEqual(st1["stage"], "stage1_plan")
 
-            self.assertEqual(self.run_cli("plan", "--package", str(pkg), "--out", str(out), "--config", str(cfg)).returncode, 0)
+            self.assertEqual(self.run_cli("plan", "--package", str(pkg), "--out", str(out), "--config", str(cfg),
+                                          extra_env={"REDUCTO_API_KEY": "test-reducto-key"}).returncode, 0)
 
             # --allow-undecided-d is rejected in standard (non-fast) mode
             bad_allow = self.run_cli("apply-plan", "--out", str(out), "--config", str(cfg), "--approved-by", "测试员", "--evidence", "同意", "--allow-undecided-d")
@@ -308,7 +319,8 @@ class KbNextTests(unittest.TestCase):
                 + json.dumps({"item_id": "item-zip", "decision": "drop"}) + "\n",
                 encoding="utf-8",
             )
-            dry_res = self.run_cli("apply-plan", "--out", str(out), "--config", str(cfg), "--d-decisions", str(d_file), "--dry-run")
+            dry_res = self.run_cli("apply-plan", "--out", str(out), "--config", str(cfg), "--d-decisions", str(d_file), "--dry-run",
+                                   extra_env={"REDUCTO_API_KEY": "test-reducto-key"})
             self.assertEqual(dry_res.returncode, 0, dry_res.stderr)
             dry = json.loads(dry_res.stdout)
             self.assertFalse(dry["applied"])
@@ -317,7 +329,9 @@ class KbNextTests(unittest.TestCase):
             self.assertFalse((out / "04_知识库构建/sample-decisions.json").exists())
 
             # Real apply-plan writes decisions + verbatim evidence
-            ap = self.run_cli("apply-plan", "--out", str(out), "--config", str(cfg), "--approved-by", "测试员", "--evidence", "同意，按推荐开跑", "--d-decisions", str(d_file))
+            ap = self.run_cli("apply-plan", "--out", str(out), "--config", str(cfg), "--approved-by", "测试员",
+                              "--evidence", "同意，按推荐开跑", "--d-decisions", str(d_file),
+                              extra_env={"REDUCTO_API_KEY": "test-reducto-key"})
             self.assertEqual(ap.returncode, 0, ap.stderr)
             ap_data = json.loads(ap.stdout)
             self.assertEqual(ap_data["d_applied"]["keep"], ["item-d-doc"])
@@ -579,7 +593,8 @@ class KbNextTests(unittest.TestCase):
             cfg = root / "kb-config.json"
             cfg.write_text(json.dumps({"project_id": "P-001", "company": "甲公司"}, ensure_ascii=False), encoding="utf-8")
 
-            self.assertEqual(self.run_cli("plan", "--package", str(pkg), "--out", str(out), "--config", str(cfg)).returncode, 0)
+            self.assertEqual(self.run_cli("plan", "--package", str(pkg), "--out", str(out), "--config", str(cfg),
+                                          extra_env={"REDUCTO_API_KEY": "test-reducto-key"}).returncode, 0)
             # --fast and --express cannot be combined
             bad = self.run_cli("apply-plan", "--out", str(out), "--config", str(cfg),
                                "--approved-by", "测试员", "--evidence", "极速版", "--fast", "--express")
@@ -593,7 +608,8 @@ class KbNextTests(unittest.TestCase):
             )
             ap = json.loads(self.run_cli("apply-plan", "--out", str(out), "--config", str(cfg),
                                          "--approved-by", "测试员", "--evidence", "极速版开跑",
-                                         "--d-decisions", str(d_file), "--express").stdout)
+                                         "--d-decisions", str(d_file), "--express",
+                                         extra_env={"REDUCTO_API_KEY": "test-reducto-key"}).stdout)
             self.assertTrue(ap["express_mode"])
             self.assertFalse(ap["fast_mvp"])
             self.assertEqual(ap["deferred_count"], 0)
@@ -641,6 +657,82 @@ class KbNextTests(unittest.TestCase):
             self.assertNotIn("express_mode", restored_cfg)
             self.assertNotIn("page_check", restored_cfg)
             self.assertEqual(restored_cfg["build_stage"], "sources_only")
+
+    def test_missing_reducto_key_defaults_catalog_and_ppt_to_ai_and_detects_ai_read(self) -> None:
+        from kb_next import missing_ai_read
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pkg = make_package(root / "pkg")
+            out = root / "run"
+            cfg = root / "kb-config.json"
+            cfg.write_text(json.dumps({"project_id": "P-001", "company": "甲公司"}, ensure_ascii=False), encoding="utf-8")
+
+            plan = json.loads(
+                self.run_cli(
+                    "plan", "--package", str(pkg), "--out", str(out), "--config", str(cfg), "--json",
+                    extra_env={"REDUCTO_API_KEY": None},
+                ).stdout
+            )
+            by_id = {f["item_id"]: f for f in plan["routed_files"]}
+            self.assertEqual(by_id["item-cat"]["method"], "ai")
+            self.assertEqual(by_id["item-cat"]["original_method"], "reducto")
+            self.assertEqual(by_id["item-ppt"]["method"], "ai")
+            self.assertEqual(by_id["item-ppt"]["original_method"], "reducto")
+            self.assertEqual(plan["summary"]["reducto_pages"], 0)
+            self.assertEqual(plan["summary"]["ai_files"], 2)
+            self.assertEqual(plan["summary"]["ai_pages"], 9)
+            plan_md = (out / "04_知识库构建/stage1-plan.md").read_text(encoding="utf-8")
+            self.assertIn("AI 自己处理", plan_md)
+
+            d_file = root / "d-dec.jsonl"
+            d_file.write_text(
+                json.dumps({"item_id": "item-d-doc", "decision": "keep"}) + "\n"
+                + json.dumps({"item_id": "item-zip", "decision": "drop"}) + "\n",
+                encoding="utf-8",
+            )
+            ap = json.loads(
+                self.run_cli(
+                    "apply-plan", "--out", str(out), "--config", str(cfg),
+                    "--approved-by", "测试员", "--evidence", "无 Reducto 走 AI 自己处理",
+                    "--d-decisions", str(d_file),
+                    extra_env={"REDUCTO_API_KEY": None},
+                ).stdout
+            )
+            self.assertEqual(ap["cloud_approvals"], ["mineru"])
+            self.assertEqual(ap["effective_pages"]["reducto_pages"], 0)
+            self.assertEqual(ap["effective_pages"]["ai_pages"], 9)
+            saved_cfg = load_json(cfg)
+            self.assertFalse(saved_cfg.get("reducto", {}).get("approved"))
+            decisions = load_json(out / "04_知识库构建/sample-decisions.json")
+            self.assertEqual(decisions["文件:item-cat"]["method"], "ai")
+            self.assertEqual(decisions["文件:item-ppt"]["method"], "ai")
+            self.assertEqual(decisions["ppt"]["method"], "ai")
+
+            # Explicit --fallback-mineru still switches catalog/PPT to MinerU when requested.
+            ap_m = json.loads(
+                self.run_cli(
+                    "apply-plan", "--out", str(out), "--config", str(cfg),
+                    "--approved-by", "测试员", "--evidence", "改用 MinerU",
+                    "--d-decisions", str(d_file), "--fallback-mineru", "--dry-run",
+                    extra_env={"REDUCTO_API_KEY": None},
+                ).stdout
+            )
+            self.assertEqual(ap_m["effective_pages"]["mineru_pages"], 14)
+            self.assertEqual(ap_m["effective_pages"]["ai_pages"], 0)
+
+            # missing_ai_read catches unread ocr_pages on ai-routed files and clears after ai_read writes mineru-units.
+            build = out / "04_知识库构建"
+            routes = {"item-cat": {"route": "kb", "source_hash": "h1", "ocr_pages": [1, 2]}}
+            self.assertEqual(missing_ai_read(build, saved_cfg, decisions, routes, build / "mineru-units"), ["item-cat"])
+            write_json(
+                build / "mineru-units/item-cat.json",
+                {"source": "ai", "source_hash": "h1", "units": [
+                    {"locator": "page 1 ocr", "text": "p1", "engine": "ai"},
+                    {"locator": "page 2 ocr", "text": "p2", "engine": "ai"},
+                ]},
+            )
+            self.assertEqual(missing_ai_read(build, saved_cfg, decisions, routes, build / "mineru-units"), [])
 
 
 if __name__ == "__main__":
