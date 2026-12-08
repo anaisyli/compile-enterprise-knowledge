@@ -63,9 +63,9 @@ description: 编译并维护两层企业 Obsidian 知识库（来源层净化原
    - 全部核对完后重跑 `run_pipeline.py` 刷新来源层，按阶段 1 商定节奏继续阶段 4，或在此停下给出新对话 Prompt。
 5. **阶段 4（自动消化待办 + 同时生成内部决策网页和客户确认网页）**：
    - 按下方“处理这个项目的待办”消化可判定事项，再按“日常维护”的增量重跑规则刷新台账。
-   - 然后**同时导出并生成两份离线 HTML 网页**（有对应待办才生成；需本机已安装 `customer-confirmation-webpage` Skill，未安装时降级保留导出的 `--webpage-json` / CSV 与文字清单，并提醒用户安装 `https://github.com/anaisyli/customer-confirmation-webpage`）：两份网页及交接记录统一存进知识库 **`<知识库>/05_数据与审核/10_确认网页与反馈/`** 下（`work/` 临时缓存仍留在本机运行目录不进知识库）：
+   - 然后**同时导出并生成两份离线 HTML 网页**（有对应待办才生成；需本机已安装 `customer-confirmation-webpage` Skill，未安装时降级保留导出的 `--webpage-json` / CSV 与文字清单，并提醒用户安装 `https://github.com/anaisyli/customer-confirmation-webpage`）：知识库 **`<知识库>/05_数据与审核/10_确认网页与反馈/`** 里**只放两份正式网页**（`交付客户/`、`内部决策/`）和客户/内部回传的反馈文件；输入 JSON、证据图、验收截图、构建报告、旧版本等过程文件一律放本机运行目录的 **`<运行目录>/webpage-work/`**（和筛选、建库的工作文件同一处，不进知识库）：
      1. 内部待办决策网页：`governance_state.py review --out <运行目录> --webpage-json` → 调用 `customer-confirmation-webpage --mode internal`（输出到 `10_确认网页与反馈/内部决策/`，严禁进 `交付客户/`）；
-     2. 客户确认网页：`governance_state.py cus-export --out <运行目录> --webpage-json` → 调用 `customer-confirmation-webpage --mode customer`（输出到 `10_确认网页与反馈/交付客户/`，构建报告放 `10_确认网页与反馈/内部交接/`）。
+     2. 客户确认网页：`governance_state.py cus-export --out <运行目录> --webpage-json` → 调用 `customer-confirmation-webpage --mode customer`（输出到 `10_确认网页与反馈/交付客户/`，构建报告放 `<运行目录>/webpage-work/reports/`）。
    - 运行 `python scripts/kb_next.py mark-stage4 --out <运行目录> --internal-html "<路径>" --customer-html "<路径>"`，把两份 HTML 路径和极简摘要交给用户；按阶段 1 商定节奏继续阶段 5（如存在必须人拍板的高风险内部待办或上下文已长，则在此停下并给出阶段 5 新对话 Prompt）。
 6. **阶段 5（整理正式知识 + 独立通读 + 发布上线）**：
    - 将 `build_stage` 设为 `full`，按主题逐个写完整理页并落盘（最后写速查卡 `brief`）→ `curate.py check` → `run_pipeline.py` 直到 `verified: true` → 派独立子 Agent 抽样通读 → `publish_vault.py` 发布进知识库 → 输出最终《未处理 / 特殊文件清点》（含压缩包、异常文件、未引用有效原文与覆盖账本未处理段数）。

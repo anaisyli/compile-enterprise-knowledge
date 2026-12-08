@@ -1765,7 +1765,7 @@
         </div>
 
         <h3>1. 双模式硬隔离总览（严防内部材料误发客户）</h3>
-        <p>最终网页、回传反馈和交接记录统一存进知识库的 <code>05_数据与审核/10_确认网页与反馈/</code> 下（<code>内部决策/</code>、<code>交付客户/</code>、<code>内部交接/</code> 目录与校验硬隔离；临时 <code>work/</code> 截图缓存留在本机运行目录，不进知识库）：</p>
+        <p>最终网页和回传反馈统一存进知识库的 <code>05_数据与审核/10_确认网页与反馈/</code> 下（只有 <code>交付客户/</code> 和 <code>内部决策/</code> 两个目录，与校验硬隔离；输入 JSON、验收截图、构建报告、旧版本等过程文件放本机运行目录的 <code>webpage-work/</code>，不进知识库）：</p>
         <div class="table-wrap">
           <table>
             <thead>
@@ -1853,7 +1853,7 @@
 开始前先检查本机 customer-confirmation-webpage 是否为 https://github.com/anaisyli/customer-confirmation-webpage 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若离线或更新失败，提醒我一声后按当前版本继续。</pre>
             </div>
             <ol start="2">
-              <li><strong>标记已发并只发唯一 HTML 给客户</strong>：发出后告诉 AI <code>把批次 &lt;批次号&gt; 标为已发（cus-sent）</code> 并保留当次发出的 HTML 修订版；严禁发送 <code>内部决策/</code>、<code>work/</code>、<code>内部交接/</code>、初筛包或知识库（如邮箱拦截 <code>.html</code>，走公司允许的传输方式，<strong>不要擅自传公网托管</strong>）：</li>
+              <li><strong>标记已发并只发唯一 HTML 给客户</strong>：发出后告诉 AI <code>把批次 &lt;批次号&gt; 标为已发（cus-sent）</code> 并保留当次发出的 HTML 修订版；严禁发送 <code>内部决策/</code>、<code>webpage-work/</code>、初筛包或知识库（如邮箱拦截 <code>.html</code>，走公司允许的传输方式，<strong>不要擅自传公网托管</strong>）：</li>
             </ol>
             <div class="prompt-box light-quote">
               <div class="prompt-bar"><span>发给客户的微信 / 邮件参考话术</span><button type="button" class="copy-btn">复制</button></div>
