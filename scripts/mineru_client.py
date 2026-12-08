@@ -47,8 +47,8 @@ FAILURE_LABELS = {
     "local-workflow": "本地输入或路径问题",
 }
 FAILURE_ACTIONS = {
-    "credential-missing-or-expired": f"运行 scripts/setup_mineru.cmd 重新配置 Token（在 {TOKEN_PAGE} 创建），然后完全重启 AI 工具。",
-    "credential-invalid": "Token 可能被撤销或复制不完整。重新复制后运行 setup_mineru.cmd，再完全重启 AI 工具。",
+    "credential-missing-or-expired": f"双击 Skill 根目录的「安装向导」点「绑定 / 更新 Token」（或运行 scripts/setup_mineru.cmd）重新配置 Token（在 {TOKEN_PAGE} 创建），然后完全重启 AI 工具。",
+    "credential-invalid": "Token 可能被撤销或复制不完整。重新复制后在安装向导里点「更新 Token」（或运行 setup_mineru.cmd），再完全重启 AI 工具。",
     "quota-or-rate-limit": "检查 MinerU 账号额度和频率限制；这不是 Token 坏了，不要重新配置。",
     "sandbox-network-permission": "在 AI 工具弹出的权限窗口里允许这条命令联网后重试；不要更换 Token。",
     "temporary-network-or-service": "稍后重试，最多 2 次；仍失败再检查网络和 MinerU 服务状态。",
@@ -386,7 +386,7 @@ def probe() -> dict:
         check.get("ok") is True and str(check.get("checked_at", "")).startswith(this_month)
     return {"ok": bool(token), "credential_source": source, "expiry": expiry_status(),
             "health_checked_this_month": passed, "last_online_check": check or None,
-            "message": "已读取 MinerU Token" if token else f"没有读取到 {TOKEN_ENV}，请先运行 scripts/setup_mineru.cmd"}
+            "message": "已读取 MinerU Token" if token else f"没有读取到 {TOKEN_ENV}，请先双击 Skill 根目录的「安装向导」绑定（或运行 scripts/setup_mineru.cmd）"}
 
 
 def health_check(force: bool = False, list_output: bool = False, api: MinerUApi | None = None) -> dict:

@@ -123,9 +123,9 @@ description: 编译并维护两层企业 Obsidian 知识库（来源层净化原
    - 用户要把已入库、还没走过 MinerU 的 PDF/PPT 整批补跑时，`plan` 和 `run` 都加 `--missing`。不要另写脚本挑文件或改批准范围；配置已有 `approved_item_ids` 时，用户同意后才把计划里的编号加进去。覆盖与缺口页的“PDF 和 PPT 怎么读的”有各种方式的份数。
    3. 第 7 步的看图核对会把需要复核的页（D 冲突页、多图页、图多字少、尺寸图、乱码）连同 MinerU 初稿列出来，让 AI 对照原页复核；复核补的字和 MinerU 的内容并排保留。
    - 解析成功不等于款号与特征已对应。核对原页的多栏、图片标题和图片脚注；同页共用说明不能自动分配给每款。只有图片和款号的页面登记为展示信息，不补造规格。
-   - Token 报错时按输出的 `next_action` 处理；没设置过时，让用户自己运行 `scripts/setup_mineru.cmd`。Token 不要经过对话。
+   - Token 报错时按输出的 `next_action` 处理；没设置过或过期时，让用户自己双击 Skill 根目录的 `安装向导-Windows.cmd`（macOS：`安装向导-Mac.command`）点「绑定 / 更新 Token」；也可用 `scripts/setup_mineru.cmd`。Token 不要经过对话。
    - **MinerU 用不了**（没批准、Token 过期、没额度）时，用 AI 读图补：`ai_read.py export --out <运行目录> --package <初筛包>`，按 `04_知识库构建/ai-read/README.md` 逐张看图、逐字转写，写 `answer-*.jsonl`；再 `ai_read.py collect --out <运行目录>`，重跑第 2 步。图片多时可以分给子 Agent，每个拿一部分 `todo.jsonl`。告诉用户哪些页是 AI 读的，以后有 MinerU 再识别会替换。
-   - **Reducto 整份**（处理方式选了“Reducto 整份 + AI 核对”的类或文件；规则见合同“Reducto”）：第 2 步跑过以后，运行 `reducto_ocr.py plan <共用参数>`，列出这些文件的全部未读页，把 `reducto-plan.md` 给用户看；用户同意后才写 `"reducto"` 批准记录。再 `reducto_ocr.py run <共用参数>`，重跑第 2 步。选了 Reducto 的文件正文以 Reducto 为准（入库标 ⚠），和 MinerU 或文字层款号、数字对不上的页升为 D 级进第 7 步，`reducto-diff.md` 列出差异。Key 报错时让用户自己运行 `scripts/setup_reducto.cmd`，Key 不要经过对话。
+   - **Reducto 整份**（处理方式选了“Reducto 整份 + AI 核对”的类或文件；规则见合同“Reducto”）：第 2 步跑过以后，运行 `reducto_ocr.py plan <共用参数>`，列出这些文件的全部未读页，把 `reducto-plan.md` 给用户看；用户同意后才写 `"reducto"` 批准记录。再 `reducto_ocr.py run <共用参数>`，重跑第 2 步。选了 Reducto 的文件正文以 Reducto 为准（入库标 ⚠），和 MinerU 或文字层款号、数字对不上的页升为 D 级进第 7 步，`reducto-diff.md` 列出差异。Key 报错时让用户自己双击 Skill 根目录的安装向导，在「Reducto Key」一行点按钮配置（或运行 `scripts/setup_reducto.cmd`），Key 不要经过对话。
 
 7. **看图核对**（净化原文要和原件一致，这一步不能跳过；规则见合同“各类文件怎么读”）：
    - 流水线自动把要对照原图看的页写进 `04_知识库构建/page-check/todo.jsonl`。完全没字的页不在这里，归第 6 步。
