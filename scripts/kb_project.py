@@ -15,7 +15,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from kb_common import SKILL_VERSION, safe_name, write_text
+from kb_common import SKILL_VERSION, canonical_path, safe_name, write_text
 
 
 DIRECTORIES = [
@@ -52,7 +52,7 @@ PROJECT_ID = re.compile(r"^[A-Z]-\d{3}$")
 def project_info(args: argparse.Namespace, project: Path) -> str:
     rows = [
         ("项目ID", args.project_id), ("项目名称", args.name), ("官网", args.website),
-        ("客户原始资料路径", str(Path(args.source_root).resolve())), ("净化原文", "库内 `02_源资料/10_净化原文`"),
+        ("客户原始资料路径", str(canonical_path(args.source_root))), ("净化原文", "库内 `02_源资料/10_净化原文`"),
         ("Obsidian项目路径", str(project)),
         ("内容运营负责人", args.owner), ("知识库构建", f"compile-enterprise-knowledge {SKILL_VERSION}"),
         ("建库日期", date.today().isoformat()),
@@ -82,9 +82,11 @@ def main() -> int:
     args = parse_args()
     if not PROJECT_ID.match(args.project_id):
         raise SystemExit("项目ID格式应为 P-007 这样。")
-    project = Path(args.vault_root).resolve() / f"{args.project_id}_{safe_name(args.name)}知识库"
-    summary = {"项目名称": args.name, "官网": args.website, "客户原始资料路径": str(Path(args.source_root).resolve()),
-               "Obsidian知识库统一根目录": str(Path(args.vault_root).resolve()), "内容运营负责人": args.owner,
+    vault_root = canonical_path(args.vault_root)
+    source_root = canonical_path(args.source_root)
+    project = vault_root / f"{args.project_id}_{safe_name(args.name)}知识库"
+    summary = {"项目名称": args.name, "官网": args.website, "客户原始资料路径": str(source_root),
+               "Obsidian知识库统一根目录": str(vault_root), "内容运营负责人": args.owner,
                "将创建": str(project)}
     if not args.confirm:
         print(json.dumps({"confirmed": False, "basics": summary, "next": "把这五项给用户看，用户回复“确认建库”后加 --confirm 重跑"},

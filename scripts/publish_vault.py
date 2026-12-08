@@ -28,8 +28,9 @@ from build_progress import (PIPELINE_CHECKPOINT, RECEIPT_PATH, VERIFY_REPORT, ba
                             extracted_inputs, file_digest, output_digests, package_digests,
                             package_input_digests, routing_inputs)
 from governance import merge_ledger
-from kb_common import (BUILD_DIRECTORY, CLEAN_DIRECTORY, LOCK_HOLDER, SITE_VIEW_ROOT, SKILL_VERSION, frontmatter, load_json,
-                       load_config, parse_frontmatter, run_lock, site_view_enabled, site_view_unset, vault_lock, write_json, write_text)
+from kb_common import (BUILD_DIRECTORY, CLEAN_DIRECTORY, LOCK_HOLDER, SITE_VIEW_ROOT, SKILL_VERSION, canonical_path,
+                       frontmatter, load_json, load_config, parse_frontmatter, run_lock, site_view_enabled,
+                       site_view_unset, vault_lock, write_json, write_text)
 from kb_index import build as build_index
 from kb_state import STATE, save as save_state
 from pictures import LAYOUT as PICTURE_LAYOUT, STATE as PICTURE_NAMES, UNSEEN_FOLDER
@@ -366,8 +367,11 @@ def main() -> int:
     args = parse_args()
     if not run_lock(Path(args.out).resolve(), "publish_vault.py"):
         return 3
-    run, vault = Path(args.out).resolve(), Path(args.vault).resolve()
+    run = Path(args.out).resolve()
     build = run / BUILD_DIRECTORY
+    config_path = build / "kb-config.json"
+    config = load_config(config_path) if config_path.is_file() else {}
+    vault = canonical_path(args.vault, config.get("drive_mappings"))
     # External research writes into the same vault from other computers; one writer at a time.
     if not args.dry_run and (vault / "01_工作台").is_dir() and not vault_lock(vault, "publish_vault.py"):
         return 3
@@ -378,8 +382,6 @@ def main() -> int:
         raise SystemExit("知识库项目还不存在。先运行 kb_project.py，用户确认建库后再发布。")
     checkpoint_path = build / PIPELINE_CHECKPOINT
     checkpoint = load_json(checkpoint_path) if checkpoint_path.is_file() else {}
-    config_path = build / "kb-config.json"
-    config = load_config(config_path) if config_path.is_file() else {}
     build_stage = report.get("build_stage", config.get("build_stage", "full"))
     if (build_stage == "sources_only") != args.sources_only:
         raise SystemExit("来源层构建须显式加 --sources-only 发布。正式发布请先设为 full 并完成整理和校验。")

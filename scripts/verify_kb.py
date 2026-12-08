@@ -26,6 +26,7 @@ from kb_common import (
     unapproved_d,
     BUILD_DIRECTORY,
     CLEAN_DIRECTORY,
+    canonical_path,
     is_platform_page_unit,
     load_config,
     load_json,
@@ -269,7 +270,7 @@ def main() -> int:
     build = run / BUILD_DIRECTORY
     clean = run / CLEAN_DIRECTORY
     config = load_config(Path(args.config) if args.config else None)
-    packages = [Path(raw).resolve() for raw in args.package]
+    packages = [canonical_path(raw, config.get("drive_mappings")) for raw in args.package]
     assets = [asset for package in packages for asset in load_json(package / "审计记录/package-manifest.json")["assets"]]
     routes = load_json(build / "routes.json")
     docs = {doc["doc_id"]: doc for doc in load_jsonl(build / "docs.jsonl")}

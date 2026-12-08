@@ -35,7 +35,7 @@ from build_progress import (PIPELINE_CHECKPOINT, RECEIPT_PATH, VERIFY_REPORT, ba
                             package_input_digests, routing_inputs)
 from extract_blocks import (AUDIO_FILES, DESIGN_FILES, DRAWING_MAX_PAGES, DRAWING_NAME, NOT_DRAWING,
                             PICTURE_FILES, VIDEO_FILES, configured_route, format_pairs, is_catalog)
-from kb_common import (BUILD_DIRECTORY, MANIFEST_NAME, TRIAGE_NAME, file_extension,
+from kb_common import (BUILD_DIRECTORY, MANIFEST_NAME, TRIAGE_NAME, canonical_path, file_extension,
                        load_config, load_json, load_jsonl, long_path, remaining_ocr_pages,
                        run_lock, unapproved_d, write_json, write_text)
 from mineru_client import probe as probe_mineru
@@ -1140,8 +1140,8 @@ def main() -> int:
         return 3
 
     if args.command == "plan":
-        packages = [Path(p).resolve() for p in args.package]
         config = load_config(Path(args.config).resolve()) if args.config else {}
+        packages = [canonical_path(p, config.get("drive_mappings")) for p in args.package]
         data = build_stage1_plan(packages, out, config)
         if args.json:
             print(json.dumps(data, ensure_ascii=False, indent=2))
@@ -1167,8 +1167,10 @@ def main() -> int:
         return 0
 
     if args.command == "resume-full":
-        vault_path = Path(args.vault).resolve() if args.vault else None
-        result = resume_full_from_fast(out, Path(args.config).resolve(), args.approved_by, args.fallback_mineru, vault=vault_path)
+        cfg_path = Path(args.config).resolve()
+        dm = load_config(cfg_path).get("drive_mappings") if cfg_path.is_file() else None
+        vault_path = canonical_path(args.vault, dm) if args.vault else None
+        result = resume_full_from_fast(out, cfg_path, args.approved_by, args.fallback_mineru, vault=vault_path)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
@@ -1186,9 +1188,10 @@ def main() -> int:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
 
-    packages = [Path(p).resolve() for p in args.package]
     cfg = Path(args.config).resolve() if args.config else None
-    vault = Path(args.vault).resolve() if args.vault else None
+    dm = load_config(cfg).get("drive_mappings") if cfg and cfg.is_file() else None
+    packages = [canonical_path(p, dm) for p in args.package]
+    vault = canonical_path(args.vault, dm) if args.vault else None
     st = detect_status(out, packages, cfg, vault)
     print(json.dumps(st, ensure_ascii=False, indent=2))
     return 0

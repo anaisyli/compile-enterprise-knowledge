@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from kb_common import BUILD_DIRECTORY, MANIFEST_NAME, load_json, long_path, run_lock, sha256_file, short_hash, write_json
+from kb_common import BUILD_DIRECTORY, MANIFEST_NAME, canonical_path, load_json, long_path, run_lock, sha256_file, short_hash, write_json
 from layout import ordered_text
 from source_fidelity import literal_dimensions
 from office import ConversionError, convert_office, disable as disable_office, self_test as office_self_test
@@ -577,7 +577,7 @@ def main() -> int:
     allowed = set(load_json(gate_path)["allowed"]) if gate_path.is_file() else None
     jobs = []
     for raw in args.package:
-        package = Path(raw).resolve()
+        package = canonical_path(raw)
         for asset in load_json(package / MANIFEST_NAME)["assets"]:
             if not wanted(asset):
                 continue
