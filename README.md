@@ -196,6 +196,8 @@
    python scripts/check_tools.py
    ```
    > 若 Codex 沙盒拦截 LibreOffice，改用本机终端或非沙盒方式运行提取；临时应急也可把 `.xls/.doc/.ppt` 另存为 `.xlsx/.docx/.pptx` 再放入初筛包。
+   >
+   > Windows 上若自检显示 PyMuPDF 已安装但加载失败（`DLL load failed`），通常是「智能应用控制」拦截了它（不是每台电脑都开着）：Windows 安全中心 → 应用和浏览器控制 → 智能应用控制设置 → 选「关闭」，再重跑自检。
 
 ### 2. MinerU API Token 配置（推荐，免费额度，适合规整 PDF / 扫描件）
 

@@ -27,7 +27,7 @@ description: 编译并维护两层企业 Obsidian 知识库（来源层净化原
 
 ## 先确认输入
 
-- 每台电脑第一次用、或换了运行环境（比如在 Codex 的沙盒里）时，先运行 `python scripts/check_tools.py`。它会真的用 LibreOffice 转换一个小表格，看 pypdf、PyMuPDF 在不在，按输出里的 `fix` 处理。LibreOffice 在沙盒里转不了时，用不受沙盒限制的方式运行提取这一步；实在不行，把 .xls/.doc/.ppt 另存为 .xlsx/.docx/.pptx 再放进初筛包。
+- 每台电脑第一次用、或换了运行环境（比如在 Codex 的沙盒里）时，先运行 `python scripts/check_tools.py`。它会真的用 LibreOffice 转换一个小表格，真的导入 pypdf、PyMuPDF 并用 PyMuPDF 渲染一页，按输出里的 `fix` 处理。向用户汇报自检结果时，用 ✅ 成功 / ❌ 失败 的表格逐项列出，失败项放最前面并加粗写清用户要做什么，不要只说“自检通过”。Windows 上 PyMuPDF 已安装却加载失败（`DLL load failed`）时，通常是「智能应用控制」拦截：帮用户打开 Windows 安全中心的「应用和浏览器控制」页面（`windowsdefender://appbrowser`），一步步提醒用户点「智能应用控制设置」→ 选「关闭」，用户回复“好了”后重跑自检；不要自己去改系统安全设置，也不要换 PDF 库绕过；还不行就让用户先找知识库专员。LibreOffice 在沙盒里转不了时，用不受沙盒限制的方式运行提取这一步；实在不行，把 .xls/.doc/.ppt 另存为 .xlsx/.docx/.pptx 再放进初筛包。
 
 - 输入只需要 `verify_package.py` 通过的初筛包。流水线会自己从包里提取文字，并先核对哈希。读 PDF 建议 `python -m pip install pymupdf pypdf`：有 PyMuPDF 时画册和 PPT 按版面分栏读，款号不会跑到别款旁边，每页还附原页图（PPT 的幻灯片截图还要 LibreOffice，没有时只缺截图、文字照读）；只有 pypdf 时按存储顺序读，卡片上会提示可能错位。读 `.xls`/`.doc`/`.ppt` 需要 LibreOffice。手上有 `_working/text` 时，可以用 `--text-dir` 复用。
 - 用户给的是没筛选过的文件夹时，不要绕过筛选：装了 prepare-seo-knowledge-materials 就先用它筛，没装就告诉用户要先筛。流水线也会拒绝非初筛包。后来补充的资料同样先筛成小初筛包，再叠加 `--package`。
