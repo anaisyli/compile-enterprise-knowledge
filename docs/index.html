@@ -922,7 +922,7 @@
           </a>
           <div class="flow-back-note">
             🔁 步骤 4 回传客户 <code>JSON / CSV</code> 后使用 <code>--from guard</code> 回到步骤 3 刷新正式知识库；<br />
-            📧 <strong>业务员带回的邮箱初筛包</strong>：解压放在 <a href="#skill-3"><code>K:\SEO-Runs\&lt;项目&gt;\02_邮箱初筛包*\</code></a>（与 <code>02_初筛记录</code> 平级，不要放进 <code>原始资料\</code>），建库时一起叠加即可；<br />
+            📧 <strong>业务员带回的邮箱初筛包</strong>：直接放进客户 <code>原始资料\</code> 文件夹里（文件夹或 <code>.zip</code> 都行），程序会自动识别隔离并合并进知识库；<br />
             ⚡ <strong>多项目批量通道</strong>：手头有 <strong>≥ 3 个项目</strong>需要批量建库时，直接从第 2 步之后改走 <a href="#batch-kb"><strong>batch-kb 批量建库通道</strong></a>（原位轻量初筛 + 批量建库，离线勾选一次后达标库自动发布到共享盘 <code>知识库\&lt;分组&gt;\</code>）。
           </div>
         </div>
@@ -1398,23 +1398,18 @@
           <strong>优化师不再需要安装或运行单独的初筛 Skill：</strong>客户直接提供的资料统一由下方 <code>compile-enterprise-knowledge</code> 内置的<strong>原位轻量初筛</strong>一步完成（不复制整包原件，只生成轻量的 <code>初筛清单.csv</code> + <code>初筛说明.md</code>）。
         </div>
 
-        <h3>1. 共享盘三处标准目录（只需放好客户原始资料，其余自动建）</h3>
+        <h3>1. 共享盘标准目录（只需把资料全放进 <code>原始资料</code>，其余自动建）</h3>
         <div class="prompt-box">
           <div class="prompt-bar"><span>共享盘标准目录结构（无需提前手工建空文件夹）</span></div>
-          <pre>K:\原始资料\&lt;项目&gt;\                   ← 客户直接给的原件（全程只读不改；后续补充放日期子文件夹如 20261209补充\）
+          <pre>K:\原始资料\&lt;项目&gt;\                   ← 客户给的原件 + 业务员带回的邮箱初筛包（文件夹或 .zip），全放这里！
 K:\SEO-Runs\&lt;项目&gt;\                  ← 项目工作档案（程序自动沿用已有文件夹或自动新建）
-  ├── 02_初筛记录\                   ← 新流程自动生成：初筛清单.csv、初筛说明.md、“打开原件”快捷方式
-  └── 02_邮箱初筛包-20261209\        ← 【重点】业务员线下从客户邮箱带回的初筛包，平级放在这里！
+  └── 02_初筛记录\                   ← 新流程自动生成：初筛清单.csv、初筛说明.md、“打开原件”快捷方式
 K:\SEO-Runs\_批量建库记录\           ← 批量建库的确认网页与汇总报告（程序自动建）
 K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian 知识库（程序自动建）</pre>
         </div>
 
-        <h3>2. 业务员带回的「邮箱初筛包」放在哪、怎么用？</h3>
-        <ul>
-          <li><strong>推荐存放位置</strong>：解压后放在 <code>K:\SEO-Runs\&lt;项目&gt;\</code> 下面，<strong>与 <code>02_初筛记录\</code> 平级</strong>（如 <code>K:\SEO-Runs\深圳伟创\02_邮箱初筛包-20261209\</code>）。</li>
-          <li><strong>混放也能自动兜底（不用担心放错）</strong>：如果优化师在本机不方便分开放，直接把已有初筛包（无论是文件夹还是没解压的 <code>02_初筛包.zip</code>）放进了客户原始资料文件夹里，程序会自动认出它是初筛包——<strong>不会误扫里面的 <code>E-排除\</code> 和清单文件</strong>，建库时会自动一起合并进知识库；若里面混进了已有的 Obsidian 知识库文件夹也会自动跳过。</li>
-          <li><strong>怎么并进知识库</strong>：分开放时用下方 <strong>叠加邮箱初筛包 Prompt</strong>；混放在原始资料里时，直接按常规单路径建库即可自动并入。</li>
-        </ul>
+        <h3>2. 业务员带回的「邮箱初筛包」放哪？</h3>
+        <p><strong>直接放进 <code>K:\原始资料\&lt;项目&gt;\</code>（或优化师本机的项目资料文件夹）里面就行</strong>，不管是解压后的文件夹还是 <code>02_初筛包.zip</code> 都可以。程序扫描时会自动认出它是初筛包——绝不会误扫里面的 <code>E-排除\</code> 和清单文件，建库时自动一起合并进知识库；若里面不小心混进了已有的 Obsidian 知识库文件夹也会自动跳过。</p>
       </section>
 
       <!-- Skill 4 -->
@@ -1593,12 +1588,8 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
                 <td><div class="prompt-cell"><pre class="inline-tpl" data-template="把 &lt;知识库路径&gt; 里暂缓的画册、看图核对和待办治理补全（kb_next.py resume-full）。">把 &lt;知识库路径&gt; 里暂缓的画册、看图核对和待办治理补全（kb_next.py resume-full）。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
               </tr>
               <tr>
-                <td><strong>客户补发新资料（无需另做补充包）</strong></td>
-                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="我已把新资料放进 &lt;原始资料路径&gt;\日期补充\，请重新扫描 02_初筛记录 并增量更新 &lt;知识库路径&gt; 发布。">我已把新资料放进 &lt;原始资料路径&gt;\日期补充\，请重新扫描 02_初筛记录 并增量更新 &lt;知识库路径&gt; 发布。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
-              </tr>
-              <tr>
-                <td><strong>补并业务员的邮箱初筛包</strong></td>
-                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="把 K:\SEO-Runs\&lt;项目名&gt;\02_邮箱初筛包-日期 叠加进 &lt;知识库路径&gt; 重跑发布。">把 K:\SEO-Runs\&lt;项目名&gt;\02_邮箱初筛包-日期 叠加进 &lt;知识库路径&gt; 重跑发布。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+                <td><strong>补并新资料 / 邮箱初筛包</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="我已把新资料（或邮箱初筛包）放进 &lt;原始资料路径&gt;\，请重新扫描 02_初筛记录 并增量更新 &lt;知识库路径&gt; 发布。">我已把新资料（或邮箱初筛包）放进 &lt;原始资料路径&gt;\，请重新扫描 02_初筛记录 并增量更新 &lt;知识库路径&gt; 发布。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
               </tr>
               <tr>
                 <td><strong>回填客户确认回复</strong></td>
@@ -1681,7 +1672,7 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
               </tr>
               <tr>
                 <td><strong>共享盘 <code>SEO-Runs\</code></strong></td>
-                <td>各项目 <code>02_初筛记录\</code>（登记表、说明、硬链接快捷方式）、业务员带回的 <code>02_邮箱初筛包*\</code>（平级存放），以及 <code>_批量建库记录\</code></td>
+                <td>各项目 <code>02_初筛记录\</code>（登记表、说明、硬链接快捷方式）以及 <code>_批量建库记录\</code></td>
                 <td>体积极小；与 <code>原始资料\</code> 同盘通过硬链接一键打开原件，不占双份空间</td>
               </tr>
               <tr>
@@ -2090,7 +2081,7 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
         <ul class="redline-list">
           <li><strong>1. 资料收集清单（Skill 1）</strong>：优先用 <strong>Codex</strong> 生成，生成后务必用 <strong>ChatGPT</strong> 审核一遍再发客户。</li>
           <li><strong>2. 缺口体检报告（Skill 2）</strong>：可在 <strong>WorkBuddy</strong> 上运行，生成的网页报告仅限内部查看，不要直接外发客户；遇到报错或不准随时反馈知识库专员。</li>
-          <li><strong>3. 邮箱初筛包与已有初筛包存放</strong>：推荐放在 <code>K:\SEO-Runs\&lt;项目&gt;\</code> 下与 <code>02_初筛记录\</code> 平级（如 <code>02_邮箱初筛包-20261209\</code>）；即使不方便分开放、直接混放在原始资料目录里（含 <code>.zip</code>），程序也会自动识别隔离（绝不误扫 <code>E-排除\</code>）并在建库时自动并入。</li>
+          <li><strong>3. 邮箱初筛包与已有初筛包存放</strong>：不管是客户直接给的资料还是业务员带回来的邮箱初筛包（文件夹或 <code>.zip</code>），全部直接放进 <code>K:\原始资料\&lt;项目&gt;\</code>（或本机项目资料文件夹）即可，程序会自动识别隔离（绝不误扫 <code>E-排除\</code>）并自动并入知识库。</li>
           <li><strong>4. 原位轻量初筛 + 全量建库与维护（Skill 3）</strong>：客户授权资料直接用 <code>compile-enterprise-knowledge</code> 内置轻量初筛（不复制原件），<strong>最少只给 1 个原始资料路径</strong>即可自动推导同盘 <code>SEO-Runs</code> 与 <code>知识库</code> 目录；走 <code>kb_next.py</code> 磁盘断点 + Agent 自定节奏，<strong>不用手填运行目录</strong>；API Token/Key <strong>绝不粘贴进 AI 对话框</strong>；长期只存<strong>原始资料 + 初筛记录 + 知识库</strong>，临时运行目录必须留在<strong>本机本地硬盘</strong>，发布后随时可删；<strong>不要手改自动生成的整理页</strong>。</li>
           <li><strong>5. 离线决策网页（Skill 4）</strong>：严格区分<strong>内部决策页</strong>（<code>内部决策/</code>，严禁发给客户）和<strong>客户确认页</strong>（<code>交付客户/</code>，只发这唯一 HTML；若邮箱拦截 <code>.html</code>，走公司允许的传输方式，<strong>不要擅自公网托管</strong>）；内部导出 <code>governance-decisions.json</code> 先预演再回填（支持 <code>undo</code>）；客户页发出后标 <code>cus-sent</code> 并留存当次 HTML 修订版，回收 JSON/CSV 先 <code>--dry-run</code> 预演再正式回填刷新。</li>
           <li><strong>6. 写作 Skill 接入与写作（第 5 步）</strong>：每个写作 Skill 只需接入一次（指向 <code>writer-guide.md</code>）；接入后先试写 2 篇测试并微调自家写作 Skill 提示词，若需优化知识库调用逻辑随时反馈知识库专员统一修改；过程文件落盘在 <code>04_文章任务/10_写作记录/</code>，不要混进最终文章交付包。</li>
