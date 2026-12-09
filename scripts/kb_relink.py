@@ -24,8 +24,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from kb_common import (MANIFEST_NAME, SCREEN_CSV, asset_file, canonical_path, has_file, is_package, is_screen_record,
-                       load_json, load_package, path_uri, sha256_file, write_json)
+from kb_common import (MANIFEST_NAME, SCREEN_CSV, SCREEN_SETTINGS, asset_file, canonical_path, has_file, is_package,
+                       is_screen_record, load_json, load_package, path_uri, sha256_file, write_json)
 from publish_vault import ARCHIVE, PROJECT_INFO, RECEIPT, normalized_hash
 from render_kb import ALIAS_FOLDER, NAME_MAP_CSV
 
@@ -208,13 +208,52 @@ def keep_receipt(vault: Path, changed: list[str], dry_run: bool) -> None:
     write_json(path, receipt)
 
 
+def replace_record_prefixes(package: Path, rules: list[tuple[str, str]], dry_run: bool) -> dict[str, str]:
+    """Update roots in 初筛设置.json when the shared folder or server moved."""
+    if not rules or not is_screen_record(package):
+        return {}
+    settings_path = package / SCREEN_SETTINGS
+    settings = load_json(settings_path)
+    roots = dict(settings.get("roots") or {})
+    updated: dict[str, str] = {}
+    for alias, raw_root in roots.items():
+        norm_root = raw_root.rstrip("\\/")
+        for old_pre, new_pre in rules:
+            old_clean = old_pre.rstrip("\\/")
+            new_clean = new_pre.rstrip("\\/")
+            if norm_root.casefold() == old_clean.casefold():
+                new_val = new_clean
+            elif norm_root.casefold().startswith((old_clean + "\\").casefold()) or norm_root.casefold().startswith((old_clean + "/").casefold()):
+                new_val = new_clean + norm_root[len(old_clean):]
+            else:
+                continue
+            new_val = str(canonical_path(new_val))
+            if new_val != raw_root:
+                roots[alias] = new_val
+                updated[alias] = f"{raw_root} -> {new_val}"
+            break
+    if updated and not dry_run:
+        settings["roots"] = roots
+        write_json(settings_path, settings)
+    return updated
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Point a copied vault at the package's new place.")
     parser.add_argument("--vault", required=True, help="Knowledge-base project folder")
     parser.add_argument("--package", action="append", default=[], help="Where the package is now; repeat for several")
+    parser.add_argument("--replace-prefix", action="append", default=[],
+                        help="Move 初筛设置.json source roots when the share moved: OLD_PREFIX=NEW_PREFIX (repeatable)")
     parser.add_argument("--dry-run", action="store_true", help="Only say what would change")
     parser.add_argument("--check", action="store_true", help="Only check that every link opens here; change nothing")
     args = parser.parse_args()
+    prefix_rules: list[tuple[str, str]] = []
+    for item in args.replace_prefix:
+        if "=" not in item:
+            parser.error("--replace-prefix 格式应为 旧前缀=新前缀")
+        old_pre, new_pre = item.split("=", 1)
+        if old_pre.strip() and new_pre.strip():
+            prefix_rules.append((old_pre.strip(), new_pre.strip()))
     vault = canonical_path(args.vault)
     if args.check:
         report = check_links(vault)
@@ -226,6 +265,11 @@ def main() -> int:
     for package in packages:
         if not is_package(package):
             raise SystemExit(f"{package} 不是初筛包或初筛记录目录（没有 {MANIFEST_NAME}，也没有 {SCREEN_CSV}）")
+    roots_updated: dict[str, dict[str, str]] = {}
+    for package in packages:
+        changes = replace_record_prefixes(package, prefix_rules, args.dry_run)
+        if changes:
+            roots_updated[str(package)] = changes
     state = vault / STATE_RUN_INFO
     old = load_json(state).get("packages", []) if state.is_file() else []
     if not old:
@@ -240,7 +284,8 @@ def main() -> int:
     record_place(vault, pairs, args.dry_run)
     keep_receipt(vault, changed, args.dry_run)
     report = {"packages": {old_path: str(new) for old_path, new in pairs.items()}, "pages_relinked": len(changed),
-              "originals_linked": aliases, "problems": problems[:10], "dry_run": args.dry_run}
+              "originals_linked": aliases, "problems": problems[:10], "dry_run": args.dry_run,
+              **({"roots_updated": roots_updated} if roots_updated else {})}
     if not args.dry_run:
         report["check"] = check_links(vault)
     print(json.dumps(report, ensure_ascii=False, indent=2))

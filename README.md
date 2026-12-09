@@ -30,9 +30,9 @@
 | **阶段 4：自动消化待办 + 双网页** | Agent 自动消化全部可判定的 CUS / MAT / ANM 与待审 D 类，并配合 [customer-confirmation-webpage](https://github.com/anaisyli/customer-confirmation-webpage) **同时生成内部待办决策网页 HTML 和客户确认网页 HTML**（未装该 Skill 时降级输出文字清单与 CSV/JSON） | 内部网页勾选回填（如有）；把客户网页发给客户 |
 | **阶段 5：整理正式知识与发布** | 按主题逐个写整理页并落盘 + 速查卡 + 独立子 Agent 抽样通读 + 发布进 Obsidian + 输出最终《未处理 / 特殊文件清点》 | **收库上线**，开始写文章 |
 
-**开工建库 Prompt（直接给原始资料目录即可，不用先复制初筛包；也不用填运行目录）：**
+**开工建库 Prompt（最少只需给 1 个原始资料路径，初筛记录和知识库位置会自动按同盘默认推导并建好）：**
 ```text
-用 compile-enterprise-knowledge 把原始资料 <原始资料路径>（初筛记录放 <SEO-Runs/<项目>/02_初筛记录>）建成知识库，官网是 https://www.example.com（没有官网可不写），发布到 <知识库路径>。
+用 compile-enterprise-knowledge 帮我给 <原始资料路径> 建知识库（官网：https://www.example.com ，没有可不写）。
 ```
 
 **急着写文章？快车道极简版（MVP）Prompt：**

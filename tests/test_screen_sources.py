@@ -544,6 +544,52 @@ class ScreenSourcesTests(unittest.TestCase):
             info_md = (vault_root / "P-907_测试公司知识库/01_工作台/10_项目基础信息.md").read_text(encoding="utf-8")
             self.assertIn("- 官网：无", info_md)
 
+    def test_kb_relink_replace_prefix_for_share_migration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old_share = root / "old_share"
+            new_share = root / "new_share"
+            old_raw = old_share / "原始资料/甲公司"
+            new_raw = new_share / "原始资料/甲公司"
+            old_rec = old_share / "SEO-Runs/甲公司/02_初筛记录"
+            new_rec = new_share / "SEO-Runs/甲公司/02_初筛记录"
+
+            write_file(old_raw / "产品/手册.txt", "Model A100 specs.")
+            self.assertEqual(run_cli("scan", "--source", str(old_raw), "--record", str(old_rec),
+                                     "--project-id", "P-908", "--company", "甲公司")[0], 0)
+
+            # Simulate moving the entire share folder to new_share.
+            import shutil
+            shutil.copytree(old_raw, new_raw)
+            shutil.copytree(old_rec, new_rec)
+            # Create minimal vault & alias reference pointing to old_rec.
+            vault = new_share / "知识库/P-908_甲公司知识库"
+            (vault / "05_数据与审核/70_构建状态").mkdir(parents=True)
+            (vault / "05_数据与审核/70_构建状态/run-info.json").write_text(
+                json.dumps({"packages": [str(old_rec)]}, ensure_ascii=False), encoding="utf-8"
+            )
+            (new_rec / "审计记录/知识库文件对照.csv").write_text(
+                "知识库名字,知识库位置,初筛包里的位置（原名）,初筛类别,去向,资料编号\n"
+                "产品资料-手册,02_源资料/10_净化原文/产品资料/产品资料-手册.md,产品/手册.txt,A,入库,id1\n",
+                encoding="utf-8-sig",
+            )
+            page = vault / "02_源资料/10_净化原文/产品资料/产品资料-手册.md"
+            page.parent.mkdir(parents=True)
+            old_uri = kb_common.path_uri(old_rec / "审计记录/按知识库名字/产品资料-手册.txt")
+            page.write_text(f"# 产品资料-手册\n\n[打开原件]({old_uri})\n", encoding="utf-8")
+
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS / "kb_relink.py"),
+                 "--vault", str(vault), "--package", str(new_rec),
+                 "--replace-prefix", f"{old_share}={new_share}"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+            settings_after = kb_common.load_json(new_rec / kb_common.SCREEN_SETTINGS)
+            self.assertEqual(Path(settings_after["roots"]["R1"]), new_raw)
+            self.assertTrue((new_rec / "审计记录/按知识库名字/产品资料-手册.txt").is_file())
+            self.assertTrue(os.path.samefile(new_raw / "产品/手册.txt", new_rec / "审计记录/按知识库名字/产品资料-手册.txt"))
+
 
 if __name__ == "__main__":
     unittest.main()
