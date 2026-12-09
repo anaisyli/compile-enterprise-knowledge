@@ -672,12 +672,39 @@ class ScreenSourcesTests(unittest.TestCase):
             self.assertEqual(len(settings["embedded_packages"]), 2)
             self.assertIn("自动发现的已有初筛包（2 个）", (rec / "初筛说明.md").read_text(encoding="utf-8"))
 
+            decisions = root / "screen-decisions.jsonl"
+            decisions.write_text(json.dumps({"item_id": zip_row["item_id"], "decision": "E",
+                "reason_code": "reviewed", "reason_note": "保留为独立包"}) + "\n", encoding="utf-8")
+            self.assertEqual(run_cli("apply", "--record", str(rec), "--decisions", str(decisions))[0], 0)
+            code, output = run_cli("scan", "--source", str(src), "--record", str(rec),
+                                   "--project-id", "P-909", "--company", "测试科技")
+            self.assertEqual(code, 0, output)
+            self.assertEqual(json.loads(output)["embedded_packages"], 2)
+            self.assertEqual({r["relpath"] for r in kb_common.read_screen_rows(rec)}, rels)
+
             # Passing ONLY --package <record> automatically merges raw doc + both embedded packages' A docs & C points.
             cfg = root / "kb-config.json"
             cfg.write_text(json.dumps({
                 "project_id": "P-909", "company": "测试科技",
                 "own_terms": ["测试科技"], "sample_review": False, "build_stage": "sources_only",
             }, ensure_ascii=False), encoding="utf-8")
+
+            # Verify kb_next resume (detect_status) expands embedded packages consistently with plan & stays past stage1.
+            def run_next(*argv: str) -> dict:
+                res = subprocess.run(
+                    [sys.executable, str(SCRIPTS / "kb_next.py"), *argv],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                )
+                self.assertEqual(res.returncode, 0, res.stdout + "\n" + res.stderr)
+                return json.loads(res.stdout)
+
+            plan_data = run_next("plan", "--package", str(rec), "--out", str(out_dir), "--config", str(cfg), "--json")
+            self.assertEqual(len(plan_data["packages"]), 3)
+            run_next("apply-plan", "--out", str(out_dir), "--config", str(cfg),
+                     "--approved-by", "测试员", "--evidence", "同意，按推荐开跑")
+            resumed = run_next("status", "--package", str(rec), "--out", str(out_dir), "--config", str(cfg))
+            self.assertEqual(resumed["stage"], "stage2_extract", resumed)
+
             proc = subprocess.run(
                 [sys.executable, str(SCRIPTS / "run_pipeline.py"),
                  "--package", str(rec), "--out", str(out_dir), "--config", str(cfg)],

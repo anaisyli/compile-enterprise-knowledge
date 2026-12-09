@@ -739,7 +739,14 @@ def scan(args: argparse.Namespace) -> int:
         if item["asset_kind"] != "archive" or (item.get("decided_by") in {"agent", "human"} and item_id in archives.registry
                                                and archives.registry[item_id].get("sha256") == sha):
             if item["asset_kind"] == "archive" and archives.registry.get(item_id, {}).get("unpacked_to"):
-                if item.get("reason_code") != "embedded_package_archive":
+                entry = archives.registry[item_id]
+                if entry.get("outcome", {}).get("reason_code") == "embedded_package_archive":
+                    for member in entry["members"]:
+                        name = member["relpath"]
+                        if name.casefold() == MANIFEST_NAME.casefold() or name.casefold().endswith("/" + MANIFEST_NAME.casefold()):
+                            prefix = name[:-len(MANIFEST_NAME)].rstrip("/")
+                            archives.embedded_packages.append(record / SCREEN_UNPACKED / entry["unpacked_to"] / prefix)
+                else:
                     members = archives.registry[item_id]["members"]
                     unpacked += 1
                     add_members(rows, order, seen, item_id, archives.registry[item_id]["unpacked_to"], members, record, rules, shas, cache)

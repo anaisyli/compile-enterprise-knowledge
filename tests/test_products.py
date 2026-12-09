@@ -34,12 +34,12 @@ class ProductTests(unittest.TestCase):
         media("m3", f"{BASE}/LED显示屏/LED显示分类图片/outdoor led/3.jpg", id="img-3333333333333333.jpg"),
         media("m4", f"{BASE}/LED显示屏/出货图片/4.jpg", id="img-4444444444444444.jpg"),
         media("m5", f"{BASE}/广告机/Wall mounted Digital Signage/介绍.mp4", kind="video"),
-        media("m6", "视领网页图片/页面图片/Healthcare Solution-Smart Board Manufacturer Smartline/6.jpg", id="img-6666666666666666.jpg"),
-        media("m7", "视领网页图片/页面图片/About Us-Smart Board Manufacturer Smartline/7.jpg"),
-        media("m8", "视领网页图片/页面图片/Factory Tour-Smart Board Manufacturer Smartline/8.jpg"),
-        media("m9", "视领网页图片/页面图片/Mini LED Smart Screen-Smartline/9.jpg"),
-        media("m10", "视领网页图片/页面图片/OPS-Smartline/10.jpg"),
-        media("m11", "视领网页图片/页面图片/Education Solution-Smart Board Manufacturer Smartline/11.jpg"),
+        media("m6", "示例甲网页图片/页面图片/Healthcare Solution-Smart Board Manufacturer Smartline/6.jpg", id="img-6666666666666666.jpg"),
+        media("m7", "示例甲网页图片/页面图片/About Us-Smart Board Manufacturer Smartline/7.jpg"),
+        media("m8", "示例甲网页图片/页面图片/Factory Tour-Smart Board Manufacturer Smartline/8.jpg"),
+        media("m9", "示例甲网页图片/页面图片/Mini LED Smart Screen-Smartline/9.jpg"),
+        media("m10", "示例甲网页图片/页面图片/OPS-Smartline/10.jpg"),
+        media("m11", "示例甲网页图片/页面图片/Education Solution-Smart Board Manufacturer Smartline/11.jpg"),
     ]
 
     def test_products_come_from_the_product_folders_and_solutions_from_their_names(self) -> None:

@@ -959,6 +959,7 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
         if not known_packages and plan_digest:
             known_packages = load_json(plan_path).get("packages")
         packages = [Path(path) for path in (known_packages or [])]
+    packages = expand_packages(packages, config.get("drive_mappings"))
     manifests = package_digests(packages)
     package_inputs = package_input_digests(packages)
     confirmed_any = any(isinstance(v, dict) and v.get("status") == CONFIRMED for k, v in decisions.items() if not k.startswith(FILE_PREFIX))

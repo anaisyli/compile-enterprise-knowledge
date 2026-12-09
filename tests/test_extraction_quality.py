@@ -37,7 +37,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(title("外设考试资料.docx", path="B/产品/培训资料/外设考试资料.docx"), "内部资料-外设考试资料")
         self.assertEqual(title("自助终端常见问题.docx", path="B/产品/培训资料/自助终端常见问题.docx"), "内部资料-自助终端常见问题")
         self.assertEqual(title("SLINVUE-品牌故事.docx"), "公司介绍-SLINVUE-品牌故事")
-        self.assertEqual(title("页面文本.txt", path="A/视领网页图片/Touch Table-Smartline/页面文本.txt"), "官网页面-Touch Table-Smartline")
+        self.assertEqual(title("页面文本.txt", path="A/示例甲网页图片/Touch Table-Smartline/页面文本.txt"), "官网页面-Touch Table-Smartline")
         self.assertEqual(title("43寸双面吊挂广告机-3568D.docx", path="D/产品/广告机/双面吊挂/43寸双面吊挂广告机-3568D.docx"),
                          "产品资料-43寸双面吊挂广告机-3568D")
         self.assertEqual(title("Quotation 2026.xlsx"), "其他-Quotation 2026")

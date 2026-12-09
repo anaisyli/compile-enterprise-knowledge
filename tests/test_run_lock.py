@@ -62,7 +62,7 @@ class RunLockTests(unittest.TestCase):
     def test_d_review_collect_exits_3_and_leaves_the_config_alone(self) -> None:
         self.hold(self.holder.pid)
         config = self.root / "kb-config.json"
-        config.write_text('{"company": "视领"}', encoding="utf-8")
+        config.write_text('{"company": "示例甲"}', encoding="utf-8")
         before = config.read_bytes()
         result = script("d_review.py", "collect", "--out", str(self.run), "--config", str(config))
         self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
@@ -115,7 +115,7 @@ class RunLockTests(unittest.TestCase):
         import run_pipeline
         package = self.fake_package()
         config = self.root / "kb-config.json"
-        config.write_text('{"company": "视领"}', encoding="utf-8")
+        config.write_text('{"company": "示例甲"}', encoding="utf-8")
         calls = []
 
         def fake_step(script: str, *arguments: str) -> int:
@@ -138,7 +138,7 @@ class RunLockTests(unittest.TestCase):
         import run_pipeline
         package = self.fake_package()
         config = self.root / "kb-config.json"
-        config.write_text('{"company": "视领"}', encoding="utf-8")
+        config.write_text('{"company": "示例甲"}', encoding="utf-8")
         calls = []
 
         def fake_step(script: str, *arguments: str) -> int:

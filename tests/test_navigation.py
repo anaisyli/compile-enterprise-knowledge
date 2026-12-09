@@ -299,12 +299,12 @@ class NavigationTests(unittest.TestCase):
     def test_path_uri_and_relink_handle_unc_shares_for_obsidian(self):
         from kb_common import path_uri
         from kb_relink import FILE_LINK, link_path
-        unc = Path("//100.115.130.127/onlytest1/SEO-Runs/test.pdf")
+        unc = Path("//192.0.2.10/example-share/SEO-Runs/test.pdf")
         uri = path_uri(unc)
-        self.assertTrue(uri.startswith("file:///%5C%5C100.115.130.127/"), uri)
+        self.assertTrue(uri.startswith("file:///%5C%5C192.0.2.10/"), uri)
         self.assertIsNotNone(FILE_LINK.fullmatch(uri))
-        self.assertEqual(link_path(uri), "//100.115.130.127/onlytest1/SEO-Runs/test.pdf")
-        self.assertEqual(link_path("file://100.115.130.127/onlytest1/SEO-Runs/test.pdf"), "//100.115.130.127/onlytest1/SEO-Runs/test.pdf")
+        self.assertEqual(link_path(uri), "//192.0.2.10/example-share/SEO-Runs/test.pdf")
+        self.assertEqual(link_path("file://192.0.2.10/example-share/SEO-Runs/test.pdf"), "//192.0.2.10/example-share/SEO-Runs/test.pdf")
 
     def test_html_table_expands_colspan_and_rowspan_into_every_covered_cell(self):
         from mineru_ocr import html_table

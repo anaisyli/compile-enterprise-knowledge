@@ -1441,7 +1441,7 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
         <div class="callout info">
           <strong>核心机制（最少只需给 1 个路径 + 全程只停 1 次确认）：</strong>
           <ul style="margin-bottom:0">
-            <li><strong>最少只给 1 个原始资料路径</strong>：如 <code>K:\原始资料\深圳伟创</code>，AI 自动按同盘默认推导并沿用/新建 <code>SEO-Runs\&lt;项目&gt;\02_初筛记录</code> 和 <code>知识库\</code>（不用复制多条长路径，也不用填运行目录 <code>--out</code>）。</li>
+            <li><strong>最少只给 1 个原始资料路径</strong>：如 <code>K:\原始资料\示例乙企业</code>，AI 自动按同盘默认推导并沿用/新建 <code>SEO-Runs\&lt;项目&gt;\02_初筛记录</code> 和 <code>知识库\</code>（不用复制多条长路径，也不用填运行目录 <code>--out</code>）。</li>
             <li><strong>阶段 0 轻量初筛不额外停顿</strong>：自动排除系统垃圾/程序/明显订单报价、压缩包五路零解压分流（仅含文档的解压到 <code>02_初筛记录\解压\</code>），合并进阶段 1 确认卡<strong>一次确认</strong>。</li>
             <li><strong>随时可断点续跑</strong>：如 AI 提示开新对话，或中途超时/断网，新开对话发“万能续跑 Prompt”，脚本从磁盘精确续跑，绝不重来。</li>
           </ul>
@@ -1485,10 +1485,10 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
               <div class="prompt-bar"><span>Prompt · 叠加业务员带回的「邮箱初筛包」一起建库 / 补进已有库</span><button type="button" class="copy-btn">复制</button></div>
               <pre data-template="用 compile-enterprise-knowledge 把下面两份资料合并建库（或叠加更新到已有知识库 &lt;知识库路径&gt;）：
 - 客户原始资料：&lt;原始资料路径&gt;（走原位轻量初筛，记录放同盘 SEO-Runs\&lt;项目名&gt;\02_初筛记录）
-- 业务员带回的邮箱初筛包：K:\SEO-Runs\&lt;项目名&gt;\02_邮箱初筛包-日期（作为叠加 --package 一并纳入，不要放进原始资料目录）
+- 业务员带回的邮箱初筛包：K:\原始资料\&lt;项目名&gt;\02_邮箱初筛包-日期（由轻量初筛自动识别并纳入建库）
 官网：https://www.example.com （没有可不写）">用 compile-enterprise-knowledge 把下面两份资料合并建库（或叠加更新到已有知识库 &lt;知识库路径&gt;）：
 - 客户原始资料：&lt;原始资料路径&gt;（走原位轻量初筛，记录放同盘 SEO-Runs\&lt;项目名&gt;\02_初筛记录）
-- 业务员带回的邮箱初筛包：K:\SEO-Runs\&lt;项目名&gt;\02_邮箱初筛包-日期（作为叠加 --package 一并纳入，不要放进原始资料目录）
+- 业务员带回的邮箱初筛包：K:\原始资料\&lt;项目名&gt;\02_邮箱初筛包-日期（由轻量初筛自动识别并纳入建库）
 官网：https://www.example.com （没有可不写）</pre>
             </div>
           </div>
@@ -1741,7 +1741,7 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
           <div class="prompt-bar"><span>Prompt · 多项目一键批量建库（发这 1 句就够了）</span><button type="button" class="copy-btn">复制</button></div>
           <pre data-template="使用 $batch-kb 帮我批量整理并建库：
 - 原始资料位置：&lt;原始资料路径&gt;（放着多个客户资料文件夹的总目录，如 K:\原始资料\批量测试-九组）
-- 知识库分组：&lt;可选，只写简短组名如 九组 或 联网test；不写就按同盘 知识库\ 自动沿用或默认新建&gt;
+- 知识库分组：&lt;可选，只写简短组名如 九组 或 示例库；不写就按同盘 知识库\ 自动沿用或默认新建&gt;
 - 我的名字：&lt;你的名字&gt;
 - 项目官网：&lt;有现成项目表就填表路径；没有或留空，AI 会自己找&gt;
 
@@ -1755,7 +1755,7 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
    - 未达标、建库失败或会覆盖较新共享库的项目保留在本地不动；
    - 全部结束后自动把 `batch-approval.json` 和《批量建库与发布报告》同步存进同盘 `SEO-Runs\_批量建库记录` 的同一批次文件夹里，并给我一份简明汇报，写清楚哪些已成功发布、哪些失败及具体原因。">使用 $batch-kb 帮我批量整理并建库：
 - 原始资料位置：&lt;原始资料路径&gt;（放着多个客户资料文件夹的总目录，如 K:\原始资料\批量测试-九组）
-- 知识库分组：&lt;可选，只写简短组名如 九组 或 联网test；不写就按同盘 知识库\ 自动沿用或默认新建&gt;
+- 知识库分组：&lt;可选，只写简短组名如 九组 或 示例库；不写就按同盘 知识库\ 自动沿用或默认新建&gt;
 - 我的名字：&lt;你的名字&gt;
 - 项目官网：&lt;有现成项目表就填表路径；没有或留空，AI 会自己找&gt;
 
