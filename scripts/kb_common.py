@@ -429,6 +429,29 @@ def is_package(package: Path) -> bool:
     return is_screen_record(package) or (Path(package) / MANIFEST_NAME).is_file()
 
 
+def expand_packages(raw_packages: list[str | Path], drive_mappings: dict[str, str] | None = None) -> list[Path]:
+    """Normalize package paths and auto-include any embedded legacy packages discovered in a screening record."""
+    result: list[Path] = []
+    seen: set[str] = set()
+
+    def add(path: Path) -> None:
+        key = os.path.normcase(str(path))
+        if key not in seen:
+            seen.add(key)
+            result.append(path)
+
+    for raw in raw_packages:
+        pkg = canonical_path(raw, drive_mappings)
+        add(pkg)
+        if is_screen_record(pkg):
+            settings = load_json(pkg / SCREEN_SETTINGS)
+            for emb in settings.get("embedded_packages") or []:
+                emb_path = canonical_path(emb, drive_mappings)
+                if (emb_path / MANIFEST_NAME).is_file():
+                    add(emb_path)
+    return result
+
+
 def asset_file(package: Path, asset: dict[str, Any]) -> Path:
     return Path(asset.get("file_root") or package) / asset["path"]
 

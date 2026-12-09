@@ -590,6 +590,112 @@ class ScreenSourcesTests(unittest.TestCase):
             self.assertTrue((new_rec / "审计记录/按知识库名字/产品资料-手册.txt").is_file())
             self.assertTrue(os.path.samefile(new_raw / "产品/手册.txt", new_rec / "审计记录/按知识库名字/产品资料-手册.txt"))
 
+    def test_embedded_legacy_package_folder_zip_and_vault_skip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "raw"
+            rec = root / "record"
+            out_dir = root / "run"
+
+            # 1. Normal raw file.
+            write_file(src / "公司简介.txt", "测试科技主营工业控制器研发与定制生产。")
+
+            # 2. Embedded unpacked legacy package inside raw dir (with A doc, C knowledge point, and E excluded file).
+            pkg1 = src / "销售给的邮箱初筛包"
+            a1_file = write_file(pkg1 / "A-原文保留/产品资料/邮箱规格.txt", "型号 K-800 支持 IP67 防护等级。")
+            e1_file = write_file(pkg1 / "E-排除/敏感报价.txt", "客户机密底价 USD 12.50")
+            c1_file = write_file(pkg1 / "C-知识点/来源文件/2026-01-01--mail.md", "常规交期为确认图纸后 15 个工作日。")
+            a1_sha = hashlib.sha256(a1_file.read_bytes()).hexdigest()
+            e1_sha = hashlib.sha256(e1_file.read_bytes()).hexdigest()
+            c1_sha = hashlib.sha256(c1_file.read_bytes()).hexdigest()
+            write_file(pkg1 / "审计记录/package-manifest.json", json.dumps({
+                "assets": [
+                    {"item_id": "mail-a1", "display_name": "邮箱规格.txt", "decision": "A", "resource_type": "product",
+                     "asset_kind": "document", "source_hash": a1_sha, "byte_size": a1_file.stat().st_size,
+                     "path": "A-原文保留/产品资料/邮箱规格.txt", "copy_status": "copied", "usable_as_fact": True,
+                     "pending_client_review": False, "pending_units": []},
+                    {"item_id": "mail-e1", "display_name": "敏感报价.txt", "decision": "E", "resource_type": "transaction",
+                     "asset_kind": "document", "source_hash": e1_sha, "byte_size": e1_file.stat().st_size,
+                     "path": "E-排除/敏感报价.txt", "copy_status": "copied", "usable_as_fact": False,
+                     "pending_client_review": False, "pending_units": []},
+                    {"item_id": "mail-c1", "display_name": "2026-01-01--mail.md", "decision": "C", "resource_type": "business_scenario",
+                     "asset_kind": "document", "source_hash": c1_sha, "byte_size": c1_file.stat().st_size,
+                     "path": "C-知识点/来源文件/2026-01-01--mail.md", "copy_status": "copied", "usable_as_fact": False,
+                     "pending_client_review": False, "pending_units": []},
+                ]
+            }, ensure_ascii=False))
+            write_file(pkg1 / "C-知识点/knowledge-points.jsonl", json.dumps({
+                "source_id": "mail-c1", "knowledge_id": "KP-001", "knowledge_point": "常规交期为确认图纸后 15 个工作日。",
+                "locator": "2026-01-01 邮件", "usable_as_fact": True, "pending_client_review": False, "scope": "general",
+            }, ensure_ascii=False) + "\n")
+
+            # 3. Embedded zipped legacy package inside raw dir.
+            z_a_bytes = "型号 K-900 采用 316L 不锈钢外壳。".encode("utf-8")
+            z_e_bytes = "不可入库合同金额 USD 99999".encode("utf-8")
+            z_manifest = json.dumps({
+                "assets": [
+                    {"item_id": "zmail-a1", "display_name": "压缩包内规格.txt", "decision": "A", "resource_type": "product",
+                     "asset_kind": "document", "source_hash": hashlib.sha256(z_a_bytes).hexdigest(),
+                     "byte_size": len(z_a_bytes), "path": "A-原文保留/产品资料/压缩包内规格.txt",
+                     "copy_status": "copied", "usable_as_fact": True, "pending_client_review": False, "pending_units": []},
+                    {"item_id": "zmail-e1", "display_name": "敏感合同.txt", "decision": "E", "resource_type": "finance",
+                     "asset_kind": "document", "source_hash": hashlib.sha256(z_e_bytes).hexdigest(),
+                     "byte_size": len(z_e_bytes), "path": "E-排除/敏感合同.txt",
+                     "copy_status": "copied", "usable_as_fact": False, "pending_client_review": False, "pending_units": []},
+                ]
+            }, ensure_ascii=False).encode("utf-8")
+            make_zip(src / "02_邮箱初筛包.zip", [
+                ("02_邮箱初筛包/审计记录/package-manifest.json", z_manifest),
+                ("02_邮箱初筛包/A-原文保留/产品资料/压缩包内规格.txt", z_a_bytes),
+                ("02_邮箱初筛包/E-排除/敏感合同.txt", z_e_bytes),
+            ])
+
+            # 4. Existing Obsidian vault accidentally placed inside raw dir -> must be skipped.
+            write_file(src / "P-909_旧知识库/05_数据与审核/70_构建状态/kb-config.json", '{"project_id": "P-909"}')
+            write_file(src / "P-909_旧知识库/03_正式知识/旧页面.md", "旧知识库正文")
+
+            before = snapshot(src)
+            code, out = run_cli("scan", "--source", str(src), "--record", str(rec),
+                                "--project-id", "P-909", "--company", "测试科技")
+            self.assertEqual(code, 0, out)
+            payload = json.loads(out)
+            self.assertEqual(payload["embedded_packages"], 2)
+            self.assertEqual(run_cli("check", "--record", str(rec))[0], 0)
+
+            rows = kb_common.read_screen_rows(rec)
+            rels = {r["relpath"] for r in rows}
+            # Only normal file + zip container row exist in CSV; E-excluded / manifest / vault files never leak into CSV.
+            self.assertEqual(rels, {"公司简介.txt", "02_邮箱初筛包.zip"})
+            zip_row = next(r for r in rows if r["relpath"] == "02_邮箱初筛包.zip")
+            self.assertEqual((zip_row["decision"], zip_row["reason_code"]), ("E", "embedded_package_archive"))
+            settings = kb_common.load_json(rec / kb_common.SCREEN_SETTINGS)
+            self.assertEqual(len(settings["embedded_packages"]), 2)
+            self.assertIn("自动发现的已有初筛包（2 个）", (rec / "初筛说明.md").read_text(encoding="utf-8"))
+
+            # Passing ONLY --package <record> automatically merges raw doc + both embedded packages' A docs & C points.
+            cfg = root / "kb-config.json"
+            cfg.write_text(json.dumps({
+                "project_id": "P-909", "company": "测试科技",
+                "own_terms": ["测试科技"], "sample_review": False, "build_stage": "sources_only",
+            }, ensure_ascii=False), encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS / "run_pipeline.py"),
+                 "--package", str(rec), "--out", str(out_dir), "--config", str(cfg)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+            self.assertEqual(snapshot(src), before)
+
+            build = out_dir / kb_common.BUILD_DIRECTORY
+            docs = kb_common.load_jsonl(build / "docs.jsonl")
+            names = {d.get("original_name") or d.get("title") for d in docs}
+            self.assertIn("公司简介.txt", names)
+            self.assertIn("邮箱规格.txt", names)
+            self.assertIn("压缩包内规格.txt", names)
+            self.assertNotIn("敏感报价.txt", names)
+            self.assertNotIn("敏感合同.txt", names)
+            self.assertTrue(any(d.get("origin") == "points" for d in docs))
+
 
 if __name__ == "__main__":
     unittest.main()

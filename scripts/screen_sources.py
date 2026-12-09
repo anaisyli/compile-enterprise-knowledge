@@ -69,6 +69,7 @@ REASON_LABELS = {
     "source_missing": "原文件已不在", "competitor": "竞品资料", "seo_ops": "SEO 运营资料", "internal_ops": "内部运营资料",
     "order_finance": "订单/发票/合同/付款", "quotation": "报价单/价格表", "encrypted_archive": "加密压缩包",
     "corrupt_archive": "压缩包损坏或超过解压上限", "nested_archive": "压缩包里的压缩包", "unsupported_archive": "本机解不开的压缩包",
+    "embedded_package_archive": "打包的旧初筛包（已自动识别并入）",
     "email_file": "邮件文件（改用 prepare 处理）", "unreadable": "读不了", "ambiguous": "拿不准", "quotation_spec_only": "规格只在报价单里",
 }
 
@@ -185,21 +186,61 @@ def skipped_link(path: str) -> bool:
         return True
 
 
-def walk(root: Path) -> list[tuple[str, int, int]]:
-    """(relative path with /, size, mtime_ns) of every file, not following links or junctions."""
+def _is_legacy_package_dir(path: str) -> bool:
+    return os.path.isfile(os.path.join(path, *MANIFEST_NAME.split("/")))
+
+
+def _is_screen_record_dir(path: str) -> bool:
+    return os.path.isfile(os.path.join(path, SCREEN_CSV)) and os.path.isfile(os.path.join(path, SCREEN_SETTINGS))
+
+
+def _is_vault_dir(path: str, name: str) -> bool:
+    if name == ".obsidian":
+        return True
+    return os.path.isfile(os.path.join(path, "05_数据与审核", "70_构建状态", "kb-config.json"))
+
+
+def scan_tree(root: Path) -> tuple[list[tuple[str, int, int]], list[Path], list[tuple[str, str]]]:
+    """Walk root without descending into embedded legacy packages, screen records, or Obsidian vaults.
+
+    Returns (files, embedded_packages, skipped_special_dirs).
+    """
     base = long_path(root)
     if not os.path.isdir(base):
         raise PathProblem(f"根目录不存在或打不开：{root}")
-    found = []
+    found: list[tuple[str, int, int]] = []
+    embedded: list[Path] = []
+    skipped_dirs: list[tuple[str, str]] = []
     for current, dirs, files in os.walk(base):
-        dirs[:] = sorted(d for d in dirs if not skipped_link(os.path.join(current, d)))
+        keep_dirs = []
+        for d in sorted(dirs):
+            full = os.path.join(current, d)
+            if skipped_link(full):
+                continue
+            rel_dir = Path(os.path.relpath(full, base)).as_posix()
+            if _is_legacy_package_dir(full):
+                embedded.append(root / rel_dir)
+                continue
+            if _is_screen_record_dir(full):
+                skipped_dirs.append((rel_dir, "已有初筛记录目录"))
+                continue
+            if _is_vault_dir(full, d):
+                skipped_dirs.append((rel_dir, "已有知识库目录"))
+                continue
+            keep_dirs.append(d)
+        dirs[:] = keep_dirs
         for name in sorted(files):
             full = os.path.join(current, name)
             if skipped_link(full):
                 continue
             stat = os.stat(full)
             found.append((Path(os.path.relpath(full, base)).as_posix(), stat.st_size, stat.st_mtime_ns))
-    return found
+    return found, embedded, skipped_dirs
+
+
+def walk(root: Path) -> list[tuple[str, int, int]]:
+    """(relative path with /, size, mtime_ns) of every file, not following links or junctions."""
+    return scan_tree(root)[0]
 
 
 def extension(name: str) -> str:
@@ -429,6 +470,7 @@ class Archives:
         self.seen_sets: dict[frozenset, str] = {}
         self.tool = seven_zip()
         self.crcs: dict[tuple[str, str], int] = {}
+        self.embedded_packages: list[Path] = []
 
     def crc_of(self, root: Path, relpath: str) -> int:
         stat = os.stat(long_path(root / relpath))
@@ -494,6 +536,32 @@ class Archives:
             return done("D", "corrupt_archive", f"文件数 {len(members)} 超过上限 {MAX_MEMBERS}" + note_tail)
         if any(m["size"] >= RATIO_MIN_BYTES and m["size"] > MAX_RATIO * max(m["compressed"], 1) for m in members):
             return done("D", "corrupt_archive", f"压缩比超过 {MAX_RATIO}，疑似压缩炸弹，没有解压" + note_tail)
+        # Detect a zipped legacy prepare package (contains 审计记录/package-manifest.json) and keep it isolated.
+        manifest_member = next(
+            (m["relpath"] for m in members
+             if m["relpath"].casefold() == MANIFEST_NAME.casefold()
+             or m["relpath"].casefold().endswith("/" + MANIFEST_NAME.casefold())),
+            None,
+        )
+        if manifest_member:
+            folder_name = item_id if not entry["old_unpacked"] else f"{item_id}-{sha[:8]}"
+            target = self.record / SCREEN_UNPACKED / folder_name
+            if previous.get("sha256") == sha and previous.get("unpacked_to") and (self.record / SCREEN_UNPACKED / previous["unpacked_to"]).is_dir():
+                folder_name = previous["unpacked_to"]
+                target = self.record / SCREEN_UNPACKED / folder_name
+                entry["unpacked_to"], entry["members"] = folder_name, previous["members"]
+            else:
+                try:
+                    written = unpack(path, listing, target, self.limit, self.tool)
+                except TooBig:
+                    return done("D", "corrupt_archive", f"初筛包压缩包超过上限 {self.limit / 1024 ** 3:g} GB，已停止并清掉" + note_tail)
+                except (zipfile.BadZipFile, OSError, subprocess.SubprocessError, RuntimeError, NotImplementedError) as exc:
+                    return done("D", "corrupt_archive", f"初筛包压缩包解压失败：{type(exc).__name__}" + note_tail)
+                entry["unpacked_to"], entry["members"] = folder_name, written
+            prefix = manifest_member[:-len(MANIFEST_NAME)].rstrip("/")
+            pkg_root = target.joinpath(*prefix.split("/")) if prefix else target
+            self.embedded_packages.append(pkg_root)
+            return done("E", "embedded_package_archive", f"已自动识别为旧初筛包并解压到 {SCREEN_UNPACKED}\\{folder_name}，建库时自动并入" + note_tail)
         if not any(extension(m["relpath"]) in self.rules["document_extensions"] for m in members):
             return done("A", "media_archive", f"{len(members)} 个文件：{kind_counts(members)}；不解压" + note_tail)
         folder_name = item_id if not entry["old_unpacked"] else f"{item_id}-{sha[:8]}"
@@ -589,7 +657,18 @@ def scan(args: argparse.Namespace) -> int:
         legacy_paths = list(dict.fromkeys(settings.get("legacy_packages", [])
                                           + [str(shared_path(p, mappings, warnings, "旧初筛包")) for p in args.legacy_package]))
         legacy = legacy_assets([Path(p) for p in legacy_paths]) if args.legacy_package else []
-        listed = {alias: walk(Path(root)) for alias, root in roots.items()}
+        listed: dict[str, list[tuple[str, int, int]]] = {}
+        embedded_packages: list[str] = []
+        skipped_special: list[str] = []
+        for alias, root in roots.items():
+            tree_files, emb_dirs, skip_dirs = scan_tree(Path(root))
+            listed[alias] = tree_files
+            for emb in emb_dirs:
+                emb_str = str(canonical_path(emb, mappings))
+                if not any(os.path.normcase(emb_str) == os.path.normcase(x) for x in embedded_packages):
+                    embedded_packages.append(emb_str)
+            for rel_dir, why in skip_dirs:
+                skipped_special.append(f"已自动跳过 {alias}/{rel_dir}（{why}）")
     except PathProblem as exc:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False))
         return 2
@@ -660,9 +739,10 @@ def scan(args: argparse.Namespace) -> int:
         if item["asset_kind"] != "archive" or (item.get("decided_by") in {"agent", "human"} and item_id in archives.registry
                                                and archives.registry[item_id].get("sha256") == sha):
             if item["asset_kind"] == "archive" and archives.registry.get(item_id, {}).get("unpacked_to"):
-                members = archives.registry[item_id]["members"]
-                unpacked += 1
-                add_members(rows, order, seen, item_id, archives.registry[item_id]["unpacked_to"], members, record, rules, shas, cache)
+                if item.get("reason_code") != "embedded_package_archive":
+                    members = archives.registry[item_id]["members"]
+                    unpacked += 1
+                    add_members(rows, order, seen, item_id, archives.registry[item_id]["unpacked_to"], members, record, rules, shas, cache)
             continue
         if item.get("decided_by", "rule") == "rule" and rule_decision(relpath, size, rules)[0] == "E":
             continue  # A program, system or temp archive is not opened.
@@ -672,6 +752,10 @@ def scan(args: argparse.Namespace) -> int:
         if members:
             unpacked += 1
             add_members(rows, order, seen, item_id, archives.registry[item_id]["unpacked_to"], members, record, rules, shas, cache)
+    for emb_zip_pkg in archives.embedded_packages:
+        emb_str = str(canonical_path(emb_zip_pkg, mappings))
+        if not any(os.path.normcase(emb_str) == os.path.normcase(x) for x in embedded_packages):
+            embedded_packages.append(emb_str)
     archives.save()
 
     for item_id in order:
@@ -681,21 +765,23 @@ def scan(args: argparse.Namespace) -> int:
     write_rows(record, final)
     write_json_atomic(record / SCREEN_SETTINGS, {
         "schema": SCHEMA, "project_id": project_id, "company": company, "roots": roots,
-        "legacy_packages": legacy_paths, "scanned_at": datetime.now().isoformat(timespec="seconds"),
+        "legacy_packages": legacy_paths, "embedded_packages": embedded_packages,
+        "scanned_at": datetime.now().isoformat(timespec="seconds"),
     })
     legacy_state = read_json(record / LEGACY_FILE, {})
     if legacy:
         legacy_state = {"matched": sum(1 for r in final if r.get("id_origin") == "legacy"), "conflicts": legacy_ids.conflicts,
                         "legacy_assets": len(legacy)}
         write_json_atomic(record / LEGACY_FILE, legacy_state)
-    write_json_atomic(record / f"{AUDIT}/warnings.json", warnings)
+    write_json_atomic(record / f"{AUDIT}/warnings.json", warnings + skipped_special)
     cache.save()
     write_summary(record)
     counts = Counter(r["decision"] for r in final if r.get("reason_code") != "source_missing")
     print(json.dumps({"files": sum(counts.values()), "A": counts["A"], "D": counts["D"], "E": counts["E"],
                       "archives": sum(1 for r in final if r["asset_kind"] == "archive" and r["root"] != SCREEN_UNPACKED
                                       and r.get("reason_code") != "source_missing"),
-                      "unpacked": unpacked, "legacy_matched": legacy_state.get("matched", 0), "warnings": warnings},
+                      "unpacked": unpacked, "embedded_packages": len(embedded_packages),
+                      "legacy_matched": legacy_state.get("matched", 0), "warnings": warnings + skipped_special},
                      ensure_ascii=False))
     return 0
 
@@ -1007,6 +1093,11 @@ def write_summary(record: Path) -> None:
     old_dirs = [d for entry in read_json(record / ARCHIVES_FILE, {}).values() for d in entry.get("old_unpacked", [])]
     if old_dirs:
         lines += ["", "压缩包内容变过，旧的解压结果保留在：" + "、".join(f"{SCREEN_UNPACKED}\\{d}" for d in old_dirs)]
+    embedded_pkgs = settings.get("embedded_packages") or []
+    if embedded_pkgs:
+        lines += ["", f"## 自动发现的已有初筛包（{len(embedded_pkgs)} 个）", "",
+                  "以下初筛包混放在原始资料目录中（含压缩包形态），已自动跳过普通扫描以防误入 E 类排除文件；建库时会自动作为叠加初筛包并入知识库：", ""]
+        lines += [f"- {p}" for p in embedded_pkgs]
     if legacy:
         lines += ["", "## 编号沿用", "", f"- 旧初筛包：{'；'.join(settings.get('legacy_packages', []))}",
                   f"- 沿用旧编号 {legacy.get('matched', 0)} 个（旧包共 {legacy.get('legacy_assets', 0)} 项）"]

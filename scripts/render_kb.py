@@ -26,6 +26,8 @@ from products import Matcher, catalog as product_catalog, place_media
 from site_view import write_site
 from guard_blocks import HARD_PATTERNS, compile_terms
 from kb_common import (
+    SCREEN_SETTINGS,
+    is_screen_record,
     route_file,
     unapproved_d,
     site_view_enabled,
@@ -781,6 +783,28 @@ def write_plan_page(build: Path, routes: dict[str, Any], docs: dict[str, dict[st
     return render_plan_page(build, routes, docs, published, statuses, originals, config, status_info, reason_label)
 
 
+def _record_owner_map(routes: dict[str, Any]) -> dict[str, Path]:
+    """Redirect alias/name-map writes for any embedded package inside a screen record's read-only roots."""
+    owners: dict[str, Path] = {}
+    pkgs = {Path(r["package"]) for r in routes.values() if r.get("package")}
+    for pkg in pkgs:
+        if not is_screen_record(pkg):
+            continue
+        roots = [os.path.normcase(os.path.normpath(r)).rstrip("\\/") for r in (load_json(pkg / SCREEN_SETTINGS).get("roots") or {}).values()]
+        for other in pkgs:
+            if other == pkg:
+                continue
+            norm = os.path.normcase(os.path.normpath(str(other))).rstrip("\\/")
+            if any(norm == rt or norm.startswith(rt + os.sep) for rt in roots):
+                owners[norm] = pkg
+    return owners
+
+
+def _audit_target(package: str, owners: dict[str, Path]) -> Path:
+    norm = os.path.normcase(os.path.normpath(package)).rstrip("\\/")
+    return owners.get(norm, Path(package))
+
+
 def make_aliases(routes: dict[str, Any], docs: dict[str, dict[str, Any]], order: list[str], read_only: bool = False,
                  alias_roots: list[str] | tuple[str, ...] = ()) -> dict[str, str]:
     """doc_id -> link that opens the original file, under a name without the customer in it.
@@ -790,22 +814,24 @@ def make_aliases(routes: dict[str, Any], docs: dict[str, dict[str, Any]], order:
     the original with one click while the vault never prints the original name. Where a hard
     link cannot be made (another drive, a network share), the document has no link and the
     name map is the way."""
+    owners = _record_owner_map(routes)
     links: dict[str, str] = {}
     for doc_id in order:
         doc = docs[doc_id]
-        link = alias_link(routes.get(doc["item_id"], {}), Path(doc["file_name"]).stem, read_only, alias_roots)
+        link = alias_link(routes.get(doc["item_id"], {}), Path(doc["file_name"]).stem, read_only, alias_roots, owners)
         if link:
             links[doc_id] = link
     return links
 
 
 def alias_link(route: dict[str, Any], stem: str, read_only: bool = False,
-               alias_roots: list[str] | tuple[str, ...] = ()) -> str:
+               alias_roots: list[str] | tuple[str, ...] = (), owners: dict[str, Path] | None = None) -> str:
     """The original's second name, <stem><its suffix>, in the package's alias folder; "" when none can be made."""
     source = route_file(route)
     if not route.get("package") or source is None:
         return ""
-    alias = Path(route["package"]) / ALIAS_FOLDER / f"{stem}{source.suffix}"
+    alias_pkg = _audit_target(route["package"], owners or {})
+    alias = alias_pkg / ALIAS_FOLDER / f"{stem}{source.suffix}"
     is_legacy = source.suffix.casefold() in {".xls", ".doc", ".ppt"}
     try:
         if read_only:
@@ -857,14 +883,16 @@ def write_name_maps(routes: dict[str, Any], docs: dict[str, dict[str, Any]], pub
     This map is the one place that pairs them, kept with the originals it points to."""
     by_item = {d["item_id"]: d for d in docs.values() if d["doc_id"] in published}
     points = next((d for d in docs.values() if d.get("origin") == "points" and d["doc_id"] in published), None)
+    owners = _record_owner_map(routes)
     per_package: dict[str, list[list[str]]] = defaultdict(list)
     excluded: Counter = Counter()
     for item_id, route in sorted(routes.items(), key=lambda kv: (kv[1].get("decision") or "", kv[1].get("path") or "")):
         package = route.get("package")
         if not package:
             continue  # Website pages have no file in a package.
+        target_pkg = str(_audit_target(package, owners))
         if route.get("decision") == "E":
-            excluded[package] += 1
+            excluded[target_pkg] += 1
             continue
         doc = by_item.get(item_id) or (by_item.get(same_content[item_id]) if item_id in same_content else None)
         if route["route"] == "points" and points:
@@ -880,7 +908,7 @@ def write_name_maps(routes: dict[str, Any], docs: dict[str, dict[str, Any]], pub
             fate = f"已入库，{statuses[doc['doc_id']]}"
         else:
             fate = f"{'暂缓' if route['route'] == 'hold' else '不入库'}：{reason_label(route['reason'])}"
-        per_package[package].append([
+        per_package[target_pkg].append([
             Path(doc["file_name"]).stem if doc else "", f"{SOURCE_ROOT}/{published[doc['doc_id']]}" if doc else "",
             (route.get("source_relpath") if route.get("file_root") else route.get("path")) or "",
             route.get("decision") or "", fate, item_id])

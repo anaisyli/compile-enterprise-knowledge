@@ -1411,14 +1411,10 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
 
         <h3>2. 业务员带回的「邮箱初筛包」放在哪、怎么用？</h3>
         <ul>
-          <li><strong>存放位置</strong>：解压后放在 <code>K:\SEO-Runs\&lt;项目&gt;\</code> 下面，<strong>与 <code>02_初筛记录\</code> 平级</strong>（如 <code>K:\SEO-Runs\深圳伟创\02_邮箱初筛包-20261209\</code>）。</li>
-          <li><strong>怎么并进知识库</strong>：<code>compile-enterprise-knowledge</code> 原生支持把「客户原始资料（<code>02_初筛记录</code>）」和「邮箱初筛包（<code>02_邮箱初筛包*</code>）」同时叠加进同一座知识库（直接用下方 <strong>叠加邮箱初筛包 Prompt</strong>）。</li>
+          <li><strong>推荐存放位置</strong>：解压后放在 <code>K:\SEO-Runs\&lt;项目&gt;\</code> 下面，<strong>与 <code>02_初筛记录\</code> 平级</strong>（如 <code>K:\SEO-Runs\深圳伟创\02_邮箱初筛包-20261209\</code>）。</li>
+          <li><strong>混放也能自动兜底（不用担心放错）</strong>：如果优化师在本机不方便分开放，直接把已有初筛包（无论是文件夹还是没解压的 <code>02_初筛包.zip</code>）放进了客户原始资料文件夹里，程序会自动认出它是初筛包——<strong>不会误扫里面的 <code>E-排除\</code> 和清单文件</strong>，建库时会自动一起合并进知识库；若里面混进了已有的 Obsidian 知识库文件夹也会自动跳过。</li>
+          <li><strong>怎么并进知识库</strong>：分开放时用下方 <strong>叠加邮箱初筛包 Prompt</strong>；混放在原始资料里时，直接按常规单路径建库即可自动并入。</li>
         </ul>
-        <div class="callout danger">
-          <strong>两条红线：</strong><br />
-          1. <strong>千万不要放进 <code>K:\原始资料\&lt;项目&gt;\</code></strong>：否则轻量初筛会把邮箱包里的 <code>E-排除\</code>（已筛掉的敏感邮件）和 <code>审计记录\</code> 当成新资料重新扫进去；<br />
-          2. <strong>不要塞进 <code>02_初筛记录\</code> 里面</strong>：两者平级放在 <code>SEO-Runs\&lt;项目&gt;\</code> 下最清楚。
-        </div>
       </section>
 
       <!-- Skill 4 -->
@@ -2094,7 +2090,7 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
         <ul class="redline-list">
           <li><strong>1. 资料收集清单（Skill 1）</strong>：优先用 <strong>Codex</strong> 生成，生成后务必用 <strong>ChatGPT</strong> 审核一遍再发客户。</li>
           <li><strong>2. 缺口体检报告（Skill 2）</strong>：可在 <strong>WorkBuddy</strong> 上运行，生成的网页报告仅限内部查看，不要直接外发客户；遇到报错或不准随时反馈知识库专员。</li>
-          <li><strong>3. 邮箱初筛包存放规范</strong>：业务员线下从客户邮箱带回的初筛包，一律放在 <code>K:\SEO-Runs\&lt;项目&gt;\</code> 下与 <code>02_初筛记录\</code> 平级（如 <code>02_邮箱初筛包-20261209\</code>），<strong>绝不要放进 <code>K:\原始资料\&lt;项目&gt;\</code></strong>，建库时叠加传入即可。</li>
+          <li><strong>3. 邮箱初筛包与已有初筛包存放</strong>：推荐放在 <code>K:\SEO-Runs\&lt;项目&gt;\</code> 下与 <code>02_初筛记录\</code> 平级（如 <code>02_邮箱初筛包-20261209\</code>）；即使不方便分开放、直接混放在原始资料目录里（含 <code>.zip</code>），程序也会自动识别隔离（绝不误扫 <code>E-排除\</code>）并在建库时自动并入。</li>
           <li><strong>4. 原位轻量初筛 + 全量建库与维护（Skill 3）</strong>：客户授权资料直接用 <code>compile-enterprise-knowledge</code> 内置轻量初筛（不复制原件），<strong>最少只给 1 个原始资料路径</strong>即可自动推导同盘 <code>SEO-Runs</code> 与 <code>知识库</code> 目录；走 <code>kb_next.py</code> 磁盘断点 + Agent 自定节奏，<strong>不用手填运行目录</strong>；API Token/Key <strong>绝不粘贴进 AI 对话框</strong>；长期只存<strong>原始资料 + 初筛记录 + 知识库</strong>，临时运行目录必须留在<strong>本机本地硬盘</strong>，发布后随时可删；<strong>不要手改自动生成的整理页</strong>。</li>
           <li><strong>5. 离线决策网页（Skill 4）</strong>：严格区分<strong>内部决策页</strong>（<code>内部决策/</code>，严禁发给客户）和<strong>客户确认页</strong>（<code>交付客户/</code>，只发这唯一 HTML；若邮箱拦截 <code>.html</code>，走公司允许的传输方式，<strong>不要擅自公网托管</strong>）；内部导出 <code>governance-decisions.json</code> 先预演再回填（支持 <code>undo</code>）；客户页发出后标 <code>cus-sent</code> 并留存当次 HTML 修订版，回收 JSON/CSV 先 <code>--dry-run</code> 预演再正式回填刷新。</li>
           <li><strong>6. 写作 Skill 接入与写作（第 5 步）</strong>：每个写作 Skill 只需接入一次（指向 <code>writer-guide.md</code>）；接入后先试写 2 篇测试并微调自家写作 Skill 提示词，若需优化知识库调用逻辑随时反馈知识库专员统一修改；过程文件落盘在 <code>04_文章任务/10_写作记录/</code>，不要混进最终文章交付包。</li>

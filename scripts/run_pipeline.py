@@ -19,8 +19,8 @@ from uuid import uuid4
 from build_progress import (PIPELINE_CHECKPOINT, VERIFY_REPORT, batch_id, curation_inputs,
                             extracted_inputs, file_digest, output_digests, package_digests,
                             package_input_digests, routing_inputs)
-from kb_common import (BUILD_DIRECTORY, LOCK_HOLDER, SITE_VIEW_ROOT, canonical_path, is_package, load_config, load_json,
-                       run_lock, sha256_file, site_view_unset, write_json)
+from kb_common import (BUILD_DIRECTORY, LOCK_HOLDER, SITE_VIEW_ROOT, canonical_path, expand_packages, is_package,
+                       load_config, load_json, run_lock, sha256_file, site_view_unset, write_json)
 from kb_state import STATE, config_base, json_object, record_adopted, restore
 
 
@@ -208,7 +208,7 @@ def main() -> int:
         print("要指定 --package，或者用 --vault 从知识库读取上次用的初筛包。")
         return 2
     cfg_hint = load_config(Path(args.config)) if args.config and Path(args.config).is_file() else {}
-    args.package = [str(canonical_path(p, cfg_hint.get("drive_mappings"))) for p in args.package]
+    args.package = [str(p) for p in expand_packages(args.package, cfg_hint.get("drive_mappings"))]
     if args.vault:
         vault = canonical_path(args.vault, cfg_hint.get("drive_mappings"))
     for package in args.package:

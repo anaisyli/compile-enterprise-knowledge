@@ -24,8 +24,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from kb_common import (MANIFEST_NAME, SCREEN_CSV, SCREEN_SETTINGS, asset_file, canonical_path, has_file, is_package,
-                       is_screen_record, load_json, load_package, path_uri, sha256_file, write_json)
+from kb_common import (MANIFEST_NAME, SCREEN_CSV, SCREEN_SETTINGS, asset_file, canonical_path, expand_packages,
+                       has_file, is_package, is_screen_record, load_json, load_package, path_uri, sha256_file,
+                       write_json)
 from publish_vault import ARCHIVE, PROJECT_INFO, RECEIPT, normalized_hash
 from render_kb import ALIAS_FOLDER, NAME_MAP_CSV
 
@@ -234,6 +235,27 @@ def replace_record_prefixes(package: Path, rules: list[tuple[str, str]], dry_run
             break
     if updated and not dry_run:
         settings["roots"] = roots
+    emb_list = list(settings.get("embedded_packages") or [])
+    emb_changed = False
+    for idx, raw_emb in enumerate(emb_list):
+        norm_emb = raw_emb.rstrip("\\/")
+        for old_pre, new_pre in rules:
+            old_clean, new_clean = old_pre.rstrip("\\/"), new_pre.rstrip("\\/")
+            if norm_emb.casefold() == old_clean.casefold():
+                new_val = str(canonical_path(new_clean))
+            elif norm_emb.casefold().startswith((old_clean + "\\").casefold()) or norm_emb.casefold().startswith((old_clean + "/").casefold()):
+                new_val = str(canonical_path(new_clean + norm_emb[len(old_clean):]))
+            else:
+                continue
+            if new_val != raw_emb:
+                emb_list[idx] = new_val
+                updated[f"embedded[{idx}]"] = f"{raw_emb} -> {new_val}"
+                emb_changed = True
+            break
+    if (updated or emb_changed) and not dry_run:
+        settings["roots"] = roots
+        if emb_changed:
+            settings["embedded_packages"] = emb_list
         write_json(settings_path, settings)
     return updated
 
@@ -261,7 +283,7 @@ def main() -> int:
         return 1 if report["broken"] or report["wiki_broken"] else 0
     if not args.package:
         parser.error("要指定 --package（初筛包现在的位置），只检查链接时用 --check")
-    packages = [canonical_path(p) for p in args.package]
+    packages = expand_packages(args.package)
     for package in packages:
         if not is_package(package):
             raise SystemExit(f"{package} 不是初筛包或初筛记录目录（没有 {MANIFEST_NAME}，也没有 {SCREEN_CSV}）")
@@ -270,6 +292,7 @@ def main() -> int:
         changes = replace_record_prefixes(package, prefix_rules, args.dry_run)
         if changes:
             roots_updated[str(package)] = changes
+    packages = expand_packages(packages)
     state = vault / STATE_RUN_INFO
     old = load_json(state).get("packages", []) if state.is_file() else []
     if not old:

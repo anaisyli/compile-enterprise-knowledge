@@ -36,9 +36,9 @@ from build_progress import (PIPELINE_CHECKPOINT, RECEIPT_PATH, VERIFY_REPORT, ba
                             package_input_digests, routing_inputs)
 from extract_blocks import (AUDIO_FILES, DESIGN_FILES, DRAWING_MAX_PAGES, DRAWING_NAME, NOT_DRAWING,
                             PICTURE_FILES, VIDEO_FILES, configured_route, format_pairs, is_catalog)
-from kb_common import (BUILD_DIRECTORY, MANIFEST_NAME, TRIAGE_NAME, asset_file, canonical_path, file_extension,
-                       is_package, is_screen_record, load_config, load_json, load_jsonl, load_package, long_path,
-                       path_uri, remaining_ocr_pages, run_lock, unapproved_d, write_json, write_text)
+from kb_common import (BUILD_DIRECTORY, MANIFEST_NAME, TRIAGE_NAME, asset_file, canonical_path, expand_packages,
+                       file_extension, is_package, is_screen_record, load_config, load_json, load_jsonl, load_package,
+                       long_path, path_uri, remaining_ocr_pages, run_lock, unapproved_d, write_json, write_text)
 from mineru_client import probe as probe_mineru
 from reducto_client import KEY_PAGE as REDUCTO_KEY_PAGE, PRICING_PAGE as REDUCTO_PRICING_PAGE, probe as probe_reducto
 from samples import (CONFIRMED, DECISIONS, FILE_PREFIX, METHODS, PAGED_KINDS,
@@ -48,7 +48,7 @@ from samples import (CONFIRMED, DECISIONS, FILE_PREFIX, METHODS, PAGED_KINDS,
 ARCHIVES = {".zip", ".rar", ".7z", ".tar", ".gz"}
 PROCESSED_ARCHIVE_REASONS = {
     "archive_already_extracted", "duplicate_archive", "program_archive",
-    "empty_archive", "unpacked_archive", "media_archive",
+    "empty_archive", "unpacked_archive", "media_archive", "embedded_package_archive",
 }
 PLAN_JSON = "stage1-plan.json"
 PLAN_MD = "stage1-plan.md"
@@ -175,6 +175,7 @@ def load_triage_map(packages: list[Path]) -> dict[str, dict[str, Any]]:
 
 def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -> dict[str, Any]:
     """Scan manifests + quick PDF/PPT layout to produce Stage 1 routing, D-class list, and unhandled inventory."""
+    packages = expand_packages(packages, config.get("drive_mappings"))
     all_assets: dict[str, tuple[Path, dict[str, Any]]] = {}
     raw_assets: dict[str, dict[str, Any]] = {}
     for pkg in packages:
