@@ -59,7 +59,7 @@
 02_初筛记录/
 ├── 初筛清单.csv                 # UTF-8-SIG，中文表头，唯一权威清单（A 纳入 / D 待定 / E 排除）
 ├── 初筛说明.md                  # 由脚本根据 CSV 自动生成，禁止手改
-├── 初筛设置.json                # schema: screen-record.v1，登记 roots(R1/R2… UNC)、project_id、company、legacy_packages
+├── 初筛设置.json                # schema: screen-record.v1，登记 roots(R1/R2… UNC)、project_id、company、legacy_packages、embedded_packages
 ├── 解压/<archive_item_id>/      # 仅解压含文档/规格书/图纸的压缩包（纯素材压缩包不解压）
 └── 审计记录/
     ├── 知识库文件对照.md / .csv  # render_kb.write_name_maps 输出（含原文件名，不进知识库）
