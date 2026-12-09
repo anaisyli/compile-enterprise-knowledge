@@ -1,0 +1,23 @@
+{
+  "_说明": "screen_sources.py 的初筛规则。关键词用 Python 正则，不区分大小写，只对文件名（不含文件夹）判断，命中就判 E；规则判的 E 照样列在阶段 1 确认卡里，人可以在 初筛清单.csv 里改回。resource 是业务标签初值，对文件名和文件夹判断。改这里不用改代码。",
+  "system_files": ["thumbs.db", "ehthumbs.db", ".ds_store", "desktop.ini"],
+  "system_prefixes": ["~$", "._"],
+  "temp_extensions": [".tmp", ".temp", ".bak", ".swp", ".swo", ".crdownload", ".part", ".partial", ".download", ".lock"],
+  "program_extensions": [".exe", ".dll", ".msi", ".apk", ".ipa", ".so", ".jar", ".class", ".py", ".js", ".ts", ".java",
+                         ".c", ".cpp", ".h", ".cs", ".go", ".php", ".sql", ".bat", ".cmd", ".ps1", ".sh", ".bin", ".img", ".iso"],
+  "program_dirs": ["node_modules", ".git", "__pycache__"],
+  "program_archive": "SDK|开发包|\\bAPI\\b|接口资料|源码|source[ _-]?code|firmware|固件",
+  "email_extensions": [".eml", ".mbox"],
+  "document_extensions": [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".md", ".csv", ".dwg", ".dxf"],
+  "keywords": {
+    "quotation": "报价|quotation|\\bquote|price[ _-]?list|价格表|价目表",
+    "order_finance": "(?-i:(?<![A-Za-z0-9])(?:PI|PO)(?![A-Za-z0-9]))|proforma|invoice|发票|订单|purchase[ _-]?order|合同|contract|对账|付款|payment",
+    "competitor": "竞品|竞争对手|competitor",
+    "seo_ops": "(?<![A-Za-z])SEO(?![A-Za-z])|外链|关键词排名|收录报告",
+    "internal_ops": "接待SOP|接待流程|客户接待"
+  },
+  "resource": {
+    "marketing": "画册|catalog|brochure|宣传|profile|公司介绍|company",
+    "business_scenario": "案例|case|project|工程|应用"
+  }
+}

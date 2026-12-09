@@ -1,0 +1,1061 @@
+#!/usr/bin/env python3
+"""Light screening of a client's source folders, where they are: nothing is copied.
+
+scan     list every file into 初筛清单.csv, sort out what rules can tell (system, temp,
+         program, empty files, orders and quotes by name, archives) and mark the rest A.
+brief    a short view of the list for the agent: folders, documents, what rules excluded.
+sniff    the first page or first lines of the files the agent names, nothing else.
+apply    write the agent's decisions back into the CSV, keeping a record of each line.
+check    whether the record still matches the files: {"verified": bool, "problems": [...]}.
+summary  rewrite 初筛说明.md from the CSV.
+
+The source folders are only read. Archives that hold documents are unpacked into the
+record folder (解压\\<item_id>\\), never next to the archive.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+import zlib
+from collections import Counter
+from datetime import datetime
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from kb_common import (RESOURCE_LABELS, SCREEN_COLUMNS, SCREEN_CSV, SCREEN_SETTINGS, SCREEN_UNPACKED, MANIFEST_NAME,
+                       TRIAGE_NAME, canonical_path, load_config, load_json, long_path, read_screen_rows, run_lock)
+from routing import AUDIO_FILES, DESIGN_FILES, PICTURE_FILES, VIDEO_FILES
+
+
+RULES_FILE = Path(__file__).resolve().parents[1] / "assets" / "screen-rules.json"
+AUDIT = "审计记录"
+SUMMARY = "初筛说明.md"
+ARCHIVES_FILE = f"{AUDIT}/archives.json"
+HASH_CACHE = f"{AUDIT}/.hash-cache.json"
+DECISIONS_LOG = f"{AUDIT}/初筛判断.jsonl"
+ASK_CLIENT = f"{AUDIT}/ask_client.json"
+LEGACY_FILE = f"{AUDIT}/legacy.json"
+SCHEMA = "screen-record.v1"
+ARCHIVE_FILES = {".zip", ".rar", ".7z", ".tar", ".gz", ".tgz"}
+DOCUMENT_FILES = {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".md", ".markdown", ".csv", ".tsv",
+                  ".json", ".jsonl", ".yaml", ".yml", ".xml", ".rtf", ".wps", ".et", ".dps", ".odt", ".ods", ".odp"}
+DECISIONS = {"A", "D", "E"}
+KINDS = {"document", "image", "video", "audio", "archive", "other"}
+DECIDERS = {"rule", "agent", "human"}
+JUDGMENT = ("decision", "resource_type", "needs_ocr", "reason_code", "reason_note", "decided_by")
+UTF8_FLAG = 0x800
+MAX_MEMBERS = 20000
+MAX_RATIO = 200
+RATIO_MIN_BYTES = 1024 * 1024
+UNC = re.compile(r"^\\\\[^\\?.][^\\]*\\[^\\]+")
+DRIVE = re.compile(r"^[A-Za-z]:")
+KIND_LABELS = {"document": "文档", "image": "图片", "video": "视频", "audio": "音频", "archive": "压缩包", "other": "其他"}
+REASON_LABELS = {
+    "default": "默认纳入", "media_archive": "纯素材压缩包（不解压）", "archive_member": "压缩包里的文件",
+    "system_file": "系统文件", "temp_file": "临时文件", "empty_file": "空文件", "program_file": "程序文件",
+    "program_archive": "程序/开发包压缩包", "empty_archive": "空压缩包", "archive_already_extracted": "压缩包已有解压版本",
+    "duplicate_archive": "重复的压缩包", "duplicate_in_source": "与原始资料里的文件相同", "unpacked_archive": "已解压的压缩包本体",
+    "source_missing": "原文件已不在", "competitor": "竞品资料", "seo_ops": "SEO 运营资料", "internal_ops": "内部运营资料",
+    "order_finance": "订单/发票/合同/付款", "quotation": "报价单/价格表", "encrypted_archive": "加密压缩包",
+    "corrupt_archive": "压缩包损坏或超过解压上限", "nested_archive": "压缩包里的压缩包", "unsupported_archive": "本机解不开的压缩包",
+    "email_file": "邮件文件（改用 prepare 处理）", "unreadable": "读不了", "ambiguous": "拿不准", "quotation_spec_only": "规格只在报价单里",
+}
+
+
+# ---------------------------------------------------------------- files and paths
+
+def write_atomic(path: Path, data: str | bytes, encoding: str = "utf-8") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".partial")
+    with open(long_path(partial), "wb") as handle:
+        handle.write(data if isinstance(data, bytes) else data.encode(encoding))
+    os.replace(long_path(partial), long_path(path))
+
+
+def write_json_atomic(path: Path, value: Any) -> None:
+    write_atomic(path, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+
+
+def read_json(path: Path, default: Any) -> Any:
+    return load_json(path) if path.is_file() else default
+
+
+def write_rows(record: Path, rows: list[dict[str, str]]) -> None:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\r\n")
+    writer.writerow([header for header, _ in SCREEN_COLUMNS])
+    writer.writerows([[str(row.get(key, "") or "") for _, key in SCREEN_COLUMNS] for row in rows])
+    write_atomic(record / SCREEN_CSV, buffer.getvalue(), "utf-8-sig")
+
+
+def load_rules() -> dict[str, Any]:
+    rules = load_json(RULES_FILE)
+    rules["_keywords"] = {code: re.compile(pattern, re.I) for code, pattern in rules["keywords"].items() if pattern}
+    rules["_resource"] = {code: re.compile(pattern, re.I) for code, pattern in rules["resource"].items()}
+    rules["_program_archive"] = re.compile(rules["program_archive"], re.I)
+    return rules
+
+
+def is_unc(text: str) -> bool:
+    return bool(UNC.match(str(text)))
+
+
+def drive_type(path: str) -> int:
+    """GetDriveTypeW: 1 no such drive, 2 removable, 3 fixed, 4 network, 5 CD, 6 RAM disk."""
+    if os.name != "nt":
+        return 3
+    import ctypes
+    return int(ctypes.windll.kernel32.GetDriveTypeW(path[:2] + "\\"))
+
+
+class PathProblem(Exception):
+    pass
+
+
+def shared_path(raw: str, mappings: dict[str, str] | None, warnings: list[str], what: str) -> Path:
+    """The path every computer writes: UNC for a share, whatever letter this computer maps it to."""
+    path = canonical_path(raw, mappings)
+    text = str(path)
+    if is_unc(text):
+        return path
+    if DRIVE.match(text):
+        kind = drive_type(text)
+        if kind == 4:
+            raise PathProblem(f"{what} {raw} 在映射盘上，但换不出共享盘原路径（UNC）。"
+                              f"请在 kb-config.json 的 drive_mappings 里登记对照，比如 {{\"{text[:2]}\": \"\\\\\\\\服务器\\\\共享名\"}}，"
+                              "或者直接用 \\\\服务器\\共享名\\... 的路径。")
+        if kind == 1:
+            raise PathProblem(f"{what} {raw} 的盘符不存在。")
+    warnings.append(f"{what} {text} 是本机路径，别的电脑打不开；放到共享盘上更好。")
+    return path
+
+
+def inside(child: Path, parent: Path) -> bool:
+    a = os.path.normcase(os.path.normpath(str(child))).rstrip("\\/")
+    b = os.path.normcase(os.path.normpath(str(parent))).rstrip("\\/")
+    return a == b or a.startswith(b + os.sep)
+
+
+def hash_file(path: Path) -> tuple[str, int]:
+    digest, crc = hashlib.sha256(), 0
+    with open(long_path(path), "rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+            crc = zlib.crc32(block, crc)
+    return digest.hexdigest(), crc & 0xFFFFFFFF
+
+
+class HashCache:
+    """(folder, relative path, size, mtime_ns) -> sha256 and CRC32, so a rescan reads only changed files."""
+
+    def __init__(self, record: Path) -> None:
+        self.path = record / HASH_CACHE
+        self.entries: dict[str, list[Any]] = read_json(self.path, {})
+        self.used: set[str] = set()
+
+    def get(self, root: Path, relpath: str, size: int, mtime_ns: int) -> tuple[str, int]:
+        key = f"{root}|{relpath}"
+        self.used.add(key)
+        entry = self.entries.get(key)
+        if entry and entry[0] == size and entry[1] == mtime_ns:
+            return entry[2], entry[3]
+        sha, crc = hash_file(root / relpath)
+        self.entries[key] = [size, mtime_ns, sha, crc]
+        return sha, crc
+
+    def save(self) -> None:
+        write_json_atomic(self.path, {k: v for k, v in sorted(self.entries.items()) if k in self.used})
+
+
+def skipped_link(path: str) -> bool:
+    try:
+        return os.path.islink(path) or (hasattr(os.path, "isjunction") and os.path.isjunction(path))
+    except OSError:
+        return True
+
+
+def walk(root: Path) -> list[tuple[str, int, int]]:
+    """(relative path with /, size, mtime_ns) of every file, not following links or junctions."""
+    base = long_path(root)
+    if not os.path.isdir(base):
+        raise PathProblem(f"根目录不存在或打不开：{root}")
+    found = []
+    for current, dirs, files in os.walk(base):
+        dirs[:] = sorted(d for d in dirs if not skipped_link(os.path.join(current, d)))
+        for name in sorted(files):
+            full = os.path.join(current, name)
+            if skipped_link(full):
+                continue
+            stat = os.stat(full)
+            found.append((Path(os.path.relpath(full, base)).as_posix(), stat.st_size, stat.st_mtime_ns))
+    return found
+
+
+def extension(name: str) -> str:
+    return Path(name).suffix.casefold()
+
+
+def asset_kind(name: str) -> str:
+    ext = extension(name)
+    if ext in PICTURE_FILES | DESIGN_FILES:
+        return "image"
+    if ext in VIDEO_FILES:
+        return "video"
+    if ext in AUDIO_FILES:
+        return "audio"
+    if ext in ARCHIVE_FILES:
+        return "archive"
+    if ext in DOCUMENT_FILES:
+        return "document"
+    return "other"
+
+
+def new_id(prefix: str, text: str) -> str:
+    return f"{prefix}-{hashlib.sha256(text.casefold().encode('utf-8')).hexdigest()[:16]}"
+
+
+# ---------------------------------------------------------------- rules
+
+def rule_decision(relpath: str, size: int, rules: dict[str, Any]) -> tuple[str, str, str]:
+    """(decision, reason_code, note) by name, folder and size; archives are decided apart."""
+    parts = relpath.split("/")
+    name = parts[-1]
+    lowered, ext = name.casefold(), extension(name)
+    if any(part.casefold() in rules["program_dirs"] for part in parts[:-1]):
+        return "E", "program_file", "在程序目录里"
+    if lowered in rules["system_files"] or lowered.startswith(tuple(rules["system_prefixes"])):
+        return "E", "system_file", ""
+    if ext in rules["temp_extensions"]:
+        return "E", "temp_file", ""
+    if size == 0:
+        return "E", "empty_file", ""
+    if ext in rules["program_extensions"]:
+        return "E", "program_file", ""
+    if ext in rules["email_extensions"]:
+        return "D", "email_file", "邮件资料请用 prepare-seo-knowledge-materials 处理"
+    for code, pattern in rules["_keywords"].items():
+        hit = pattern.search(name)
+        if hit:
+            return "E", code, f"文件名含“{hit.group(0)}”"
+    return "A", "default", ""
+
+
+def resource_type(relpath: str, kind: str, rules: dict[str, Any]) -> str:
+    folder, name = relpath.rpartition("/")[0], relpath.rpartition("/")[2]
+    if rules["_resource"]["marketing"].search(name) or rules["_resource"]["marketing"].search(folder) \
+            or extension(name) in {".ppt", ".pptx"}:
+        return "marketing"
+    if rules["_resource"]["business_scenario"].search(folder):
+        return "business_scenario"
+    return "product" if kind in {"document", "image", "video", "audio"} else "unknown"
+
+
+# ---------------------------------------------------------------- archives
+
+def member_name(info: zipfile.ZipInfo) -> str:
+    """ZIPs made on Chinese Windows store names in GBK without saying so."""
+    name = info.filename
+    if not info.flag_bits & UTF8_FLAG:
+        try:
+            name = name.encode("cp437").decode("gbk")
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            pass
+    return name.replace("\\", "/")
+
+
+def safe_parts(name: str) -> list[str] | None:
+    """The member's path as folder names, or None when it would leave the folder."""
+    path = PurePosixPath(name)
+    parts = [part for part in path.parts if part not in {"", "."}]
+    if path.is_absolute() or not parts or ".." in parts or ":" in parts[0]:
+        return None
+    return parts
+
+
+def seven_zip() -> str | None:
+    found = shutil.which("7z") or shutil.which("7z.exe")
+    for candidate in (found, r"C:\Program Files\7-Zip\7z.exe", r"C:\Program Files (x86)\7-Zip\7z.exe"):
+        if candidate and Path(candidate).is_file():
+            return candidate
+    return None
+
+
+class Listing:
+    def __init__(self) -> None:
+        self.members: list[dict[str, Any]] = []   # relpath, size, crc, compressed
+        self.unsafe: list[str] = []
+        self.links: list[str] = []
+        self.encrypted = False
+
+
+def valid_member(relpath: str, rules: dict[str, Any]) -> bool:
+    parts = relpath.split("/")
+    if parts[0] == "__MACOSX":
+        return False
+    name = parts[-1].casefold()
+    return not (name in rules["system_files"] or name.startswith(tuple(rules["system_prefixes"])))
+
+
+def list_zip(path: Path, rules: dict[str, Any]) -> Listing:
+    listing = Listing()
+    with zipfile.ZipFile(long_path(path)) as handle:
+        for info in handle.infolist():
+            if info.is_dir():
+                continue
+            name = member_name(info)
+            parts = safe_parts(name)
+            if parts is None:
+                listing.unsafe.append(name)
+                continue
+            if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                listing.links.append(name)
+                continue
+            relpath = "/".join(parts)
+            if not valid_member(relpath, rules):
+                continue
+            listing.encrypted |= bool(info.flag_bits & 0x1)
+            listing.members.append({"relpath": relpath, "size": info.file_size, "crc": info.CRC,
+                                    "compressed": info.compress_size, "name": info.filename})
+    return listing
+
+
+def list_with_tool(path: Path, tool: str, rules: dict[str, Any]) -> Listing:
+    result = subprocess.run([tool, "l", "-slt", str(path)], capture_output=True, stdin=subprocess.DEVNULL, timeout=600)
+    if result.returncode != 0:
+        raise zipfile.BadZipFile(f"7z 读不了：{result.returncode}")
+    listing = Listing()
+    text = result.stdout.decode("utf-8", "replace")
+    body = text.split("----------", 1)[1] if "----------" in text else ""
+    for block in re.split(r"\r?\n\r?\n", body):
+        fields = dict(line.split(" = ", 1) for line in block.splitlines() if " = " in line)
+        if "Path" not in fields or fields.get("Folder") == "+" or "D" in fields.get("Attributes", "")[:1]:
+            continue
+        name = fields["Path"].replace("\\", "/")
+        parts = safe_parts(name)
+        if parts is None:
+            listing.unsafe.append(name)
+            continue
+        if fields.get("Symbolic Link") or fields.get("Link"):
+            listing.links.append(name)
+            continue
+        relpath = "/".join(parts)
+        if not valid_member(relpath, rules):
+            continue
+        listing.encrypted |= fields.get("Encrypted") == "+"
+        crc = fields.get("CRC") or ""
+        listing.members.append({"relpath": relpath, "size": int(fields.get("Size") or 0),
+                                "crc": int(crc, 16) if crc else None, "compressed": int(fields.get("Packed Size") or 0),
+                                "name": fields["Path"]})
+    return listing
+
+
+class TooBig(Exception):
+    pass
+
+
+def place(stream: Any, destination: Path, budget: dict[str, int]) -> tuple[str, int]:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    os.makedirs(long_path(destination.parent), exist_ok=True)
+    partial = destination.with_name(destination.name + ".partial")
+    digest, size = hashlib.sha256(), 0
+    with open(long_path(partial), "wb") as handle:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            size += len(block)
+            budget["left"] -= len(block)
+            if budget["left"] < 0:
+                raise TooBig("解压内容超过上限")
+            digest.update(block)
+            handle.write(block)
+    os.replace(long_path(partial), long_path(destination))
+    return digest.hexdigest(), size
+
+
+def unpack(path: Path, listing: Listing, target: Path, limit: int, tool: str | None) -> list[dict[str, Any]]:
+    """Every valid member written under target; raises TooBig or zipfile.BadZipFile and leaves nothing."""
+    budget = {"left": limit}
+    written = []
+    try:
+        if extension(path.name) == ".zip":
+            with zipfile.ZipFile(long_path(path)) as handle:
+                for member in listing.members:
+                    with handle.open(member["name"]) as stream:
+                        sha, size = place(stream, target.joinpath(*member["relpath"].split("/")), budget)
+                    written.append({"relpath": member["relpath"], "size": size, "crc": member["crc"], "sha256": sha})
+        else:
+            scratch = Path(tempfile.mkdtemp(prefix=".unpack-", dir=long_path(target.parent)))
+            try:
+                result = subprocess.run([tool, "x", "-y", f"-o{scratch}", str(path)], capture_output=True,
+                                        stdin=subprocess.DEVNULL, timeout=3600)
+                if result.returncode != 0:
+                    raise zipfile.BadZipFile(f"解压失败（退出码 {result.returncode}）")
+                for member in listing.members:
+                    source = scratch.joinpath(*member["relpath"].split("/"))
+                    if not Path(long_path(source)).is_file():
+                        continue
+                    with open(long_path(source), "rb") as stream:
+                        sha, size = place(stream, target.joinpath(*member["relpath"].split("/")), budget)
+                    written.append({"relpath": member["relpath"], "size": size, "crc": member["crc"], "sha256": sha})
+            finally:
+                shutil.rmtree(long_path(scratch), ignore_errors=True)
+    except BaseException:
+        shutil.rmtree(long_path(target), ignore_errors=True)
+        raise
+    return written
+
+
+def kind_counts(members: list[dict[str, Any]]) -> str:
+    counts = Counter(KIND_LABELS[asset_kind(m["relpath"])] for m in members)
+    return "、".join(f"{label} {n}" for label, n in counts.most_common())
+
+
+class Archives:
+    """Decides each archive from its member list; unpacks only those holding documents."""
+
+    def __init__(self, record: Path, rules: dict[str, Any], limit: int, sizes: dict[int, list[tuple[Path, str, str]]],
+                 cache: HashCache, shas: dict[str, str]) -> None:
+        self.record, self.rules, self.limit, self.sizes, self.cache, self.shas = record, rules, limit, sizes, cache, shas
+        self.registry: dict[str, Any] = read_json(record / ARCHIVES_FILE, {})
+        self.seen_sets: dict[frozenset, str] = {}
+        self.tool = seven_zip()
+        self.crcs: dict[tuple[str, str], int] = {}
+
+    def crc_of(self, root: Path, relpath: str) -> int:
+        stat = os.stat(long_path(root / relpath))
+        return self.cache.get(root, relpath, stat.st_size, stat.st_mtime_ns)[1]
+
+    def extracted_in(self, members: list[dict[str, Any]], archive_key: str) -> str | None:
+        """The folder holding every member already (same size and CRC32), or None."""
+        folders: Counter = Counter()
+        for member in members:
+            if member["crc"] is None:
+                return None
+            match = next((parent for root, relpath, parent in self.sizes.get(member["size"], [])
+                          if f"{root}|{relpath}" != archive_key and self.crc_of(root, relpath) == member["crc"]), None)
+            if match is None:
+                return None
+            folders[match] += 1
+        return folders.most_common(1)[0][0] if folders else None
+
+    def decide(self, item_id: str, root: Path, relpath: str, sha: str, size: int, mtime_ns: int) -> tuple[dict[str, str], list[dict[str, Any]]]:
+        """(the archive's row judgment, its members to list) for one archive."""
+        path, name = root / relpath, relpath.rsplit("/", 1)[-1]
+        previous = self.registry.get(item_id) or {}
+        entry: dict[str, Any] = {"sha256": sha, "size": size, "mtime_ns": mtime_ns, "unpacked_to": None, "members": [],
+                                 "old_unpacked": list(previous.get("old_unpacked", []))}
+        if previous.get("unpacked_to") and previous.get("sha256") != sha:
+            entry["old_unpacked"].append(previous["unpacked_to"])
+
+        def done(decision: str, code: str, note: str, members: list[dict[str, Any]] | None = None) -> tuple[dict[str, str], list]:
+            entry["outcome"] = {"decision": decision, "reason_code": code, "reason_note": note}
+            self.registry[item_id] = entry
+            return {"decision": decision, "reason_code": code, "reason_note": note}, members or []
+
+        ext = extension(name)
+        if ext != ".zip" and not self.tool:
+            return done("D", "unsupported_archive", "本机没有 7-Zip，解不开 RAR/7z；需要时装 7-Zip 后重跑 scan")
+        try:
+            listing = list_zip(path, self.rules) if ext == ".zip" else list_with_tool(path, self.tool, self.rules)
+        except (zipfile.BadZipFile, OSError, subprocess.SubprocessError, ValueError, NotImplementedError) as exc:
+            return done("D", "corrupt_archive", f"读不开：{type(exc).__name__}")
+        entry["members"] = [{k: m[k] for k in ("relpath", "size", "crc")} for m in listing.members]
+        skipped = []
+        if listing.unsafe:
+            skipped.append(f"跳过 {len(listing.unsafe)} 个越界路径")
+        if listing.links:
+            skipped.append(f"跳过 {len(listing.links)} 个链接")
+        note_tail = ("；" + "，".join(skipped)) if skipped else ""
+        members = listing.members
+        if not members:
+            return done("E", "empty_archive", "没有有效文件" + note_tail)
+        program = self.rules["_program_archive"].search(relpath)
+        if program or all(rule_decision(m["relpath"], 1, self.rules)[1] == "program_file" for m in members):
+            return done("E", "program_archive", (f"名字含“{program.group(0)}”" if program else "里面全是程序文件") + note_tail)
+        folder = self.extracted_in(members, f"{root}|{relpath}")
+        if folder is not None:
+            return done("E", "archive_already_extracted", f"已解压在：{folder or '根目录'}" + note_tail)
+        member_set = frozenset((m["relpath"].casefold(), m["size"], m["crc"]) for m in members)
+        if member_set in self.seen_sets:
+            return done("E", "duplicate_archive", f"和 {self.seen_sets[member_set]} 内容相同" + note_tail)
+        self.seen_sets[member_set] = item_id
+        if listing.encrypted:
+            return done("D", "encrypted_archive", "有密码，需要客户提供" + note_tail)
+        if len(members) > MAX_MEMBERS:
+            return done("D", "corrupt_archive", f"文件数 {len(members)} 超过上限 {MAX_MEMBERS}" + note_tail)
+        if any(m["size"] >= RATIO_MIN_BYTES and m["size"] > MAX_RATIO * max(m["compressed"], 1) for m in members):
+            return done("D", "corrupt_archive", f"压缩比超过 {MAX_RATIO}，疑似压缩炸弹，没有解压" + note_tail)
+        if not any(extension(m["relpath"]) in self.rules["document_extensions"] for m in members):
+            return done("A", "media_archive", f"{len(members)} 个文件：{kind_counts(members)}；不解压" + note_tail)
+        folder_name = item_id if not entry["old_unpacked"] else f"{item_id}-{sha[:8]}"
+        target = self.record / SCREEN_UNPACKED / folder_name
+        if previous.get("sha256") == sha and previous.get("unpacked_to") and (self.record / SCREEN_UNPACKED / previous["unpacked_to"]).is_dir():
+            entry["unpacked_to"], entry["members"] = previous["unpacked_to"], previous["members"]
+            return done("E", "unpacked_archive", f"已解压 {len(previous['members'])} 个文件到 {SCREEN_UNPACKED}\\{previous['unpacked_to']}" + note_tail,
+                        previous["members"])
+        try:
+            written = unpack(path, listing, target, self.limit, self.tool)
+        except TooBig:
+            return done("D", "corrupt_archive", f"解压内容超过上限 {self.limit / 1024 ** 3:g} GB，已停止并清掉" + note_tail)
+        except (zipfile.BadZipFile, OSError, subprocess.SubprocessError, RuntimeError, NotImplementedError) as exc:
+            return done("D", "corrupt_archive", f"解压失败：{type(exc).__name__}" + note_tail)
+        entry["unpacked_to"], entry["members"] = folder_name, written
+        return done("E", "unpacked_archive", f"已解压 {len(written)} 个文件到 {SCREEN_UNPACKED}\\{folder_name}" + note_tail, written)
+
+    def save(self) -> None:
+        write_json_atomic(self.record / ARCHIVES_FILE, self.registry)
+
+
+# ---------------------------------------------------------------- legacy ids
+
+def legacy_assets(packages: list[Path]) -> list[dict[str, Any]]:
+    found = []
+    for package in packages:
+        manifest = package / MANIFEST_NAME
+        if not manifest.is_file():
+            raise PathProblem(f"{package} 不是旧初筛包（没有 {MANIFEST_NAME}）")
+        triage_path = package / TRIAGE_NAME
+        triage = {i["item_id"]: i for i in read_json(triage_path, {}).get("items", [])}
+        for asset in load_json(manifest).get("assets", []):
+            if not asset.get("source_hash"):
+                continue
+            relpath = (asset.get("source_relpath") or asset.get("path") or "").replace("\\", "/")
+            summary = (triage.get(asset["item_id"]) or {}).get("summary") or ""
+            found.append({"item_id": asset["item_id"], "relpath": relpath.casefold(), "hash": asset["source_hash"],
+                          "name": (asset.get("display_name") or Path(relpath).name).casefold(),
+                          "decision": asset.get("decision") or "", "summary": summary, "package": str(package)})
+    return found
+
+
+class LegacyIds:
+    def __init__(self, assets: list[dict[str, Any]], taken: set[str]) -> None:
+        self.by_path = {}
+        self.by_name: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for asset in assets:
+            self.by_path.setdefault((asset["relpath"], asset["hash"]), asset)
+            self.by_name.setdefault((asset["hash"], asset["name"]), []).append(asset)
+        self.used = set(taken)
+        self.conflicts: list[str] = []
+        self.matched = 0
+
+    def match(self, relpath: str, sha: str) -> dict[str, Any] | None:
+        name = relpath.rsplit("/", 1)[-1].casefold()
+        candidates = [self.by_path.get((relpath.casefold(), sha))] + self.by_name.get((sha, name), [])
+        candidates = [c for c in candidates if c]
+        if not candidates:
+            return None
+        free = next((c for c in candidates if c["item_id"] not in self.used), None)
+        if free is None:
+            self.conflicts.append(f"{relpath}：旧编号 {candidates[0]['item_id']} 已被别的文件用了，改用新编号")
+            return None
+        self.used.add(free["item_id"])
+        self.matched += 1
+        return free
+
+
+# ---------------------------------------------------------------- scan
+
+def scan(args: argparse.Namespace) -> int:
+    warnings: list[str] = []
+    config = load_config(Path(args.config)) if args.config else {}
+    mappings = config.get("drive_mappings")
+    try:
+        record = shared_path(args.record, mappings, warnings, "记录目录")
+        settings = read_json(record / SCREEN_SETTINGS, {})
+        roots: dict[str, str] = dict(settings.get("roots", {}))
+        for raw in args.source:
+            root = str(shared_path(raw, mappings, warnings, "原始资料目录"))
+            if not any(os.path.normcase(root) == os.path.normcase(v) for v in roots.values()):
+                number = 1 + max([int(k[1:]) for k in roots if k[1:].isdigit()] or [0])
+                roots[f"R{number}"] = root
+        if not roots:
+            raise PathProblem("要用 --source 指定原始资料目录。")
+        for alias, root in roots.items():
+            if inside(record, Path(root)) or inside(Path(root), record):
+                raise PathProblem(f"记录目录 {record} 和原始资料目录 {root} 不能互相包含：原始资料只读，记录要放在别处。")
+        project_id = args.project_id or settings.get("project_id")
+        company = args.company or settings.get("company")
+        if not project_id or not company:
+            raise PathProblem("第一次 scan 要给 --project-id 和 --company。")
+        legacy_paths = list(dict.fromkeys(settings.get("legacy_packages", [])
+                                          + [str(shared_path(p, mappings, warnings, "旧初筛包")) for p in args.legacy_package]))
+        legacy = legacy_assets([Path(p) for p in legacy_paths]) if args.legacy_package else []
+        listed = {alias: walk(Path(root)) for alias, root in roots.items()}
+    except PathProblem as exc:
+        print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+        return 2
+    if not run_lock(record, "screen_sources.py scan"):
+        return 3
+    (record / AUDIT).mkdir(parents=True, exist_ok=True)
+    rules = load_rules()
+    cache = HashCache(record)
+    old_rows = read_screen_rows(record) if (record / SCREEN_CSV).is_file() else []
+    by_place = {(r["root"], r["relpath"].casefold()): r for r in old_rows}
+    rows: dict[str, dict[str, str]] = {r["item_id"]: dict(r) for r in old_rows}
+    order = [r["item_id"] for r in old_rows]
+    multi = len(roots) > 1
+
+    facts = []   # (alias, root, relpath, size, mtime, sha, crc)
+    for alias, root in roots.items():
+        for relpath, size, mtime in listed[alias]:
+            sha, crc = cache.get(Path(root), relpath, size, mtime)
+            facts.append((alias, Path(root), relpath, size, mtime, sha, crc))
+    sizes: dict[int, list[tuple[Path, str, str]]] = {}
+    shas: dict[str, str] = {}
+    for alias, root, relpath, size, mtime, sha, crc in facts:
+        sizes.setdefault(size, []).append((root, relpath, relpath.rpartition("/")[0]))
+
+    legacy_ids = LegacyIds(legacy, {r["item_id"] for r in old_rows if r.get("id_origin") == "legacy"})
+    seen: set[str] = set()
+    used_ids = set(rows)
+    fresh = []
+    for alias, root, relpath, size, mtime, sha, crc in facts:
+        row = by_place.get((alias, relpath.casefold()))
+        if row is None:
+            fresh.append((alias, root, relpath, size, mtime, sha, crc))
+            continue
+        item = rows[row["item_id"]]
+        changed = item.get("source_hash") != sha
+        item.update(byte_size=str(size), mtime_ns=str(mtime), source_hash=sha, relpath=relpath)
+        if item.get("reason_code") == "source_missing" or (changed and item.get("decided_by") == "rule"):
+            item.update(judge(relpath, size, rules))
+        seen.add(item["item_id"])
+    for alias, root, relpath, size, mtime, sha, crc in sorted(fresh, key=lambda f: (f[0], f[2].casefold())):
+        source_relpath = f"{root.name}/{relpath}" if multi else relpath
+        old = legacy_ids.match(source_relpath, sha) if legacy else None
+        if old:
+            item_id, origin = old["item_id"], "legacy"
+        else:
+            item_id, origin = new_id("src", source_relpath), "new"
+            if item_id in used_ids:
+                item_id = new_id("src", f"{alias}|{source_relpath}")
+        used_ids.add(item_id)
+        item = {"item_id": item_id, "root": alias, "relpath": relpath, "display_name": relpath.rsplit("/", 1)[-1],
+                "extension": extension(relpath), "asset_kind": asset_kind(relpath), "byte_size": str(size),
+                "mtime_ns": str(mtime), "source_hash": sha, "archive_item_id": "", "id_origin": origin,
+                **judge(relpath, size, rules)}
+        if old and old["decision"] in {"D", "E"}:
+            item["reason_note"] = "；".join(t for t in (item["reason_note"], f"旧初筛包判 {old['decision']}"
+                                                        + (f"：{old['summary'][:80]}" if old["summary"] else "")) if t)
+        rows[item_id] = item
+        order.append(item_id)
+        seen.add(item_id)
+    for alias, root, relpath, size, mtime, sha, crc in facts:
+        shas.setdefault(sha, next(i for i in seen if rows[i]["root"] == alias and rows[i]["relpath"] == relpath))
+
+    archives = Archives(record, rules, int(args.max_zip_gb * 1024 ** 3), sizes, cache, shas)
+    unpacked = 0
+    for alias, root, relpath, size, mtime, sha, crc in sorted(facts, key=lambda f: (f[0], f[2].casefold())):
+        item_id = next(i for i in seen if rows[i]["root"] == alias and rows[i]["relpath"] == relpath)
+        item = rows[item_id]
+        if item["asset_kind"] != "archive" or (item.get("decided_by") in {"agent", "human"} and item_id in archives.registry
+                                               and archives.registry[item_id].get("sha256") == sha):
+            if item["asset_kind"] == "archive" and archives.registry.get(item_id, {}).get("unpacked_to"):
+                members = archives.registry[item_id]["members"]
+                unpacked += 1
+                add_members(rows, order, seen, item_id, archives.registry[item_id]["unpacked_to"], members, record, rules, shas, cache)
+            continue
+        if item.get("decided_by", "rule") == "rule" and rule_decision(relpath, size, rules)[0] == "E":
+            continue  # A program, system or temp archive is not opened.
+        outcome, members = archives.decide(item_id, root, relpath, sha, size, mtime)
+        if item.get("decided_by", "rule") == "rule":
+            item.update(outcome, decided_by="rule")
+        if members:
+            unpacked += 1
+            add_members(rows, order, seen, item_id, archives.registry[item_id]["unpacked_to"], members, record, rules, shas, cache)
+    archives.save()
+
+    for item_id in order:
+        if item_id not in seen and rows[item_id].get("reason_code") != "source_missing":
+            rows[item_id].update(decision="E", reason_code="source_missing", reason_note="原文件已不在", decided_by="rule")
+    final = [rows[i] for i in order]
+    write_rows(record, final)
+    write_json_atomic(record / SCREEN_SETTINGS, {
+        "schema": SCHEMA, "project_id": project_id, "company": company, "roots": roots,
+        "legacy_packages": legacy_paths, "scanned_at": datetime.now().isoformat(timespec="seconds"),
+    })
+    legacy_state = read_json(record / LEGACY_FILE, {})
+    if legacy:
+        legacy_state = {"matched": sum(1 for r in final if r.get("id_origin") == "legacy"), "conflicts": legacy_ids.conflicts,
+                        "legacy_assets": len(legacy)}
+        write_json_atomic(record / LEGACY_FILE, legacy_state)
+    write_json_atomic(record / f"{AUDIT}/warnings.json", warnings)
+    cache.save()
+    write_summary(record)
+    counts = Counter(r["decision"] for r in final if r.get("reason_code") != "source_missing")
+    print(json.dumps({"files": sum(counts.values()), "A": counts["A"], "D": counts["D"], "E": counts["E"],
+                      "archives": sum(1 for r in final if r["asset_kind"] == "archive" and r["root"] != SCREEN_UNPACKED
+                                      and r.get("reason_code") != "source_missing"),
+                      "unpacked": unpacked, "legacy_matched": legacy_state.get("matched", 0), "warnings": warnings},
+                     ensure_ascii=False))
+    return 0
+
+
+def judge(relpath: str, size: int, rules: dict[str, Any], member: bool = False) -> dict[str, str]:
+    decision, code, note = rule_decision(relpath, size, rules)
+    kind = asset_kind(relpath)
+    if decision == "A" and member:
+        code = "archive_member"
+    return {"decision": decision, "reason_code": code, "reason_note": note, "decided_by": "rule",
+            "resource_type": resource_type(relpath, kind, rules), "needs_ocr": "否" if kind == "image" else ""}
+
+
+def add_members(rows: dict[str, dict[str, str]], order: list[str], seen: set[str], archive_id: str, folder: str,
+                members: list[dict[str, Any]], record: Path, rules: dict[str, Any], shas: dict[str, str], cache: HashCache) -> None:
+    base = record / SCREEN_UNPACKED / folder
+    for member in members:
+        relpath = member["relpath"]
+        item_id = new_id("zip", f"{archive_id}|{relpath}")
+        path = base / relpath
+        stat = os.stat(long_path(path)) if Path(long_path(path)).is_file() else None
+        sha = cache.get(base, relpath, stat.st_size, stat.st_mtime_ns)[0] if stat else member.get("sha256", "")
+        facts = {"byte_size": str(member["size"]), "mtime_ns": str(stat.st_mtime_ns if stat else 0), "source_hash": sha}
+        if item_id in rows:
+            item = rows[item_id]
+            changed = item.get("source_hash") != sha
+            item.update(facts)
+            if item.get("reason_code") == "source_missing" or (changed and item.get("decided_by") == "rule"):
+                item.update(member_judgment(relpath, member["size"], sha, rules, shas))
+        else:
+            item = {"item_id": item_id, "root": SCREEN_UNPACKED, "relpath": relpath, "display_name": relpath.rsplit("/", 1)[-1],
+                    "extension": extension(relpath), "asset_kind": asset_kind(relpath), **facts,
+                    "archive_item_id": archive_id, "id_origin": "new",
+                    **member_judgment(relpath, member["size"], sha, rules, shas)}
+            rows[item_id] = item
+            order.append(item_id)
+        seen.add(item_id)
+
+
+def member_judgment(relpath: str, size: int, sha: str, rules: dict[str, Any], shas: dict[str, str]) -> dict[str, str]:
+    result = judge(relpath, size, rules, member=True)
+    if sha in shas:
+        result.update(decision="E", reason_code="duplicate_in_source", reason_note=f"与 {shas[sha]} 相同")
+    elif extension(relpath) in ARCHIVE_FILES and result["decision"] == "A":
+        result.update(decision="D", reason_code="nested_archive", reason_note="压缩包里的压缩包，没有再解")
+    return result
+
+
+# ---------------------------------------------------------------- brief, sniff, apply
+
+def size_text(size: int) -> str:
+    return f"{size / 1024 ** 2:.1f}MB" if size >= 1024 ** 2 else f"{max(size, 1) // 1024 or 1}KB"
+
+
+def record_rows(record: Path) -> tuple[list[dict[str, str]], dict[str, Any]]:
+    if not (record / SCREEN_CSV).is_file():
+        raise SystemExit(f"{record} 里没有 {SCREEN_CSV}，先运行 scan。")
+    return read_screen_rows(record), read_json(record / SCREEN_SETTINGS, {})
+
+
+def place_of(row: dict[str, str], rows_by_id: dict[str, dict[str, str]], roots: dict[str, str]) -> str:
+    if row["root"] == SCREEN_UNPACKED:
+        archive = rows_by_id.get(row.get("archive_item_id") or "")
+        return f"{place_of(archive, rows_by_id, roots) if archive else row.get('archive_item_id')}/{row['relpath']}"
+    return f"{Path(roots[row['root']]).name}/{row['relpath']}" if len(roots) > 1 and row["root"] in roots else row["relpath"]
+
+
+def brief(args: argparse.Namespace) -> int:
+    record = canonical_path(args.record)
+    rows, settings = record_rows(record)
+    roots = settings.get("roots", {})
+    by_id = {r["item_id"]: r for r in rows}
+    live = [r for r in rows if r.get("reason_code") != "source_missing"]
+    folders: dict[str, list[dict[str, str]]] = {}
+    for row in live:
+        folders.setdefault(place_of(row, by_id, roots).rpartition("/")[0] or "（根目录）", []).append(row)
+    counts = Counter(r["decision"] for r in live)
+    lines = [f"# 初筛简表：{settings.get('project_id', '')} {settings.get('company', '')}", "",
+             f"共 {len(live)} 个文件：A {counts['A']} / D {counts['D']} / E {counts['E']}。"
+             "只列文档和待定项；图片、视频按文件夹计数。编号 | 文件名 | 大小 | 当前类别/原因。", ""]
+    for folder in sorted(folders):
+        items = folders[folder]
+        kept = [r for r in items if not (r["decision"] == "E" and r.get("decided_by") == "rule")]
+        if not kept:
+            continue
+        media = Counter(KIND_LABELS.get(r["asset_kind"], r["asset_kind"]) for r in kept
+                        if r["asset_kind"] in {"image", "video", "audio"} and r["decision"] == "A")
+        lines.append(f"## {folder}" + (f"（素材：{'、'.join(f'{k} {v}' for k, v in media.most_common())}）" if media else ""))
+        for row in kept:
+            if row["asset_kind"] in {"image", "video", "audio"} and row["decision"] == "A":
+                continue
+            mark = row["decision"] + ("" if row.get("reason_code") in {"default", "archive_member"} else f"/{row['reason_code']}")
+            lines.append(f"- {row['item_id']} | {row['display_name']} | {size_text(int(row['byte_size'] or 0))} | {mark}")
+        lines.append("")
+    excluded = [r for r in live if r["decision"] == "E" and r.get("decided_by") == "rule"]
+    by_reason = Counter(r["reason_code"] for r in excluded)
+    lines.append(f"## 规则判 E（{len(excluded)} 个）：" + "、".join(f"{REASON_LABELS.get(k, k)} {v}" for k, v in by_reason.most_common()))
+    for row in excluded:
+        if row["reason_code"] in {"order_finance", "quotation", "competitor", "seo_ops", "internal_ops"} or row["asset_kind"] == "archive":
+            lines.append(f"- {row['item_id']} | {place_of(row, by_id, roots)} | {row['reason_code']} {row.get('reason_note', '')}".rstrip())
+    text = "\n".join(lines) + "\n"
+    if args.out:
+        write_atomic(Path(args.out), text)
+        print(json.dumps({"brief": str(Path(args.out)), "characters": len(text)}, ensure_ascii=False))
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def file_of(record: Path, row: dict[str, str], roots: dict[str, str], archives: dict[str, Any]) -> Path:
+    if row["root"] == SCREEN_UNPACKED:
+        folder = (archives.get(row.get("archive_item_id") or "") or {}).get("unpacked_to") or row.get("archive_item_id")
+        return record / SCREEN_UNPACKED / folder / row["relpath"]
+    return Path(roots[row["root"]]) / row["relpath"]
+
+
+def first_text(path: Path) -> str:
+    """The start of a file: 2KB of text, 5 rows of each sheet, 500 characters of a first page."""
+    import extract_package_text as reader
+    ext = extension(path.name)
+    if ext in reader.TEXT_EXTENSIONS:
+        with open(long_path(path), "rb") as handle:
+            return handle.read(2048).decode("utf-8", "replace")
+    if ext == ".xlsx":
+        units, _ = reader.xlsx_units(path)
+        return "\n".join(f"[{u['locator']}]\n" + "\n".join(u["text"].splitlines()[:5]) for u in units)
+    if ext == ".docx":
+        units, _ = reader.docx_units(path)
+        return "\n".join(u["text"] for u in units)[:500]
+    if ext == ".pptx":
+        units, _ = reader.pptx_units(path)
+        return (units[0]["text"] if units else "")[:500]
+    if ext == ".pdf":
+        try:
+            import pymupdf
+            with pymupdf.open(long_path(path)) as document:
+                return document[0].get_text()[:500] if document.page_count else ""
+        except ImportError:
+            from pypdf import PdfReader
+            reader_pdf = PdfReader(long_path(path))
+            return (reader_pdf.pages[0].extract_text() or "")[:500] if reader_pdf.pages else ""
+    return f"（{ext} 不在这里读，按文件名判断）"
+
+
+def sniff(args: argparse.Namespace) -> int:
+    record = canonical_path(args.record)
+    rows, settings = record_rows(record)
+    by_id = {r["item_id"]: r for r in rows}
+    archives = read_json(record / ARCHIVES_FILE, {})
+    for item_id in args.id:
+        row = by_id.get(item_id)
+        if row is None:
+            print(f"## {item_id}\n（清单里没有这个编号）\n")
+            continue
+        try:
+            text = first_text(file_of(record, row, settings.get("roots", {}), archives))
+        except Exception as exc:  # noqa: BLE001 - a file that cannot be read is told, not fatal.
+            text = f"（读不了：{type(exc).__name__}）"
+        print(f"## {item_id} | {place_of(row, by_id, settings.get('roots', {}))}\n{text.strip()}\n")
+    return 0
+
+
+def apply(args: argparse.Namespace) -> int:
+    record = canonical_path(args.record)
+    rows, _ = record_rows(record)
+    by_id = {r["item_id"]: r for r in rows}
+    raw_lines = [line for line in Path(args.decisions).read_text(encoding="utf-8-sig").splitlines() if line.strip()]
+    problems, updates, asks = [], [], {}
+    for number, line in enumerate(raw_lines, start=1):
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            problems.append(f"第 {number} 行不是 JSON")
+            continue
+        item_id, decision = entry.get("item_id"), entry.get("decision")
+        if item_id not in by_id:
+            problems.append(f"第 {number} 行：清单里没有 {item_id}")
+        elif decision not in DECISIONS:
+            problems.append(f"第 {number} 行：类别只能是 A/D/E")
+        elif not entry.get("reason_code"):
+            problems.append(f"第 {number} 行：缺 reason_code")
+        elif entry.get("resource_type") and entry["resource_type"] not in RESOURCE_LABELS:
+            problems.append(f"第 {number} 行：业务标签 {entry['resource_type']} 不认识")
+        else:
+            updates.append(entry)
+            if entry.get("ask_client"):
+                asks[item_id] = entry["ask_client"] if isinstance(entry["ask_client"], str) else (entry.get("reason_note") or "")
+    if problems:
+        print(json.dumps({"applied": 0, "problems": problems}, ensure_ascii=False))
+        return 1
+    if not run_lock(record, "screen_sources.py apply"):
+        return 3
+    for entry in updates:
+        row = by_id[entry["item_id"]]
+        row.update(decision=entry["decision"], reason_code=entry["reason_code"], reason_note=entry.get("reason_note", ""),
+                   decided_by="agent")
+        if entry.get("resource_type"):
+            row["resource_type"] = entry["resource_type"]
+        if "needs_ocr" in entry:
+            row["needs_ocr"] = "是" if entry["needs_ocr"] in {True, "是", "yes", "true"} else "否"
+    write_rows(record, rows)
+    log = record / DECISIONS_LOG
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(long_path(log), "a", encoding="utf-8", newline="\n") as handle:
+        for line in raw_lines:
+            handle.write(line.strip() + "\n")
+    if asks:
+        write_json_atomic(record / ASK_CLIENT, {**read_json(record / ASK_CLIENT, {}), **asks})
+    write_summary(record)
+    print(json.dumps({"applied": len(updates), "ask_client": len(asks), "problems": []}, ensure_ascii=False))
+    return 0
+
+
+# ---------------------------------------------------------------- check and summary
+
+def check(args: argparse.Namespace) -> int:
+    record = canonical_path(args.record)
+    rows, settings = record_rows(record)
+    roots: dict[str, str] = settings.get("roots", {})
+    archives = read_json(record / ARCHIVES_FILE, {})
+    cache = read_json(record / HASH_CACHE, {})
+    problems, warnings = [], []
+    ids = Counter(r["item_id"] for r in rows)
+    problems += [f"编号重复：{i}" for i, n in ids.items() if n > 1]
+    for alias, root in roots.items():
+        if not is_unc(root):
+            (problems if DRIVE.match(root) and drive_type(root) == 4 else warnings).append(f"根目录 {alias} 不是共享盘原路径：{root}")
+        if inside(record, Path(root)) or inside(Path(root), record):
+            problems.append(f"记录目录和根目录 {alias} 互相包含")
+    for row in rows:
+        where = f"{row['item_id']}（{row.get('relpath')}）"
+        if row.get("decision") not in DECISIONS:
+            problems.append(f"{where} 类别不对：{row.get('decision')}")
+        if row.get("asset_kind") not in KINDS:
+            problems.append(f"{where} 类型不对：{row.get('asset_kind')}")
+        if row.get("resource_type") and row["resource_type"] not in RESOURCE_LABELS:
+            problems.append(f"{where} 业务标签不对：{row['resource_type']}")
+        if row.get("needs_ocr") not in {"", "是", "否"}:
+            problems.append(f"{where} 识别文字只能是 是/否")
+        if row.get("decided_by") not in DECIDERS:
+            problems.append(f"{where} 判断方不对：{row.get('decided_by')}")
+        if row.get("root") not in roots and row.get("root") != SCREEN_UNPACKED:
+            problems.append(f"{where} 根目录 {row.get('root')} 没登记")
+            continue
+        if row.get("decision") == "E" and not row.get("reason_code"):
+            problems.append(f"{where} 判 E 但没写原因代码")
+        if row.get("decision") in {"A", "D"}:
+            path = file_of(record, row, roots, archives)
+            try:
+                stat = os.stat(long_path(path))
+            except OSError:
+                problems.append(f"{where} 文件不在：{path}")
+                continue
+            entry = None
+            for root_text in ([roots[row["root"]]] if row["root"] in roots
+                              else [str(record / SCREEN_UNPACKED / ((archives.get(row.get("archive_item_id")) or {}).get("unpacked_to") or ""))]):
+                entry = cache.get(f"{Path(root_text)}|{row['relpath']}")
+            if entry and entry[0] == stat.st_size and entry[1] == stat.st_mtime_ns:
+                sha = entry[2]
+            else:
+                sha = hash_file(path)[0]
+            if sha != row.get("source_hash"):
+                problems.append(f"{where} 内容变了，重新运行 scan")
+    listed = {(r["root"], r["relpath"].casefold()) for r in rows if r.get("reason_code") != "source_missing"}
+    for alias, root in roots.items():
+        try:
+            files = walk(Path(root))
+        except PathProblem as exc:
+            problems.append(str(exc))
+            continue
+        problems += [f"没登记的文件：{alias}/{relpath}" for relpath, _, _ in files if (alias, relpath.casefold()) not in listed]
+    print(json.dumps({"verified": not problems, "problems": problems[:200], "warnings": warnings}, ensure_ascii=False))
+    return 0 if not problems else 1
+
+
+def write_summary(record: Path) -> None:
+    rows, settings = read_screen_rows(record), read_json(record / SCREEN_SETTINGS, {})
+    roots = settings.get("roots", {})
+    by_id = {r["item_id"]: r for r in rows}
+    live = [r for r in rows if r.get("reason_code") != "source_missing"]
+    counts = Counter(r["decision"] for r in live)
+    kinds = Counter((r["decision"], r["asset_kind"]) for r in live)
+    archives = [r for r in live if r["asset_kind"] == "archive" and r["root"] != SCREEN_UNPACKED]
+    legacy = read_json(record / LEGACY_FILE, {})
+    warnings = read_json(record / f"{AUDIT}/warnings.json", [])
+    missing = [r for r in rows if r.get("reason_code") == "source_missing"]
+    lines = [
+        f"# 初筛说明：{settings.get('project_id', '')} {settings.get('company', '')}", "",
+        "> 由 screen_sources.py 根据 初筛清单.csv 自动生成，不要手改；要改判断，改 CSV 的“类别 / 业务标签 / 识别文字 / 原因代码 / 说明”五列，"
+        "并在“判断方”写 human，然后运行 `screen_sources.py summary`。", "",
+        f"- 扫描时间：{settings.get('scanned_at', '')}",
+        *[f"- 原始资料 {alias}：{root}" for alias, root in roots.items()], "",
+        "## 总览", "",
+        "| 类别 | 文件数 | 其中文档 | 图片 | 视频/音频 | 压缩包 | 其他 |", "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for decision, label in (("A", "A 纳入"), ("D", "D 待定"), ("E", "E 排除")):
+        lines.append(f"| {label} | {counts[decision]} | {kinds[(decision, 'document')]} | {kinds[(decision, 'image')]} | "
+                     f"{kinds[(decision, 'video')] + kinds[(decision, 'audio')]} | {kinds[(decision, 'archive')]} | {kinds[(decision, 'other')]} |")
+    excluded = Counter(r["reason_code"] for r in live if r["decision"] == "E")
+    lines += ["", "## E 类排除原因", "", "| 原因 | 代码 | 文件数 |", "| --- | --- | --- |"]
+    lines += [f"| {REASON_LABELS.get(code, code)} | {code} | {n} |" for code, n in excluded.most_common()]
+    pending = [r for r in live if r["decision"] == "D"]
+    lines += ["", f"## D 类待定（{len(pending)} 个）", ""]
+    lines += [f"- {r['item_id']} | {place_of(r, by_id, roots)} | {REASON_LABELS.get(r['reason_code'], r['reason_code'])} {r.get('reason_note', '')}".rstrip()
+              for r in pending] or ["无"]
+    lines += ["", f"## 压缩包（{len(archives)} 个）", "", "| 编号 | 位置 | 处理 | 说明 |", "| --- | --- | --- | --- |"]
+    lines += [f"| {r['item_id']} | {place_of(r, by_id, roots)} | {r['decision']} {REASON_LABELS.get(r['reason_code'], r['reason_code'])} | {r.get('reason_note', '')} |"
+              for r in archives]
+    old_dirs = [d for entry in read_json(record / ARCHIVES_FILE, {}).values() for d in entry.get("old_unpacked", [])]
+    if old_dirs:
+        lines += ["", "压缩包内容变过，旧的解压结果保留在：" + "、".join(f"{SCREEN_UNPACKED}\\{d}" for d in old_dirs)]
+    if legacy:
+        lines += ["", "## 编号沿用", "", f"- 旧初筛包：{'；'.join(settings.get('legacy_packages', []))}",
+                  f"- 沿用旧编号 {legacy.get('matched', 0)} 个（旧包共 {legacy.get('legacy_assets', 0)} 项）"]
+        lines += [f"- {c}" for c in legacy.get("conflicts", [])]
+    if missing:
+        lines += ["", f"## 原文件已不在（{len(missing)} 个）", ""] + [f"- {r['item_id']} | {place_of(r, by_id, roots)}" for r in missing]
+    if warnings:
+        lines += ["", "## 提醒", ""] + [f"- {w}" for w in warnings]
+    write_atomic(record / SUMMARY, "\n".join(lines) + "\n")
+
+
+def summary(args: argparse.Namespace) -> int:
+    record = canonical_path(args.record)
+    record_rows(record)
+    write_summary(record)
+    print(json.dumps({"summary": str(record / SUMMARY)}, ensure_ascii=False))
+    return 0
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    one = commands.add_parser("scan", help="登记原始资料、按规则初筛、处理压缩包")
+    one.add_argument("--source", action="append", default=[], help="原始资料目录；可重复")
+    one.add_argument("--record", required=True, help="初筛记录目录，如 \\\\服务器\\共享\\SEO-Runs\\<项目>\\02_初筛记录")
+    one.add_argument("--project-id", default="")
+    one.add_argument("--company", default="")
+    one.add_argument("--legacy-package", action="append", default=[], help="旧初筛包，沿用它的编号；可重复")
+    one.add_argument("--max-zip-gb", type=float, default=5.0, help="单个压缩包最多解出多少 GB")
+    one.add_argument("--config", help="kb-config.json，读 drive_mappings")
+    one = commands.add_parser("brief", help="给 Agent 的精简视图")
+    one.add_argument("--record", required=True)
+    one.add_argument("--out")
+    one = commands.add_parser("sniff", help="看几份文件的开头")
+    one.add_argument("--record", required=True)
+    one.add_argument("--id", action="append", required=True)
+    one = commands.add_parser("apply", help="写回 Agent 的判断")
+    one.add_argument("--record", required=True)
+    one.add_argument("--decisions", required=True, help="每行一个 JSON 的判断文件")
+    for name, text in (("check", "核对记录和文件"), ("summary", "重新生成 初筛说明.md")):
+        one = commands.add_parser(name, help=text)
+        one.add_argument("--record", required=True)
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    return {"scan": scan, "brief": brief, "sniff": sniff, "apply": apply, "check": check, "summary": summary}[args.command](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

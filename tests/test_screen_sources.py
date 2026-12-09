@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+"""Tests for scripts/screen_sources.py and in-place screening record integration."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import kb_common  # noqa: E402
+import render_kb  # noqa: E402
+import routing  # noqa: E402
+import screen_sources  # noqa: E402
+
+
+def write_file(path: Path, data: bytes | str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(data, str):
+        path.write_text(data, encoding="utf-8")
+    else:
+        path.write_bytes(data)
+    return path
+
+
+def make_zip(path: Path, entries: list[tuple[str | zipfile.ZipInfo, bytes]], *, compression: int = zipfile.ZIP_DEFLATED) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", compression=compression) as zf:
+        for name_or_info, data in entries:
+            zf.writestr(name_or_info, data)
+    return path
+
+
+def make_minimal_xlsx(path: Path, rows: list[list[str]]) -> Path:
+    """Write a minimal valid .xlsx readable by extract_package_text.xlsx_units."""
+    sheet_rows = []
+    for r_idx, row in enumerate(rows, start=1):
+        cells = []
+        for c_idx, val in enumerate(row):
+            col = chr(ord("A") + c_idx)
+            esc = str(val).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            cells.append(f'<c r="{col}{r_idx}" t="inlineStr"><is><t>{esc}</t></is></c>')
+        sheet_rows.append(f'<row r="{r_idx}">{"".join(cells)}</row>')
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f'<sheetData>{"".join(sheet_rows)}</sheetData></worksheet>'
+    )
+    wb_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>'
+    )
+    rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+        'Target="worksheets/sheet1.xml"/></Relationships>'
+    )
+    return make_zip(path, [
+        ("xl/workbook.xml", wb_xml.encode("utf-8")),
+        ("xl/_rels/workbook.xml.rels", rels_xml.encode("utf-8")),
+        ("xl/worksheets/sheet1.xml", sheet_xml.encode("utf-8")),
+    ])
+
+
+def snapshot(folder: Path) -> list[tuple[str, int, int, str]]:
+    items = []
+    for current, dirs, files in os.walk(folder):
+        dirs.sort()
+        for name in sorted(files):
+            full = Path(current) / name
+            st = full.stat()
+            sha = hashlib.sha256(full.read_bytes()).hexdigest()
+            items.append((full.relative_to(folder).as_posix(), st.st_size, st.st_mtime_ns, sha))
+    return items
+
+
+def run_cli(*argv: str) -> tuple[int, str]:
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        code = screen_sources.main(list(argv))
+    return code, buf.getvalue()
+
+
+class ScreenSourcesTests(unittest.TestCase):
+    def test_rules_coverage_idempotency_add_delete(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "raw"
+            rec = root / "record"
+            write_file(src / "画册/2026产品画册.txt", "Model X100 specs: 200W LED display.")
+            write_file(src / "Thumbs.db", b"thumb")
+            write_file(src / "draft.tmp", b"temp")
+            write_file(src / "empty.txt", b"")
+            write_file(src / "tool.exe", b"MZ\x00\x01")
+            write_file(src / "node_modules/pkg/index.txt", "pkg")
+            write_file(src / "2026报价单.txt", "unit price 10 USD")
+            write_file(src / "PI-202601.txt", "proforma invoice")
+            write_file(src / "竞品对比.txt", "rival specs")
+            write_file(src / "外链数据.txt", "backlinks")
+            write_file(src / "mail.eml", "From: a@b.com")
+
+            code, out = run_cli("scan", "--source", str(src), "--record", str(rec),
+                                "--project-id", "P-901", "--company", "测试公司")
+            self.assertEqual(code, 0, out)
+            rows = kb_common.read_screen_rows(rec)
+            by_rel = {r["relpath"]: r for r in rows}
+            self.assertEqual(len(rows), 11)
+            self.assertEqual(by_rel["画册/2026产品画册.txt"]["decision"], "A")
+            self.assertEqual(by_rel["画册/2026产品画册.txt"]["resource_type"], "marketing")
+            self.assertEqual((by_rel["Thumbs.db"]["decision"], by_rel["Thumbs.db"]["reason_code"]), ("E", "system_file"))
+            self.assertEqual((by_rel["draft.tmp"]["decision"], by_rel["draft.tmp"]["reason_code"]), ("E", "temp_file"))
+            self.assertEqual((by_rel["empty.txt"]["decision"], by_rel["empty.txt"]["reason_code"]), ("E", "empty_file"))
+            self.assertEqual((by_rel["tool.exe"]["decision"], by_rel["tool.exe"]["reason_code"]), ("E", "program_file"))
+            self.assertEqual((by_rel["node_modules/pkg/index.txt"]["decision"],
+                              by_rel["node_modules/pkg/index.txt"]["reason_code"]), ("E", "program_file"))
+            self.assertEqual((by_rel["2026报价单.txt"]["decision"], by_rel["2026报价单.txt"]["reason_code"]), ("E", "quotation"))
+            self.assertEqual((by_rel["PI-202601.txt"]["decision"], by_rel["PI-202601.txt"]["reason_code"]), ("E", "order_finance"))
+            self.assertEqual((by_rel["竞品对比.txt"]["decision"], by_rel["竞品对比.txt"]["reason_code"]), ("E", "competitor"))
+            self.assertEqual((by_rel["外链数据.txt"]["decision"], by_rel["外链数据.txt"]["reason_code"]), ("E", "seo_ops"))
+            self.assertEqual((by_rel["mail.eml"]["decision"], by_rel["mail.eml"]["reason_code"]), ("D", "email_file"))
+
+            # Apply agent decision and verify second scan preserves judgments & IDs.
+            item_id = by_rel["画册/2026产品画册.txt"]["item_id"]
+            dec_file = root / "decisions.jsonl"
+            dec_file.write_text(json.dumps({
+                "item_id": item_id, "decision": "D", "reason_code": "ambiguous",
+                "reason_note": "需核对版本", "ask_client": "请确认是否最新版本",
+            }, ensure_ascii=False) + "\n", encoding="utf-8")
+            code, out = run_cli("apply", "--record", str(rec), "--decisions", str(dec_file))
+            self.assertEqual(code, 0, out)
+            self.assertEqual(json.loads((rec / "审计记录/ask_client.json").read_text(encoding="utf-8"))[item_id],
+                             "请确认是否最新版本")
+
+            # Re-scan without changes: same count, IDs, and agent judgment preserved.
+            code, _ = run_cli("scan", "--record", str(rec))
+            self.assertEqual(code, 0)
+            rows2 = kb_common.read_screen_rows(rec)
+            self.assertEqual(len(rows2), 11)
+            by_rel2 = {r["relpath"]: r for r in rows2}
+            self.assertEqual(by_rel2["画册/2026产品画册.txt"]["item_id"], item_id)
+            self.assertEqual(by_rel2["画册/2026产品画册.txt"]["decision"], "D")
+            self.assertEqual(by_rel2["画册/2026产品画册.txt"]["decided_by"], "agent")
+
+            # Add one file and delete one file.
+            write_file(src / "产品/新增说明.txt", "New product manual.")
+            (src / "draft.tmp").unlink()
+            code, _ = run_cli("scan", "--record", str(rec))
+            self.assertEqual(code, 0)
+            by_rel3 = {r["relpath"]: r for r in kb_common.read_screen_rows(rec)}
+            self.assertEqual(len(by_rel3), 12)
+            self.assertEqual(by_rel3["产品/新增说明.txt"]["decision"], "A")
+            self.assertEqual((by_rel3["draft.tmp"]["decision"], by_rel3["draft.tmp"]["reason_code"]),
+                             ("E", "source_missing"))
+
+            # Check passes & brief/sniff work.
+            code, out = run_cli("check", "--record", str(rec))
+            self.assertEqual(code, 0, out)
+            self.assertTrue(json.loads(out)["verified"])
+            code, brief_out = run_cli("brief", "--record", str(rec))
+            self.assertEqual(code, 0)
+            self.assertIn("新增说明.txt", brief_out)
+            code, sniff_out = run_cli("sniff", "--record", str(rec), "--id", by_rel3["产品/新增说明.txt"]["item_id"])
+            self.assertEqual(code, 0)
+            self.assertIn("New product manual.", sniff_out)
+
+    def test_archives_all_cases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "raw"
+            rec = root / "record"
+
+            # Existing unpacked folder for already_extracted & partial_extracted tests.
+            write_file(src / "已解压/spec1.txt", "spec one content")
+            write_file(src / "已解压/spec2.txt", "spec two content")
+
+            # 1. Empty archive (only system file).
+            make_zip(src / "empty.zip", [("__MACOSX/._foo", b"mac"), ("Thumbs.db", b"sys")])
+            # 2. Program archive by name and by content.
+            make_zip(src / "356x开发包.zip", [("readme.txt", b"sdk docs")])
+            make_zip(src / "code_only.zip", [("main.py", b"print(1)"), ("app.js", b"console.log(1)")])
+            # 3. Already fully extracted.
+            make_zip(src / "already.zip", [("spec1.txt", b"spec one content"), ("spec2.txt", b"spec two content")])
+            # 4. Partial extracted (spec1 identical, spec3 missing -> unpacks; spec1 becomes duplicate_in_source).
+            make_zip(src / "partial.zip", [("spec1.txt", b"spec one content"), ("spec3.txt", b"brand new spec")])
+            # 5. Duplicate archives (two identical non-extracted media archives).
+            make_zip(src / "pics_a.zip", [("p1.jpg", b"\xff\xd8\xff\xe0img1"), ("p2.png", b"\x89PNGimg2")])
+            make_zip(src / "pics_b.zip", [("p1.jpg", b"\xff\xd8\xff\xe0img1"), ("p2.png", b"\x89PNGimg2")])
+            # 6. Nested archive + traversal + GBK filename inside a document archive.
+            nested_buf = io.BytesIO()
+            with zipfile.ZipFile(nested_buf, "w") as nz:
+                nz.writestr("inner.txt", b"inside nested")
+            gbk_bytes = "中文规格.txt".encode("gbk")  # 12 bytes
+            placeholder = b"A" * (len(gbk_bytes) - 4) + b".txt"
+            mix_zip = make_zip(src / "doc_mix.zip", [
+                (placeholder.decode("ascii"), "产品尺寸 500mm".encode("utf-8")),
+                ("../evil.txt", b"escape attempt"),
+                ("sub/nested.zip", nested_buf.getvalue()),
+            ])
+            # Patch ASCII placeholder bytes with raw GBK bytes (flag_bits has no UTF8 bit).
+            mix_zip.write_bytes(mix_zip.read_bytes().replace(placeholder, gbk_bytes))
+            # 7. Encrypted archive (set encryption bit 0x1 directly in local & central headers).
+            enc_zip = make_zip(src / "encrypted.zip", [("secret.txt", b"not really encrypted bytes")])
+            raw_zip = bytearray(enc_zip.read_bytes())
+            for sig, offset in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+                pos = raw_zip.find(sig)
+                if pos != -1:
+                    raw_zip[pos + offset] |= 0x01
+            enc_zip.write_bytes(raw_zip)
+            # 8. Oversize archive tested with tiny --max-zip-gb.
+            make_zip(src / "big_doc.zip", [("big.txt", b"A" * 2048)], compression=zipfile.ZIP_STORED)
+
+            code, out = run_cli("scan", "--source", str(src), "--record", str(rec),
+                                "--project-id", "P-902", "--company", "压缩包测试",
+                                "--max-zip-gb", "0.000001")  # ~1073 bytes
+            self.assertEqual(code, 0, out)
+            rows = kb_common.read_screen_rows(rec)
+            by_rel = {r["relpath"]: r for r in rows}
+
+            self.assertEqual((by_rel["empty.zip"]["decision"], by_rel["empty.zip"]["reason_code"]), ("E", "empty_archive"))
+            self.assertEqual((by_rel["356x开发包.zip"]["decision"], by_rel["356x开发包.zip"]["reason_code"]), ("E", "program_archive"))
+            self.assertEqual((by_rel["code_only.zip"]["decision"], by_rel["code_only.zip"]["reason_code"]), ("E", "program_archive"))
+            self.assertEqual((by_rel["already.zip"]["decision"], by_rel["already.zip"]["reason_code"]), ("E", "archive_already_extracted"))
+            self.assertEqual((by_rel["pics_a.zip"]["decision"], by_rel["pics_a.zip"]["reason_code"]), ("A", "media_archive"))
+            self.assertEqual((by_rel["pics_b.zip"]["decision"], by_rel["pics_b.zip"]["reason_code"]), ("E", "duplicate_archive"))
+            self.assertEqual((by_rel["encrypted.zip"]["decision"], by_rel["encrypted.zip"]["reason_code"]), ("D", "encrypted_archive"))
+            self.assertEqual((by_rel["big_doc.zip"]["decision"], by_rel["big_doc.zip"]["reason_code"]), ("D", "corrupt_archive"))
+            self.assertFalse((rec / "解压" / by_rel["big_doc.zip"]["item_id"]).exists())
+            self.assertFalse((rec / "解压" / by_rel["pics_a.zip"]["item_id"]).exists())
+
+            # Partial archive unpacked: spec1 -> duplicate_in_source, spec3 -> A archive_member.
+            self.assertEqual((by_rel["partial.zip"]["decision"], by_rel["partial.zip"]["reason_code"]), ("E", "unpacked_archive"))
+            partial_id = by_rel["partial.zip"]["item_id"]
+            members_p = {r["relpath"]: r for r in rows if r["archive_item_id"] == partial_id}
+            self.assertEqual((members_p["spec1.txt"]["decision"], members_p["spec1.txt"]["reason_code"]), ("E", "duplicate_in_source"))
+            self.assertEqual((members_p["spec3.txt"]["decision"], members_p["spec3.txt"]["reason_code"]), ("A", "archive_member"))
+
+            # Doc mix unpacked: GBK decoded, ../evil.txt skipped, nested.zip -> D nested_archive.
+            mix_id = by_rel["doc_mix.zip"]["item_id"]
+            members_m = {r["relpath"]: r for r in rows if r["archive_item_id"] == mix_id}
+            self.assertIn("中文规格.txt", members_m)
+            self.assertNotIn("../evil.txt", members_m)
+            self.assertFalse((rec / "evil.txt").exists())
+            self.assertEqual((members_m["sub/nested.zip"]["decision"], members_m["sub/nested.zip"]["reason_code"]),
+                             ("D", "nested_archive"))
+
+            # Modify partial.zip -> unpacks to a new <id>-<sha8> folder and marks removed member source_missing.
+            make_zip(src / "partial.zip", [("spec4.txt", b"fourth spec")])
+            code, out = run_cli("scan", "--record", str(rec), "--max-zip-gb", "1")
+            self.assertEqual(code, 0, out)
+            archives_reg = kb_common.load_json(rec / "审计记录/archives.json")
+            self.assertNotEqual(archives_reg[partial_id]["unpacked_to"], partial_id)
+            self.assertIn(partial_id, archives_reg[partial_id]["old_unpacked"])
+            rows_after = kb_common.read_screen_rows(rec)
+            members_after = {r["relpath"]: r for r in rows_after if r["archive_item_id"] == partial_id}
+            self.assertEqual(members_after["spec3.txt"]["reason_code"], "source_missing")
+            self.assertEqual(members_after["spec4.txt"]["decision"], "A")
+
+    def test_unc_enforcement_and_local_warning(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "raw"
+            rec = root / "record"
+            write_file(src / "a.txt", "hello")
+
+            # 1. Local path gives warning and succeeds.
+            code, out = run_cli("scan", "--source", str(src), "--record", str(rec),
+                                "--project-id", "P-903", "--company", "本地测试")
+            self.assertEqual(code, 0, out)
+            payload = json.loads(out)
+            self.assertTrue(any("本机路径" in w for w in payload["warnings"]))
+
+            # 2. Mapped network drive that cannot resolve to UNC -> exit code 2.
+            with mock.patch.object(screen_sources, "canonical_path", side_effect=lambda p, m=None: Path(p)), \
+                 mock.patch.object(screen_sources, "drive_type", return_value=4):
+                code, out = run_cli("scan", "--source", r"Z:\raw", "--record", str(rec),
+                                    "--project-id", "P-903", "--company", "映射失败")
+                self.assertEqual(code, 2, out)
+                self.assertIn("UNC", json.loads(out)["error"])
+
+            # 3. Mapped drive with drive_mappings resolves to UNC in settings.
+            rec2 = root / "record_unc"
+            cfg = root / "kb-config.json"
+            cfg.write_text(json.dumps({"drive_mappings": {"Z:": r"\\srv\share"}}), encoding="utf-8")
+            with mock.patch.object(screen_sources, "walk", return_value=[]):
+                # shared_path resolves Z:\raw -> \\srv\share\raw
+                warnings: list[str] = []
+                resolved = screen_sources.shared_path(r"Z:\raw", {"Z:": r"\\srv\share"}, warnings, "原始资料目录")
+                self.assertEqual(str(resolved), r"\\srv\share\raw")
+                self.assertEqual(warnings, [])
+
+    def test_legacy_id_preservation_and_conflicts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src1 = root / "主目录"
+            src2 = root / "补充目录"
+            rec = root / "record"
+            legacy_pkg = root / "old_pkg"
+
+            f1 = write_file(src1 / "产品/manual.txt", "manual body v1")
+            f2 = write_file(src2 / "extra.txt", "extra body v1")
+            f3 = write_file(src1 / "dup/extra.txt", "extra body v1")  # Same hash + name -> conflicts with f2!
+
+            h1 = hashlib.sha256(f1.read_bytes()).hexdigest()
+            h2 = hashlib.sha256(f2.read_bytes()).hexdigest()
+            (legacy_pkg / "审计记录").mkdir(parents=True)
+            (legacy_pkg / "审计记录/package-manifest.json").write_text(json.dumps({
+                "assets": [
+                    {"item_id": "old-001", "source_relpath": "主目录/产品/manual.txt", "display_name": "manual.txt",
+                     "source_hash": h1, "decision": "A"},
+                    {"item_id": "old-002", "source_relpath": "other_folder/extra.txt", "display_name": "extra.txt",
+                     "source_hash": h2, "decision": "D"},
+                ]
+            }, ensure_ascii=False), encoding="utf-8")
+            (legacy_pkg / "审计记录/triage-results.json").write_text(json.dumps({
+                "items": [{"item_id": "old-002", "summary": "旧包待核对"}]
+            }, ensure_ascii=False), encoding="utf-8")
+
+            code, out = run_cli("scan", "--source", str(src1), "--source", str(src2),
+                                "--record", str(rec), "--project-id", "P-904", "--company", "沿用测试",
+                                "--legacy-package", str(legacy_pkg))
+            self.assertEqual(code, 0, out)
+            rows = kb_common.read_screen_rows(rec)
+            by_key = {(r["root"], r["relpath"]): r for r in rows}
+
+            # Exact relpath + hash match.
+            self.assertEqual(by_key[("R1", "产品/manual.txt")]["item_id"], "old-001")
+            self.assertEqual(by_key[("R1", "产品/manual.txt")]["id_origin"], "legacy")
+            # Hash + filename match: first in sorted order gets old-002, second gets a new id and logs conflict.
+            self.assertEqual(by_key[("R1", "dup/extra.txt")]["item_id"], "old-002")
+            self.assertEqual(by_key[("R1", "dup/extra.txt")]["id_origin"], "legacy")
+            self.assertIn("旧初筛包判 D", by_key[("R1", "dup/extra.txt")]["reason_note"])
+            self.assertNotEqual(by_key[("R2", "extra.txt")]["item_id"], "old-002")
+            self.assertEqual(by_key[("R2", "extra.txt")]["id_origin"], "new")
+            summary_md = (rec / "初筛说明.md").read_text(encoding="utf-8")
+            self.assertIn("旧编号 old-002 已被别的文件用了", summary_md)
+
+    def test_routing_and_alias_hardlink_and_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "raw"
+            rec = root / "record"
+            write_file(src / "产品图/photo1.jpg", b"\xff\xd8\xff\xe0photo1")
+            write_file(src / "产品图/photo2.jpg", b"\xff\xd8\xff\xe0photo2")
+            write_file(src / "说明.txt", "Product specification: IP65 waterproof enclosure.")
+            write_file(src / "2026报价单.txt", "price 99 USD")
+
+            code, _ = run_cli("scan", "--source", str(src), "--record", str(rec),
+                                "--project-id", "P-905", "--company", "路由测试")
+            self.assertEqual(code, 0)
+            rows = kb_common.read_screen_rows(rec)
+            by_rel = {r["relpath"]: r for r in rows}
+
+            # Mark photo2 as needs_ocr=是 and 2026报价单 as D.
+            dec = root / "dec.jsonl"
+            dec.write_text("\n".join([
+                json.dumps({"item_id": by_rel["产品图/photo2.jpg"]["item_id"], "decision": "A",
+                            "reason_code": "default", "needs_ocr": True}, ensure_ascii=False),
+                json.dumps({"item_id": by_rel["2026报价单.txt"]["item_id"], "decision": "D",
+                            "reason_code": "quotation_spec_only"}, ensure_ascii=False),
+            ]) + "\n", encoding="utf-8")
+            self.assertEqual(run_cli("apply", "--record", str(rec), "--decisions", str(dec))[0], 0)
+
+            assets = {a["item_id"]: a for a in kb_common.load_package(rec)["assets"]}
+            r_p1 = routing.route_asset(assets[by_rel["产品图/photo1.jpg"]["item_id"]], {})
+            r_p2 = routing.route_asset(assets[by_rel["产品图/photo2.jpg"]["item_id"]], {})
+            r_d = routing.route_asset(assets[by_rel["2026报价单.txt"]["item_id"]], {})
+            self.assertEqual((r_p1["route"], r_p1["reason"]), ("media", "media_kept"))
+            self.assertEqual((r_p2["route"], r_p2["reason"]), ("hold", "image_needs_review"))
+            self.assertEqual((r_d["route"], r_d["reason"]), ("hold", "unresolved_item"))
+
+            # Alias link: hardlink on same drive, copy fallback when os.link fails.
+            doc_asset = assets[by_rel["说明.txt"]["item_id"]]
+            route = {"package": str(rec), "file_root": doc_asset["file_root"],
+                     "path": doc_asset["path"], "source_hash": doc_asset["source_hash"]}
+            uri = render_kb.alias_link(route, "产品资料-说明")
+            alias_path = rec / render_kb.ALIAS_FOLDER / "产品资料-说明.txt"
+            self.assertTrue(uri.startswith("file:///"))
+            self.assertTrue(alias_path.is_file())
+            self.assertTrue(os.path.samefile(src / "说明.txt", alias_path))
+
+            alias_path.unlink()
+            with mock.patch("os.link", side_effect=OSError("cross-device")):
+                uri2 = render_kb.alias_link(route, "产品资料-说明")
+            self.assertTrue(uri2.startswith("file:///"))
+            self.assertTrue(alias_path.is_file())
+            self.assertFalse(os.path.samefile(src / "说明.txt", alias_path))
+            self.assertEqual(alias_path.read_bytes(), (src / "说明.txt").read_bytes())
+
+    def test_readonly_full_pipeline_and_extractor_version_invalidation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "raw"
+            rec = root / "record"
+            out_dir = root / "run"
+            write_file(src / "公司介绍/公司简介.txt",
+                       "测试科技有限公司专注于工业自动化设备研发制造，支持 OEM 与 ODM 定制服务。")
+            make_minimal_xlsx(src / "产品/参数表.xlsx", [
+                ["ITEM NO", "DESCRIPTION", "FABRIC", "UNIT PRICE"],
+                ["T-100", "Smart Controller", "Aluminum Alloy", "USD 50"],
+            ])
+
+            before = snapshot(src)
+            self.assertEqual(run_cli("scan", "--source", str(src), "--record", str(rec),
+                                     "--project-id", "P-906", "--company", "测试科技有限公司")[0], 0)
+            self.assertEqual(run_cli("check", "--record", str(rec))[0], 0)
+
+            cfg = root / "kb-config.json"
+            cfg.write_text(json.dumps({
+                "project_id": "P-906", "company": "测试科技有限公司",
+                "own_terms": ["测试科技有限公司"], "sample_review": False, "build_stage": "sources_only",
+            }, ensure_ascii=False), encoding="utf-8")
+
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS / "run_pipeline.py"),
+                 "--package", str(rec), "--out", str(out_dir), "--config", str(cfg)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+            # Source directory is strictly untouched.
+            self.assertEqual(snapshot(src), before)
+
+            # Extractor version change forces re-extraction on next run.
+            status_path = out_dir / kb_common.BUILD_DIRECTORY / "package-text" / "extract-status.json"
+            status_doc = json.loads(status_path.read_text(encoding="utf-8"))
+            txt_id = next(r["item_id"] for r in kb_common.read_screen_rows(rec) if r["extension"] == ".txt")
+            status_doc["items"][txt_id]["extractor"] = "text-0"
+            status_path.write_text(json.dumps(status_doc, ensure_ascii=False), encoding="utf-8")
+
+            proc2 = subprocess.run(
+                [sys.executable, str(SCRIPTS / "extract_package_text.py"),
+                 "--package", str(rec), "--out", str(out_dir)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(proc2.returncode, 0, proc2.stdout + "\n" + proc2.stderr)
+            statuses_after = json.loads(status_path.read_text(encoding="utf-8"))
+            self.assertNotEqual(statuses_after["items"][txt_id]["extractor"], "text-0")
+
+
+if __name__ == "__main__":
+    unittest.main()
