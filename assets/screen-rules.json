@@ -1,5 +1,5 @@
 {
-  "_说明": "screen_sources.py 的初筛规则。关键词用 Python 正则，不区分大小写，只对文件名（不含文件夹）判断，命中就判 E；规则判的 E 照样列在阶段 1 确认卡里，人可以在 初筛清单.csv 里改回。resource 是业务标签初值，对文件名和文件夹判断。改这里不用改代码。",
+  "_说明": "screen_sources.py 的初筛规则。系统/临时/空/程序文件由脚本直接判 E 并写明依据；keywords 与 suspect_filename_patterns 命中仅作为“待复核线索”（标为 D / suspect_*），必须交给 Agent 读前几页或前几千字后再定 A/D/E，不再由脚本直接判 E。resource 是业务标签初值，对文件名和文件夹判断。改这里不用改代码。",
   "system_files": ["thumbs.db", "ehthumbs.db", ".ds_store", "desktop.ini"],
   "system_prefixes": ["~$", "._"],
   "temp_extensions": [".tmp", ".temp", ".bak", ".swp", ".swo", ".crdownload", ".part", ".partial", ".download", ".lock"],
@@ -15,6 +15,11 @@
     "competitor": "竞品|竞争对手|competitor",
     "seo_ops": "(?<![A-Za-z])SEO(?![A-Za-z])|外链|关键词排名|收录报告",
     "internal_ops": "接待SOP|接待流程|客户接待"
+  },
+  "suspect_filename_patterns": {
+    "url_plus_title": "[A-Za-z]+\\+[A-Za-z]+\\+[A-Za-z]+",
+    "system_download_domain": "(?:^|[_\\-\\s])[a-z0-9-]+(?:\\.[a-z0-9-]+)+\\.(?:com|cn|net|org|io|cloud)[_\\-]",
+    "english_article_title": "^(?:what|how|why|when|where|which|top\\s+\\d+|best\\s+|guide\\s+to|types\\s+of|benefits\\s+of|advantages\\s+of)[+ _-].{12,}"
   },
   "resource": {
     "marketing": "画册|catalog|brochure|宣传|profile|公司介绍|company",

@@ -128,10 +128,12 @@ class ScreenSourcesTests(unittest.TestCase):
             self.assertEqual((by_rel["tool.exe"]["decision"], by_rel["tool.exe"]["reason_code"]), ("E", "program_file"))
             self.assertEqual((by_rel["node_modules/pkg/index.txt"]["decision"],
                               by_rel["node_modules/pkg/index.txt"]["reason_code"]), ("E", "program_file"))
-            self.assertEqual((by_rel["2026报价单.txt"]["decision"], by_rel["2026报价单.txt"]["reason_code"]), ("E", "quotation"))
-            self.assertEqual((by_rel["PI-202601.txt"]["decision"], by_rel["PI-202601.txt"]["reason_code"]), ("E", "order_finance"))
-            self.assertEqual((by_rel["竞品对比.txt"]["decision"], by_rel["竞品对比.txt"]["reason_code"]), ("E", "competitor"))
-            self.assertEqual((by_rel["外链数据.txt"]["decision"], by_rel["外链数据.txt"]["reason_code"]), ("E", "seo_ops"))
+            for rel in ("Thumbs.db", "draft.tmp", "empty.txt", "tool.exe", "node_modules/pkg/index.txt"):
+                self.assertTrue(by_rel[rel]["reason_note"].strip(), f"{rel} 判 E 必须带说明")
+            self.assertEqual((by_rel["2026报价单.txt"]["decision"], by_rel["2026报价单.txt"]["reason_code"]), ("D", "suspect_quotation"))
+            self.assertEqual((by_rel["PI-202601.txt"]["decision"], by_rel["PI-202601.txt"]["reason_code"]), ("D", "suspect_order_finance"))
+            self.assertEqual((by_rel["竞品对比.txt"]["decision"], by_rel["竞品对比.txt"]["reason_code"]), ("D", "suspect_competitor"))
+            self.assertEqual((by_rel["外链数据.txt"]["decision"], by_rel["外链数据.txt"]["reason_code"]), ("D", "suspect_seo_ops"))
             self.assertEqual((by_rel["mail.eml"]["decision"], by_rel["mail.eml"]["reason_code"]), ("D", "email_file"))
 
             # Apply agent decision and verify second scan preserves judgments & IDs.
@@ -470,12 +472,19 @@ class ScreenSourcesTests(unittest.TestCase):
                                      "--project-id", "P-907", "--company", "测试公司")[0], 0)
             rows = kb_common.read_screen_rows(rec)
             txt_id = next(r["item_id"] for r in rows if r["display_name"] == "公司简介.txt")
-            # Write ask_client.json via apply and check merge in kb_next apply-plan.
+            quote_id = next(r["item_id"] for r in rows if r["display_name"] == "2026报价单.txt")
+            # Write ask_client.json & confirm suspect quotation -> E via apply, then check merge in kb_next apply-plan.
             dec = root / "dec.jsonl"
-            dec.write_text(json.dumps({
-                "item_id": txt_id, "decision": "A", "reason_code": "default",
-                "ask_client": "来自初筛的确认问题",
-            }, ensure_ascii=False) + "\n", encoding="utf-8")
+            dec.write_text("\n".join([
+                json.dumps({
+                    "item_id": txt_id, "decision": "A", "reason_code": "default",
+                    "ask_client": "来自初筛的确认问题",
+                }, ensure_ascii=False),
+                json.dumps({
+                    "item_id": quote_id, "decision": "E", "reason_code": "quotation",
+                    "reason_note": "读内容确认为纯报价单，排除",
+                }, ensure_ascii=False),
+            ]) + "\n", encoding="utf-8")
             self.assertEqual(run_cli("apply", "--record", str(rec), "--decisions", str(dec))[0], 0)
 
             cfg = root / "kb-config.json"
@@ -722,6 +731,106 @@ class ScreenSourcesTests(unittest.TestCase):
             self.assertNotIn("敏感报价.txt", names)
             self.assertNotIn("敏感合同.txt", names)
             self.assertTrue(any(d.get("origin") == "points" for d in docs))
+
+    def test_suspect_keywords_origin_review_cus_note_and_snippets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src, rec = root / "raw", root / "record"
+            write_file(src / "Hotelier网站SEO知识库0915.txt", "客户网站知识库正文：公司介绍与核心产品卖点。")
+            write_file(src / "行业知识库清单模板(1).txt", "行业知识库清单模板内容。")
+            write_file(src / "Ductile+Iron+Pipe+Guide.doc",
+                       b"\xd0\xcf\x11\xe0" + "Ductile iron pipe general industry article without company model.".encode("utf-16le"))
+            write_file(src / "What+are+the+advantages+of+clamps.doc",
+                       b"\xd0\xcf\x11\xe0" + "What are the advantages of pipe repair clamps in water supply.".encode("utf-16le"))
+            write_file(src / "xhl-cn-cos01.leadscloud.com_product123.txt", "示例客户公司官方产品规格参数表，型号 ZX-100。")
+            write_file(src / "empty.txt", "")
+
+            code, out = run_cli("scan", "--source", str(src), "--record", str(rec),
+                                "--project-id", "P-910", "--company", "示例科技")
+            self.assertEqual(code, 0, out)
+            by_rel = {r["relpath"]: r for r in kb_common.read_screen_rows(rec)}
+
+            # SEO keyword & suspicious web/system filenames go to D/suspect_* instead of direct E or silent A.
+            self.assertEqual((by_rel["Hotelier网站SEO知识库0915.txt"]["decision"],
+                              by_rel["Hotelier网站SEO知识库0915.txt"]["reason_code"]), ("D", "suspect_seo_ops"))
+            self.assertEqual(by_rel["行业知识库清单模板(1).txt"]["decision"], "A")
+            self.assertEqual((by_rel["Ductile+Iron+Pipe+Guide.doc"]["decision"],
+                              by_rel["Ductile+Iron+Pipe+Guide.doc"]["reason_code"]), ("D", "suspect_source_origin"))
+            self.assertEqual((by_rel["What+are+the+advantages+of+clamps.doc"]["decision"],
+                              by_rel["What+are+the+advantages+of+clamps.doc"]["reason_code"]), ("D", "suspect_source_origin"))
+            self.assertEqual((by_rel["xhl-cn-cos01.leadscloud.com_product123.txt"]["decision"],
+                              by_rel["xhl-cn-cos01.leadscloud.com_product123.txt"]["reason_code"]), ("D", "suspect_source_origin"))
+            self.assertEqual(by_rel["empty.txt"]["decision"], "E")
+            self.assertTrue(by_rel["empty.txt"]["reason_note"].strip())
+
+            # brief --snippets exports mandatory review list and readable content (including .doc fallback).
+            brief_path, snip_path = root / "brief.md", root / "snippets.md"
+            code, out = run_cli("brief", "--record", str(rec), "--out", str(brief_path), "--snippets", str(snip_path))
+            self.assertEqual(code, 0, out)
+            self.assertEqual(json.loads(out)["must_read"], 4)
+            brief_text = brief_path.read_text(encoding="utf-8")
+            snip_text = snip_path.read_text(encoding="utf-8")
+            self.assertIn("必须读内容逐一复核（4 个", brief_text)
+            self.assertIn("Hotelier网站SEO知识库0915.txt", brief_text)
+            self.assertIn("Ductile iron pipe general industry article", snip_text)
+            self.assertIn("ZX-100", snip_text)
+
+            # check --require-reviewed blocks before review completes.
+            code, out = run_cli("check", "--record", str(rec), "--require-reviewed")
+            self.assertEqual(code, 1, out)
+            self.assertEqual(json.loads(out)["unreviewed_suspects"], 4)
+
+            # apply rejects E decision with empty reason_note.
+            bad_dec = root / "bad.jsonl"
+            bad_dec.write_text(json.dumps({
+                "item_id": by_rel["Hotelier网站SEO知识库0915.txt"]["item_id"],
+                "decision": "E", "reason_code": "seo_ops", "reason_note": "",
+            }, ensure_ascii=False) + "\n", encoding="utf-8")
+            code, out = run_cli("apply", "--record", str(rec), "--decisions", str(bad_dec))
+            self.assertEqual(code, 1, out)
+
+            # apply reviews all 4 suspect files, supporting both explicit cus_note and auto CUS on external_article.
+            seo_id = by_rel["Hotelier网站SEO知识库0915.txt"]["item_id"]
+            pipe_id = by_rel["Ductile+Iron+Pipe+Guide.doc"]["item_id"]
+            clamp_id = by_rel["What+are+the+advantages+of+clamps.doc"]["item_id"]
+            cloud_id = by_rel["xhl-cn-cos01.leadscloud.com_product123.txt"]["item_id"]
+            dec_file = root / "decisions.jsonl"
+            dec_file.write_text("\n".join(json.dumps(x, ensure_ascii=False) for x in [
+                {"item_id": seo_id, "decision": "A", "reason_code": "reviewed", "reason_note": "客户网站知识库正文，纳入"},
+                {"item_id": pipe_id, "decision": "D", "reason_code": "external_article",
+                 "reason_note": "无公司名与型号，疑似行业科普转载",
+                 "cus_note": "请确认这篇球墨铸铁管文章是不是贵司自己的内容？要不要放进知识库？"},
+                {"item_id": clamp_id, "decision": "D", "reason_code": "external_article",
+                 "reason_note": "疑似外部行业文章"},
+                {"item_id": cloud_id, "decision": "A", "reason_code": "reviewed",
+                 "reason_note": "含贵司产品型号 ZX-100，纳入"},
+            ]) + "\n", encoding="utf-8")
+            code, out = run_cli("apply", "--record", str(rec), "--decisions", str(dec_file))
+            self.assertEqual(code, 0, out)
+            self.assertEqual(json.loads(out)["ask_client"], 2)
+
+            # check --require-reviewed now passes and summary renders CUS questions.
+            code, out = run_cli("check", "--record", str(rec), "--require-reviewed")
+            self.assertEqual(code, 0, out)
+            self.assertTrue(json.loads(out)["verified"])
+            summary_text = (rec / "初筛说明.md").read_text(encoding="utf-8")
+            self.assertIn("转CUS：请确认这篇球墨铸铁管文章是不是贵司自己的内容", summary_text)
+            self.assertIn("是不是贵司自己的内容？是不是竞对或行业文章？要不要放进知识库？", summary_text)
+
+            # kb_next apply-plan merges ask_client.json into kb-config.json automatically.
+            out_dir, cfg = root / "run", root / "kb-config.json"
+            cfg.write_text(json.dumps({"project_id": "P-910", "company": "示例科技"}, ensure_ascii=False), encoding="utf-8")
+            for argv in (
+                ["plan", "--package", str(rec), "--out", str(out_dir), "--config", str(cfg), "--json"],
+                ["apply-plan", "--out", str(out_dir), "--config", str(cfg),
+                 "--approved-by", "测试员", "--evidence", "同意"],
+            ):
+                proc = subprocess.run([sys.executable, str(SCRIPTS / "kb_next.py"), *argv],
+                                      capture_output=True, text=True, encoding="utf-8", errors="replace")
+                self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+            merged_cfg = json.loads(cfg.read_text(encoding="utf-8"))
+            self.assertIn(pipe_id, merged_cfg.get("ask_client") or {})
+            self.assertIn(clamp_id, merged_cfg.get("ask_client") or {})
 
 
 if __name__ == "__main__":

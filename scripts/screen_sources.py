@@ -71,6 +71,20 @@ REASON_LABELS = {
     "corrupt_archive": "压缩包损坏或超过解压上限", "nested_archive": "压缩包里的压缩包", "unsupported_archive": "本机解不开的压缩包",
     "embedded_package_archive": "打包的旧初筛包（已自动识别并入）",
     "email_file": "邮件文件（改用 prepare 处理）", "unreadable": "读不了", "ambiguous": "拿不准", "quotation_spec_only": "规格只在报价单里",
+    "suspect_quotation": "待复核（文件名含报价词）", "suspect_order_finance": "待复核（文件名含订单/财务词）",
+    "suspect_competitor": "待复核（文件名含竞品词）", "suspect_seo_ops": "待复核（文件名含 SEO/运营词）",
+    "suspect_internal_ops": "待复核（文件名含内部运营词）", "suspect_source_origin": "待复核（疑似网页转载或系统下载）",
+    "external_article": "疑似竞对文章或行业科普", "unsigned_draft": "未署名宣传草稿", "unverified_source": "来源或归属不确定",
+    "reviewed": "已复核确认",
+}
+SUSPECT_PATTERN_LABELS = {
+    "url_plus_title": "网页转存式+号标题",
+    "system_download_domain": "外部系统/域名下载命名",
+    "english_article_title": "英文长标题文章",
+}
+AUTO_CUS_REASON_CODES = {
+    "external_article", "unsigned_draft", "unverified_source", "ambiguous",
+    "suspect_source_origin", "competitor_or_industry",
 }
 
 
@@ -103,6 +117,11 @@ def write_rows(record: Path, rows: list[dict[str, str]]) -> None:
 def load_rules() -> dict[str, Any]:
     rules = load_json(RULES_FILE)
     rules["_keywords"] = {code: re.compile(pattern, re.I) for code, pattern in rules["keywords"].items() if pattern}
+    rules["_suspect_patterns"] = {
+        code: re.compile(pattern, re.I)
+        for code, pattern in (rules.get("suspect_filename_patterns") or {}).items()
+        if pattern
+    }
     rules["_resource"] = {code: re.compile(pattern, re.I) for code, pattern in rules["resource"].items()}
     rules["_program_archive"] = re.compile(rules["program_archive"], re.I)
     return rules
@@ -269,27 +288,42 @@ def new_id(prefix: str, text: str) -> str:
 # ---------------------------------------------------------------- rules
 
 def rule_decision(relpath: str, size: int, rules: dict[str, Any]) -> tuple[str, str, str]:
-    """(decision, reason_code, note) by name, folder and size; archives are decided apart."""
+    """(decision, reason_code, note) by name, folder and size; archives are decided apart.
+
+    Only deterministic junk (system/temp/empty/program) is auto-excluded (E) with a non-empty note.
+    Business keywords and suspicious web/system download filenames are flagged as D / suspect_* for
+    mandatory content review by the Agent instead of direct E exclusion.
+    """
     parts = relpath.split("/")
     name = parts[-1]
     lowered, ext = name.casefold(), extension(name)
     if any(part.casefold() in rules["program_dirs"] for part in parts[:-1]):
-        return "E", "program_file", "在程序目录里"
+        return "E", "program_file", "位于程序目录内"
     if lowered in rules["system_files"] or lowered.startswith(tuple(rules["system_prefixes"])):
-        return "E", "system_file", ""
+        return "E", "system_file", "系统隐藏或缩略图文件"
     if ext in rules["temp_extensions"]:
-        return "E", "temp_file", ""
+        return "E", "temp_file", f"临时/备份文件（{ext}）"
     if size == 0:
-        return "E", "empty_file", ""
+        return "E", "empty_file", "空文件（0 字节）"
     if ext in rules["program_extensions"]:
-        return "E", "program_file", ""
+        return "E", "program_file", f"程序/脚本或二进制文件（{ext}）"
     if ext in rules["email_extensions"]:
         return "D", "email_file", "邮件资料请用 prepare-seo-knowledge-materials 处理"
     for code, pattern in rules["_keywords"].items():
         hit = pattern.search(name)
         if hit:
-            return "E", code, f"文件名含“{hit.group(0)}”"
-    return "A", "default", ""
+            return "D", f"suspect_{code}", f"文件名含“{hit.group(0)}”，需读内容复核"
+    kind = asset_kind(name)
+    if kind == "document":
+        stem = Path(name).stem
+        for code, pattern in (rules.get("_suspect_patterns") or {}).items():
+            if pattern.search(stem) or pattern.search(name):
+                label = SUSPECT_PATTERN_LABELS.get(code, code)
+                return "D", "suspect_source_origin", f"文件名命中{label}特征，需读内容核实来源归属"
+        return "A", "default", "客户授权常规文档"
+    if kind in {"image", "video", "audio"}:
+        return "A", "default", "客户授权常规素材"
+    return "A", "default", "客户授权常规文件"
 
 
 def resource_type(relpath: str, kind: str, rules: dict[str, Any]) -> str:
@@ -856,19 +890,37 @@ def place_of(row: dict[str, str], rows_by_id: dict[str, dict[str, str]], roots: 
     return f"{Path(roots[row['root']]).name}/{row['relpath']}" if len(roots) > 1 and row["root"] in roots else row["relpath"]
 
 
+def is_unreviewed_suspect(row: dict[str, str]) -> bool:
+    return (row.get("reason_code") or "").startswith("suspect_") and row.get("decided_by") == "rule"
+
+
 def brief(args: argparse.Namespace) -> int:
     record = canonical_path(args.record)
     rows, settings = record_rows(record)
     roots = settings.get("roots", {})
     by_id = {r["item_id"]: r for r in rows}
+    archives = read_json(record / ARCHIVES_FILE, {})
     live = [r for r in rows if r.get("reason_code") != "source_missing"]
     folders: dict[str, list[dict[str, str]]] = {}
     for row in live:
         folders.setdefault(place_of(row, by_id, roots).rpartition("/")[0] or "（根目录）", []).append(row)
     counts = Counter(r["decision"] for r in live)
+    must_read = [
+        r for r in live
+        if is_unreviewed_suspect(r)
+        or (r["decision"] == "D" and r["asset_kind"] == "document" and r.get("decided_by") == "rule"
+            and r.get("reason_code") not in {"email_file"})
+    ]
     lines = [f"# 初筛简表：{settings.get('project_id', '')} {settings.get('company', '')}", "",
              f"共 {len(live)} 个文件：A {counts['A']} / D {counts['D']} / E {counts['E']}。"
              "只列文档和待定项；图片、视频按文件夹计数。编号 | 文件名 | 大小 | 当前类别/原因。", ""]
+    if must_read:
+        lines.append(f"## 必须读内容逐一复核（{len(must_read)} 个，禁止跳过）")
+        lines.append("以下文件命中了关键词或来源可疑特征，必须逐个读前几页/前几千字（用 `sniff` 或本地预览文件）后明确改判为 A / D / E 并写明依据（判 D 且需客户确认来源时写 `ask_client`）：")
+        for row in must_read:
+            lines.append(f"- {row['item_id']} | {place_of(row, by_id, roots)} | {size_text(int(row['byte_size'] or 0))} | "
+                         f"{row['decision']}/{row['reason_code']} {row.get('reason_note', '')}".rstrip())
+        lines.append("")
     for folder in sorted(folders):
         items = folders[folder]
         kept = [r for r in items if not (r["decision"] == "E" and r.get("decided_by") == "rule")]
@@ -890,9 +942,26 @@ def brief(args: argparse.Namespace) -> int:
         if row["reason_code"] in {"order_finance", "quotation", "competitor", "seo_ops", "internal_ops"} or row["asset_kind"] == "archive":
             lines.append(f"- {row['item_id']} | {place_of(row, by_id, roots)} | {row['reason_code']} {row.get('reason_note', '')}".rstrip())
     text = "\n".join(lines) + "\n"
+    snippets_written = 0
+    if getattr(args, "snippets", None):
+        snip_lines = [f"# 待复核文件内容预览（共 {len(must_read)} 个）", ""]
+        for row in must_read:
+            try:
+                content = first_text(file_of(record, row, roots, archives))
+            except Exception as exc:  # noqa: BLE001
+                content = f"（读不了：{type(exc).__name__}）"
+            snip_lines.append(f"## {row['item_id']} | {place_of(row, by_id, roots)} ({row['reason_code']})")
+            snip_lines.append(content.strip() or "（未提取到可读文字）")
+            snip_lines.append("")
+            snippets_written += 1
+        write_atomic(Path(args.snippets), "\n".join(snip_lines) + "\n")
     if args.out:
         write_atomic(Path(args.out), text)
-        print(json.dumps({"brief": str(Path(args.out)), "characters": len(text)}, ensure_ascii=False))
+        payload: dict[str, Any] = {"brief": str(Path(args.out)), "characters": len(text), "must_read": len(must_read)}
+        if getattr(args, "snippets", None):
+            payload["snippets"] = str(Path(args.snippets))
+            payload["snippets_count"] = snippets_written
+        print(json.dumps(payload, ensure_ascii=False))
     else:
         sys.stdout.write(text)
     return 0
@@ -905,31 +974,69 @@ def file_of(record: Path, row: dict[str, str], roots: dict[str, str], archives: 
     return Path(roots[row["root"]]) / row["relpath"]
 
 
-def first_text(path: Path) -> str:
-    """The start of a file: 2KB of text, 5 rows of each sheet, 500 characters of a first page."""
+def _fallback_legacy_doc_text(path: Path, max_chars: int) -> str:
+    """Best-effort readable text snippet from a binary .doc when LibreOffice is unavailable."""
+    with open(long_path(path), "rb") as handle:
+        raw = handle.read(256 * 1024)
+    chunks: list[str] = []
+    # Extract UTF-16LE runs (Word 97-2003 stores Unicode text in UTF-16LE) and ASCII runs.
+    utf16_text = raw.decode("utf-16le", errors="ignore")
+    for seg in re.findall(r"[\u4e00-\u9fffA-Za-z0-9][^\x00-\x08\x0b\x0c\x0e-\x1f]{18,}", utf16_text):
+        cleaned = re.sub(r"\s+", " ", seg).strip()
+        if sum(1 for ch in cleaned if ch.isalnum() or "\u4e00" <= ch <= "\u9fff") >= 12:
+            chunks.append(cleaned)
+        if sum(len(c) for c in chunks) >= max_chars:
+            break
+    if not chunks:
+        ascii_text = raw.decode("latin-1", errors="ignore")
+        for seg in re.findall(r"[A-Za-z0-9][A-Za-z0-9 ,.;:()/'\"%+\-_?!]{24,}", ascii_text):
+            cleaned = re.sub(r"\s+", " ", seg).strip()
+            if not any(noise in cleaned for noise in ("Root Entry", "WordDocument", "Microsoft Word", "Normal.dot")):
+                chunks.append(cleaned)
+            if sum(len(c) for c in chunks) >= max_chars:
+                break
+    return "\n".join(chunks)[:max_chars]
+
+
+def first_text(path: Path, max_chars: int = 3000, max_pages: int = 3) -> str:
+    """Read enough of a file (first few pages or up to ~3000 chars) to verify origin and usability."""
     import extract_package_text as reader
     ext = extension(path.name)
+    if ext in {".doc", ".xls", ".ppt"}:
+        target = {".doc": "docx", ".xls": "xlsx", ".ppt": "pptx"}[ext]
+        try:
+            with tempfile.TemporaryDirectory(prefix="kb-sniff-") as tmp:
+                converted = reader.convert_office(path, target, Path(tmp), "sniff", 45)
+                return first_text(converted, max_chars=max_chars, max_pages=max_pages)
+        except Exception:  # noqa: BLE001 - fall back to binary snippet for .doc when LibreOffice is unavailable
+            if ext == ".doc":
+                fallback = _fallback_legacy_doc_text(path, max_chars)
+                if fallback:
+                    return fallback
+            return f"（{ext} 无法转换预览，需安装 LibreOffice 或另存为新格式）"
     if ext in reader.TEXT_EXTENSIONS:
         with open(long_path(path), "rb") as handle:
-            return handle.read(2048).decode("utf-8", "replace")
+            return handle.read(max_chars * 2).decode("utf-8", "replace")[:max_chars]
     if ext == ".xlsx":
         units, _ = reader.xlsx_units(path)
-        return "\n".join(f"[{u['locator']}]\n" + "\n".join(u["text"].splitlines()[:5]) for u in units)
+        return "\n".join(f"[{u['locator']}]\n" + "\n".join(u["text"].splitlines()[:10]) for u in units)[:max_chars]
     if ext == ".docx":
         units, _ = reader.docx_units(path)
-        return "\n".join(u["text"] for u in units)[:500]
+        return "\n".join(u["text"] for u in units)[:max_chars]
     if ext == ".pptx":
         units, _ = reader.pptx_units(path)
-        return (units[0]["text"] if units else "")[:500]
+        return "\n\n".join(u["text"] for u in units[:max_pages])[:max_chars]
     if ext == ".pdf":
         try:
             import pymupdf
             with pymupdf.open(long_path(path)) as document:
-                return document[0].get_text()[:500] if document.page_count else ""
+                pages = [document[i].get_text() for i in range(min(document.page_count, max_pages))]
+                return "\n\n".join(p for p in pages if p.strip())[:max_chars]
         except ImportError:
             from pypdf import PdfReader
             reader_pdf = PdfReader(long_path(path))
-            return (reader_pdf.pages[0].extract_text() or "")[:500] if reader_pdf.pages else ""
+            pages = [(reader_pdf.pages[i].extract_text() or "") for i in range(min(len(reader_pdf.pages), max_pages))]
+            return "\n\n".join(p for p in pages if p.strip())[:max_chars]
     return f"（{ext} 不在这里读，按文件名判断）"
 
 
@@ -970,12 +1077,19 @@ def apply(args: argparse.Namespace) -> int:
             problems.append(f"第 {number} 行：类别只能是 A/D/E")
         elif not entry.get("reason_code"):
             problems.append(f"第 {number} 行：缺 reason_code")
+        elif decision == "E" and not str(entry.get("reason_note") or "").strip():
+            problems.append(f"第 {number} 行：判 E 必须填写 reason_note 依据")
         elif entry.get("resource_type") and entry["resource_type"] not in RESOURCE_LABELS:
             problems.append(f"第 {number} 行：业务标签 {entry['resource_type']} 不认识")
         else:
             updates.append(entry)
-            if entry.get("ask_client"):
-                asks[item_id] = entry["ask_client"] if isinstance(entry["ask_client"], str) else (entry.get("reason_note") or "")
+            cus_val = entry.get("ask_client") or entry.get("cus_note")
+            if cus_val:
+                asks[item_id] = cus_val if isinstance(cus_val, str) else (entry.get("reason_note") or "")
+            elif decision == "D" and entry.get("reason_code") in AUTO_CUS_REASON_CODES:
+                note = str(entry.get("reason_note") or "").strip()
+                prefix = f"{note}。" if note else ""
+                asks[item_id] = f"{prefix}请确认这是不是贵司自己的内容？是不是竞对或行业文章？要不要放进知识库？"
     if problems:
         print(json.dumps({"applied": 0, "problems": problems}, ensure_ascii=False))
         return 1
@@ -1035,6 +1149,11 @@ def check(args: argparse.Namespace) -> int:
             continue
         if row.get("decision") == "E" and not row.get("reason_code"):
             problems.append(f"{where} 判 E 但没写原因代码")
+        if row.get("decision") == "E" and not str(row.get("reason_note") or "").strip():
+            problems.append(f"{where} 判 E 但说明为空")
+        if is_unreviewed_suspect(row):
+            msg = f"{where} 尚未完成内容复核（{row.get('reason_code')}），请读内容后改判 A/D/E"
+            (problems if getattr(args, "require_reviewed", False) else warnings).append(msg)
         if row.get("decision") in {"A", "D"}:
             path = file_of(record, row, roots, archives)
             try:
@@ -1060,7 +1179,9 @@ def check(args: argparse.Namespace) -> int:
             problems.append(str(exc))
             continue
         problems += [f"没登记的文件：{alias}/{relpath}" for relpath, _, _ in files if (alias, relpath.casefold()) not in listed]
-    print(json.dumps({"verified": not problems, "problems": problems[:200], "warnings": warnings}, ensure_ascii=False))
+    unreviewed = sum(1 for r in rows if r.get("reason_code") != "source_missing" and is_unreviewed_suspect(r))
+    print(json.dumps({"verified": not problems, "problems": problems[:200], "warnings": warnings,
+                      "unreviewed_suspects": unreviewed}, ensure_ascii=False))
     return 0 if not problems else 1
 
 
@@ -1091,9 +1212,17 @@ def write_summary(record: Path) -> None:
     lines += ["", "## E 类排除原因", "", "| 原因 | 代码 | 文件数 |", "| --- | --- | --- |"]
     lines += [f"| {REASON_LABELS.get(code, code)} | {code} | {n} |" for code, n in excluded.most_common()]
     pending = [r for r in live if r["decision"] == "D"]
+    ask_map = read_json(record / ASK_CLIENT, {})
     lines += ["", f"## D 类待定（{len(pending)} 个）", ""]
-    lines += [f"- {r['item_id']} | {place_of(r, by_id, roots)} | {REASON_LABELS.get(r['reason_code'], r['reason_code'])} {r.get('reason_note', '')}".rstrip()
-              for r in pending] or ["无"]
+    pending_lines = []
+    for r in pending:
+        cus_q = ask_map.get(r["item_id"])
+        cus_suffix = f" | 转CUS：{cus_q}" if cus_q else ""
+        pending_lines.append(
+            f"- {r['item_id']} | {place_of(r, by_id, roots)} | {REASON_LABELS.get(r['reason_code'], r['reason_code'])} "
+            f"{r.get('reason_note', '')}{cus_suffix}".rstrip()
+        )
+    lines += pending_lines or ["无"]
     lines += ["", f"## 压缩包（{len(archives)} 个）", "", "| 编号 | 位置 | 处理 | 说明 |", "| --- | --- | --- | --- |"]
     lines += [f"| {r['item_id']} | {place_of(r, by_id, roots)} | {r['decision']} {REASON_LABELS.get(r['reason_code'], r['reason_code'])} | {r.get('reason_note', '')} |"
               for r in archives]
@@ -1138,15 +1267,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     one = commands.add_parser("brief", help="给 Agent 的精简视图")
     one.add_argument("--record", required=True)
     one.add_argument("--out")
-    one = commands.add_parser("sniff", help="看几份文件的开头")
+    one.add_argument("--snippets", help="可选：把必须读内容复核的文件前几页/前几千字导出到该本地文件")
+    one = commands.add_parser("sniff", help="看几份文件的开头（前几页或前几千字）")
     one.add_argument("--record", required=True)
     one.add_argument("--id", action="append", required=True)
     one = commands.add_parser("apply", help="写回 Agent 的判断")
     one.add_argument("--record", required=True)
     one.add_argument("--decisions", required=True, help="每行一个 JSON 的判断文件")
-    for name, text in (("check", "核对记录和文件"), ("summary", "重新生成 初筛说明.md")):
-        one = commands.add_parser(name, help=text)
-        one.add_argument("--record", required=True)
+    one = commands.add_parser("check", help="核对记录和文件")
+    one.add_argument("--record", required=True)
+    one.add_argument("--require-reviewed", action="store_true", help="存在未复核的 suspect_* 项时返回校验不通过")
+    one = commands.add_parser("summary", help="重新生成 初筛说明.md")
+    one.add_argument("--record", required=True)
     return parser.parse_args(argv)
 
 

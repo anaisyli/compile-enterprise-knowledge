@@ -71,6 +71,10 @@
 ```
 
 - **唯一权威与手工修改**：人可用 Excel 修改 `初筛清单.csv` 的“类别 / 业务标签 / 识别文字 / 原因代码 / 说明”五列并在“判断方”写 `human`，再运行 `screen_sources.py summary` 刷新 `初筛说明.md`。提取状态不写进 CSV，仍由 `extract-status.json` 独立维护。
+- **初筛判定与内容复核边界**：
+  - 脚本直接判 `E` 仅限确定性垃圾（系统文件、临时文件、空文件、程序文件、程序目录）与明确排除的压缩包，且 `说明` 列必填非空依据；
+  - 业务关键词（`seo_ops`、`quotation`、`order_finance`、`competitor`、`internal_ops`）与来源可疑文件名（网页转存式 `+` 标题、英文长标题、系统下载域名 PDF 等）只作为线索标为 `D / suspect_*`，列在 `brief` 的「必须读内容逐一复核」清单里，由 Agent 用 `sniff`（或 `brief --snippets` 本地预览）读前几页/前几千字后逐一改判为 `A / D / E`，`check --require-reviewed` 拦截未复核项与空说明 `E` 行；
+  - 整份来源/归属不确定（疑似竞对文章/行业科普、未署名宣传草稿、内容不确定的系统下载 PDF）判 `D` 并经 `ask_client`（兼容 `cus_note`）写入 `审计记录/ask_client.json`，在阶段 1 `apply-plan` 合并进 `kb-config.json` 并自动转入 CUS；A 类文件内部不适合入库的内容不需在初筛阶段拆分，统一由后续阶段 2 净化层与阶段 4 治理清理/拦截。
 - **编号与旧编号沿用**：新文件为 `src-<sha256(source_relpath.casefold())[:16]>`，压缩包成员为 `zip-<sha256(archive_id|relpath)[:16]>`；传 `--legacy-package <旧初筛包>` 时按“相对路径+哈希 → 哈希+文件名”优先沿用旧 `item_id`，避免旧库配置、台账与付费 OCR 缓存失效。
 - **压缩包五路零解压分流**：先读中央目录——空包（`empty_archive`）、程序/SDK 包（`program_archive`）、已有完整解压版（CRC32 全命中，`archive_already_extracted`）或重复包（`duplicate_archive`）判 `E` 不解压；加密/损坏判 `D`；无文档成员的纯图片/视频/设计稿包判 `A`（`media_archive`）不解压，在素材索引单独登记；仅含文档类成员的包解压到 `解压/` 并逐成员登记（与原目录重复成员判 `E duplicate_in_source`）。
 
