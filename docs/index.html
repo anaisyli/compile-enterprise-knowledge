@@ -785,7 +785,7 @@
       <div class="brand">
         <span>📚 企业知识库 Skill 使用 SOP</span>
         <span class="badge">面向优化师</span>
-        <span class="badge green">7 步全流程指南</span>
+        <span class="badge green">6 步全流程指南</span>
       </div>
       <div class="topbar-actions">
         <a href="https://github.com/anaisyli/compile-enterprise-knowledge" target="_blank" rel="noopener">compile-enterprise-knowledge</a>
@@ -810,16 +810,16 @@
         <li><a href="#setup-renew" class="toc-sub">0.3 90 天到期怎么换新</a></li>
         <li><a href="#skill-1">1 · 资料收集清单</a></li>
         <li><a href="#skill-2">2 · 建库前资料缺口体检</a></li>
-        <li><a href="#skill-3">3 · 原始资料初筛</a></li>
-        <li><a href="#skill-4">4 · 全量建库与日常维护</a></li>
-        <li><a href="#skill-4-vault" class="toc-sub">4.1 知识库目录内容</a></li>
-        <li><a href="#skill-4-next" class="toc-sub">4.2 5 个磁盘断点建库</a></li>
-        <li><a href="#skill-4-maint" class="toc-sub">4.3 日常维护与月度体检</a></li>
-        <li><a href="#skill-4-share" class="toc-sub">4.4 共享盘分工与修链接</a></li>
+        <li><a href="#skill-3">归档 · 邮箱初筛包存放说明</a></li>
+        <li><a href="#skill-4">3 · 原位轻量初筛 + 全量建库</a></li>
+        <li><a href="#skill-4-vault" class="toc-sub">3.1 知识库目录内容</a></li>
+        <li><a href="#skill-4-next" class="toc-sub">3.2 轻量初筛与断点建库</a></li>
+        <li><a href="#skill-4-maint" class="toc-sub">3.3 日常维护与月度体检</a></li>
+        <li><a href="#skill-4-share" class="toc-sub">3.4 共享盘分工与修链接</a></li>
         <li><a href="#batch-kb">批量通道 · batch-kb（多项目）</a></li>
-        <li><a href="#skill-5">5 · 离线决策网页（阶段 4）</a></li>
-        <li><a href="#writing">6 · 接入写作与日常写作</a></li>
-        <li><a href="#restore">7 · 降AI还原与知识复核</a></li>
+        <li><a href="#skill-5">4 · 离线决策网页（阶段 4）</a></li>
+        <li><a href="#writing">5 · 接入写作与日常写作</a></li>
+        <li><a href="#restore">6 · 降AI还原与知识复核</a></li>
         <li><a href="#redlines">四、协作注意事项与红线</a></li>
       </ul>
     </aside>
@@ -859,8 +859,8 @@
             <input id="varProject" type="text" placeholder="如：示例公司（替换 &lt;项目名&gt;）" />
           </div>
           <div class="field">
-            <label for="varPackage">初筛包路径</label>
-            <input id="varPackage" type="text" placeholder="如：D:\SEO-Runs\示例公司\02_初筛包" />
+            <label for="varPackage">原始资料路径</label>
+            <input id="varPackage" type="text" placeholder="如：K:\原始资料\示例公司" />
           </div>
           <div class="field">
             <label for="varVault">知识库路径</label>
@@ -897,38 +897,33 @@
             <span class="flow-role">【优化师】</span>
           </a>
           <div class="flow-arrow">→</div>
-          <a class="flow-node" href="#skill-3">
-            <span class="flow-stage">3. 原始资料初筛</span>
-            <span class="flow-title">prepare-seo-knowledge-materials</span>
-            <span class="flow-role">【业务线下 / 常规优化师 / 复杂专员】</span>
-          </a>
-          <div class="flow-arrow">→</div>
           <a class="flow-node" href="#skill-4">
-            <span class="flow-stage">4. 全量建库与维护</span>
+            <span class="flow-stage">3. 原位轻量初筛 + 全量建库</span>
             <span class="flow-title">compile-enterprise-knowledge</span>
-            <span class="flow-role">【常规自建 / 复杂交付+修链接】</span>
+            <span class="flow-role">【常规自建 / 复杂交付】</span>
           </a>
           <div class="flow-arrow">→</div>
           <a class="flow-node" href="#skill-5">
-            <span class="flow-stage">5. 客户确认网页</span>
+            <span class="flow-stage">4. 客户确认网页</span>
             <span class="flow-title">customer-confirmation-webpage</span>
             <span class="flow-role">【优化师收发回填 / 复杂专员协助】</span>
           </a>
           <div class="flow-arrow">→</div>
           <a class="flow-node" href="#writing">
-            <span class="flow-stage">6. 接入写作与日常写作</span>
+            <span class="flow-stage">5. 接入写作与日常写作</span>
             <span class="flow-title">任意写作 Skill + writer-guide.md</span>
             <span class="flow-role">【优化师】</span>
           </a>
           <div class="flow-arrow">⇢</div>
           <a class="flow-node optional" href="#restore">
-            <span class="flow-stage">7. 降AI后还原（可选）</span>
+            <span class="flow-stage">6. 降AI后还原（可选）</span>
             <span class="flow-title">restore-humanized-article</span>
             <span class="flow-role">【优化师】</span>
           </a>
           <div class="flow-back-note">
-            🔁 步骤 5 回传客户 <code>JSON / CSV</code> 后使用 <code>--from guard</code> 回到步骤 4 刷新正式知识库；<br />
-            ⚡ <strong>多项目批量通道</strong>：手头有 <strong>≥ 3 个项目</strong>需要批量建库时，直接从第 2 步之后改走 <a href="#batch-kb"><strong>batch-kb 批量建库通道</strong></a>（自动串联 3 + 4，离线勾选确认一次后自动建库，达标的自动发布到共享盘并清理本机临时文件）；点击上方任意环节可直接跳转详解。
+            🔁 步骤 4 回传客户 <code>JSON / CSV</code> 后使用 <code>--from guard</code> 回到步骤 3 刷新正式知识库；<br />
+            📧 <strong>业务员带回的邮箱初筛包</strong>：解压放在 <a href="#skill-3"><code>K:\SEO-Runs\&lt;项目&gt;\02_邮箱初筛包*\</code></a>（与 <code>02_初筛记录</code> 平级，不要放进 <code>原始资料\</code>），建库时一起叠加即可；<br />
+            ⚡ <strong>多项目批量通道</strong>：手头有 <strong>≥ 3 个项目</strong>需要批量建库时，直接从第 2 步之后改走 <a href="#batch-kb"><strong>batch-kb 批量建库通道</strong></a>（原位轻量初筛 + 批量建库，离线勾选一次后达标库自动发布到共享盘 <code>知识库\&lt;分组&gt;\</code>）。
           </div>
         </div>
 
@@ -963,31 +958,23 @@
                 <td><a href="https://github.com/anaisyli/audit-enterprise-knowledge" target="_blank" rel="noopener">查看仓库</a></td>
               </tr>
               <tr>
-                <td><strong>3. 资料初筛</strong></td>
-                <td><code>prepare-seo-knowledge-materials</code></td>
-                <td><strong>业务人员</strong>（线下邮箱初筛）<br /><strong>优化师</strong>（常规项目统一初筛）<br /><strong>知识库专员</strong>（复杂项目兜底）</td>
-                <td>业务线下取料筛完带回初筛包；优化师合并客户直发资料统一初筛</td>
-                <td>标准 <code>02_初筛包</code></td>
-                <td><a href="https://github.com/anaisyli/prepare-seo-knowledge-materials" target="_blank" rel="noopener">查看仓库</a></td>
-              </tr>
-              <tr>
-                <td><strong>4. 全量建库</strong></td>
+                <td><strong>3. 轻量初筛 + 全量建库</strong></td>
                 <td><code>compile-enterprise-knowledge</code></td>
                 <td><strong>优化师</strong>（常规项目自建/维护）<br /><strong>知识库专员</strong>（复杂项目建库交付）</td>
-                <td><code>kb_next.py</code> 5 个磁盘断点 + Agent 自定节奏建库（支持完整版 / 极速版 / 极简版）+ 月度维护（专员交付时修链接）</td>
-                <td><code>02_初筛包</code> + Obsidian 知识库</td>
+                <td><strong>内置原位轻量初筛</strong>（不复制原件，只出登记表+说明，自动分流压缩包）+ <code>kb_next.py</code> 断点建库（完整版 / 极速版 / 极简版）+ 叠加邮箱初筛包 + 月度维护</td>
+                <td><code>SEO-Runs/&lt;项目&gt;/02_初筛记录</code> + Obsidian 知识库</td>
                 <td><a href="https://github.com/anaisyli/compile-enterprise-knowledge" target="_blank" rel="noopener">查看仓库</a></td>
               </tr>
               <tr>
-                <td><strong>3+4 批量通道</strong></td>
+                <td><strong>批量通道</strong></td>
                 <td><code>batch-kb</code></td>
                 <td><strong>优化师</strong>（同时处理 ≥ 3 个项目）</td>
-                <td>一键串联初筛与阶段 1 预检、离线网页一次勾选极速版与 D 类、断点续跑，达标库自动规范链接上传共享盘并清理本机临时文件，输出成功/失败报告</td>
-                <td>批量确认页 + 批量建库与发布报告 + 已发布共享库</td>
+                <td>一键串联原位轻量初筛与阶段 1 预检、离线网页一次勾选极速版与 D 类、断点续跑，达标库自动发布到共享盘 <code>知识库/&lt;分组&gt;/</code> 并清理本机临时文件</td>
+                <td>批量确认页 + 批量报告（存 <code>SEO-Runs/_批量建库记录/</code>）+ 已发布共享库</td>
                 <td><a href="https://github.com/anaisyli/batch-kb" target="_blank" rel="noopener">查看仓库</a></td>
               </tr>
               <tr>
-                <td><strong>5. 离线决策网页</strong></td>
+                <td><strong>4. 离线决策网页</strong></td>
                 <td><code>customer-confirmation-webpage</code></td>
                 <td><strong>优化师</strong>（常规项目收发/回填）<br /><strong>知识库专员</strong>（复杂项目协助）</td>
                 <td>双模式硬隔离：生成<strong>内部待办决策页</strong>（<code>--mode internal</code>）与<strong>客户确认页</strong>（<code>--mode customer</code>），导出 JSON/CSV 回填知识库</td>
@@ -995,7 +982,7 @@
                 <td><a href="https://github.com/anaisyli/customer-confirmation-webpage" target="_blank" rel="noopener">查看仓库</a></td>
               </tr>
               <tr>
-                <td><strong>6. 写作应用</strong></td>
+                <td><strong>5. 写作应用</strong></td>
                 <td>任意写作 Skill（接入 <code>writer-guide.md</code>）</td>
                 <td><strong>优化师</strong></td>
                 <td>一次性接入知识库后，日常按大纲自动取料、写作、标引用与核对</td>
@@ -1003,7 +990,7 @@
                 <td>复用 <a href="https://github.com/anaisyli/compile-enterprise-knowledge" target="_blank" rel="noopener">compile-enterprise-knowledge</a></td>
               </tr>
               <tr>
-                <td><strong>7. 降AI后还原</strong></td>
+                <td><strong>6. 降AI后还原</strong></td>
                 <td><code>restore-humanized-article</code></td>
                 <td><strong>优化师</strong></td>
                 <td>把 Phrasly 等工具降AI后的 DOCX 套回原文骨架与链接，对照资料包找回走样知识点，只输出保留降AI语气的最小改动版 DOCX + 质量报告，定稿后同步更新写作记录与台账</td>
@@ -1034,7 +1021,7 @@
           <button type="button" class="btn-ghost" id="resetChecklistBtn">重置勾选</button>
         </div>
         <ul class="checklist" id="checklistItems">
-          <li><label><input type="checkbox" data-check="env1" /><span><strong>0.1 装齐 Skill</strong>：发下面 1 句 Prompt 给 AI，一口气把 7 个 Skill（或批量 3 件套）装齐并对齐到最新</span></label></li>
+          <li><label><input type="checkbox" data-check="env1" /><span><strong>0.1 装齐 Skill</strong>：发下面 1 句 Prompt 给 AI，一口气把 6 个 Skill（或批量 2 件套）装齐并对齐到最新</span></label></li>
           <li><label><input type="checkbox" data-check="env2" /><span><strong>0.2 一键装环境 + 绑免费 MinerU</strong>：跑一遍本机一键脚本装软件并绑定免费 MinerU Token（按图操作 1 分钟搞定）</span></label></li>
           <li><label><input type="checkbox" data-check="env3" /><span><strong>0.3 完全退出并重启</strong> Codex / Claude Code（Mac 用 <code>Cmd+Q</code> 彻底退出再开）</span></label></li>
         </ul>
@@ -1043,34 +1030,32 @@
         <p>新电脑首次配置、或者我通知群里所有 Skill 有大更新时，复制下面任意一段 Prompt 发给 Codex / Claude Code / WorkBuddy 即可（只想装或更其中几个，把列表里不需要的删掉）：</p>
         <div class="tab-group">
           <div class="tabs">
-            <button type="button" class="tab-btn active" data-tab="install-all">方式 A：一口气装 / 更全套 7 个 Skill</button>
-            <button type="button" class="tab-btn" data-tab="install-batch">方式 B：只装 / 更「批量建库 3 件套」</button>
+            <button type="button" class="tab-btn active" data-tab="install-all">方式 A：一口气装 / 更全套 6 个 Skill</button>
+            <button type="button" class="tab-btn" data-tab="install-batch">方式 B：只装 / 更「批量建库 2 件套」</button>
           </div>
           <div class="tab-panel active" id="install-all">
             <div class="prompt-box">
-              <div class="prompt-bar"><span>Prompt · 一口气安装或更新全套 7 个 Skill</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="帮我一口气安装或更新下面这 7 个企业知识库相关 Skill 到我的本地 skills 目录（只做安装和更新，先不要执行任何建库或写作任务）：
+              <div class="prompt-bar"><span>Prompt · 一口气安装或更新全套 6 个 Skill</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="帮我一口气安装或更新下面这 6 个企业知识库相关 Skill 到我的本地 skills 目录（只做安装和更新，先不要执行任何建库或写作任务）：
 1. https://github.com/anaisyli/generate-enterprise-knowledge-checklist
 2. https://github.com/anaisyli/audit-enterprise-knowledge
-3. https://github.com/anaisyli/prepare-seo-knowledge-materials
-4. https://github.com/anaisyli/compile-enterprise-knowledge
-5. https://github.com/anaisyli/batch-kb
-6. https://github.com/anaisyli/customer-confirmation-webpage
-7. https://github.com/anaisyli/restore-humanized-article
+3. https://github.com/anaisyli/compile-enterprise-knowledge
+4. https://github.com/anaisyli/batch-kb
+5. https://github.com/anaisyli/customer-confirmation-webpage
+6. https://github.com/anaisyli/restore-humanized-article
 
 请逐个检查：
 - 本机还没安装的：直接克隆/下载到 skills 目录；
 - 已安装且是 git 仓库的：运行 git pull --ff-only 更新；
 - 已安装但不是 git 仓库的：从对应 GitHub 仓库拉取最新版覆盖更新。
 - 克隆或 git pull 连不上 GitHub 时：不要直接判定离线，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）。
-完成后给我列一张简表，汇报每个 Skill 是“新装 / 已更新 / 已是最新 / 失败原因”。">帮我一口气安装或更新下面这 7 个企业知识库相关 Skill 到我的本地 skills 目录（只做安装和更新，先不要执行任何建库或写作任务）：
+完成后给我列一张简表，汇报每个 Skill 是“新装 / 已更新 / 已是最新 / 失败原因”。">帮我一口气安装或更新下面这 6 个企业知识库相关 Skill 到我的本地 skills 目录（只做安装和更新，先不要执行任何建库或写作任务）：
 1. https://github.com/anaisyli/generate-enterprise-knowledge-checklist
 2. https://github.com/anaisyli/audit-enterprise-knowledge
-3. https://github.com/anaisyli/prepare-seo-knowledge-materials
-4. https://github.com/anaisyli/compile-enterprise-knowledge
-5. https://github.com/anaisyli/batch-kb
-6. https://github.com/anaisyli/customer-confirmation-webpage
-7. https://github.com/anaisyli/restore-humanized-article
+3. https://github.com/anaisyli/compile-enterprise-knowledge
+4. https://github.com/anaisyli/batch-kb
+5. https://github.com/anaisyli/customer-confirmation-webpage
+6. https://github.com/anaisyli/restore-humanized-article
 
 请逐个检查：
 - 本机还没安装的：直接克隆/下载到 skills 目录；
@@ -1082,18 +1067,16 @@
           </div>
           <div class="tab-panel" id="install-batch">
             <div class="prompt-box">
-              <div class="prompt-bar"><span>Prompt · 一口气安装或更新批量建库 3 件套</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="帮我一口气安装或更新这 3 个批量建库必备 Skill 到我的本地 skills 目录（只管安装和更新，先不要跑项目）：
+              <div class="prompt-bar"><span>Prompt · 一口气安装或更新批量建库 2 件套</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="帮我一口气安装或更新这 2 个批量建库必备 Skill 到我的本地 skills 目录（只管安装和更新，先不要跑项目）：
 1. https://github.com/anaisyli/batch-kb
-2. https://github.com/anaisyli/prepare-seo-knowledge-materials
-3. https://github.com/anaisyli/compile-enterprise-knowledge
+2. https://github.com/anaisyli/compile-enterprise-knowledge
 
-未安装就克隆/下载；已是 git 仓库就 git pull --ff-only；非 git 目录就从 GitHub 拉取最新版覆盖更新；连不上 GitHub 时先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理），不要直接判定离线。完成后告诉我 3 个 Skill 各自的状态。">帮我一口气安装或更新这 3 个批量建库必备 Skill 到我的本地 skills 目录（只管安装和更新，先不要跑项目）：
+未安装就克隆/下载；已是 git 仓库就 git pull --ff-only；非 git 目录就从 GitHub 拉取最新版覆盖更新；连不上 GitHub 时先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理），不要直接判定离线。完成后告诉我 2 个 Skill 各自的状态。">帮我一口气安装或更新这 2 个批量建库必备 Skill 到我的本地 skills 目录（只管安装和更新，先不要跑项目）：
 1. https://github.com/anaisyli/batch-kb
-2. https://github.com/anaisyli/prepare-seo-knowledge-materials
-3. https://github.com/anaisyli/compile-enterprise-knowledge
+2. https://github.com/anaisyli/compile-enterprise-knowledge
 
-未安装就克隆/下载；已是 git 仓库就 git pull --ff-only；非 git 目录就从 GitHub 拉取最新版覆盖更新；连不上 GitHub 时先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理），不要直接判定离线。完成后告诉我 3 个 Skill 各自的状态。</pre>
+未安装就克隆/下载；已是 git 仓库就 git pull --ff-only；非 git 目录就从 GitHub 拉取最新版覆盖更新；连不上 GitHub 时先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理），不要直接判定离线。完成后告诉我 2 个 Skill 各自的状态。</pre>
             </div>
           </div>
         </div>
@@ -1405,61 +1388,49 @@
         </div>
       </section>
 
-      <!-- Skill 3 -->
+      <!-- Archive & Mail Package Placement -->
       <section class="card" id="skill-3">
         <div class="step-header">
-          <span class="step-num">Skill 3</span>
-          <h2>原始资料初筛（资料初筛阶段）</h2>
+          <span class="step-num">建库前必看</span>
+          <h2>资料归档与「邮箱初筛包」存放说明</h2>
         </div>
-        <div class="meta-line">
-          <span><strong>Skill 名称：</strong><code>prepare-seo-knowledge-materials</code></span>
-          <span><strong>使用角色：</strong>业务人员（线下邮箱初筛）+ 优化师（常规项目自筛）；复杂项目交知识库专员</span>
-          <span><strong>仓库：</strong><a href="https://github.com/anaisyli/prepare-seo-knowledge-materials" target="_blank" rel="noopener">GitHub ↗</a></span>
+        <div class="callout info">
+          <strong>优化师不再需要安装或运行单独的初筛 Skill：</strong>客户直接提供的资料统一由下方 <code>compile-enterprise-knowledge</code> 内置的<strong>原位轻量初筛</strong>一步完成（不复制整包原件，只生成轻量的 <code>初筛清单.csv</code> + <code>初筛说明.md</code>）。
         </div>
 
-        <h3>1. 协作流转说明</h3>
-        <ol>
-          <li><strong>业务人员（线下取料与初筛）</strong>：线下拜访客户时从客户邮箱中提取文件并筛选，<strong>只把筛好的初筛包带回来发给优化师</strong>。</li>
-          <li><strong>优化师（常规项目自筛 / 复杂项目交专员）</strong>：
-            <ul>
-              <li><strong>常规项目</strong>：将客户直接提供的文件放入 <code>原始资料</code> 文件夹，自己运行本 Skill（完成盘点、A–E 分类、知识点提取、敏感/交易信息标记与一致性校验），输出标准化的 <code>02_初筛包</code>（若业务人员已带回邮箱初筛包，建库时可作为多个 <code>--package</code> 一并传入）。</li>
-              <li><strong>复杂项目</strong>：将业务人员带回的初筛包与客户直发文件一起发给知识库专员统一处理。</li>
-            </ul>
-          </li>
-        </ol>
-        <div class="callout danger">
-          <strong>注意：</strong><code>compile-enterprise-knowledge</code> 强制要求输入必须是通过校验的初筛包，<strong>严禁跳过初筛直接拿客户原始文件夹建库</strong>。
-        </div>
-
-        <h3>2. 优化师自跑初筛 Prompt</h3>
-        <p>把收集到的资料放进 <code>原始资料</code> 文件夹（不用改名、也不用手动分类），直接发下面这段 Prompt：</p>
+        <h3>1. 共享盘三处标准目录（只需放好客户原始资料，其余自动建）</h3>
         <div class="prompt-box">
-          <div class="prompt-bar"><span>Prompt · 优化师自跑初筛</span><button type="button" class="copy-btn">复制</button></div>
-          <pre data-template="使用 $prepare-seo-knowledge-materials 初筛 D:\SEO-Runs\&lt;项目名&gt;\原始资料。
-我确认，这批资料可以用于本次知识库初筛，范围仅限本次提供的资料。
-整理包输出到 D:\SEO-Runs\&lt;项目名&gt;\02_初筛包，工作文件放在 D:\SEO-Runs\&lt;项目名&gt;\_working。
-不要修改源文件。
-开始前先检查本机 prepare-seo-knowledge-materials 是否为 https://github.com/anaisyli/prepare-seo-knowledge-materials 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">使用 $prepare-seo-knowledge-materials 初筛 D:\SEO-Runs\&lt;项目名&gt;\原始资料。
-我确认，这批资料可以用于本次知识库初筛，范围仅限本次提供的资料。
-整理包输出到 D:\SEO-Runs\&lt;项目名&gt;\02_初筛包，工作文件放在 D:\SEO-Runs\&lt;项目名&gt;\_working。
-不要修改源文件。
-开始前先检查本机 prepare-seo-knowledge-materials 是否为 https://github.com/anaisyli/prepare-seo-knowledge-materials 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
+          <div class="prompt-bar"><span>共享盘标准目录结构（无需提前手工建空文件夹）</span></div>
+          <pre>K:\原始资料\&lt;项目&gt;\                   ← 客户直接给的原件（全程只读不改；后续补充放日期子文件夹如 20261209补充\）
+K:\SEO-Runs\&lt;项目&gt;\                  ← 项目工作档案（程序自动沿用已有文件夹或自动新建）
+  ├── 02_初筛记录\                   ← 新流程自动生成：初筛清单.csv、初筛说明.md、“打开原件”快捷方式
+  └── 02_邮箱初筛包-20261209\        ← 【重点】业务员线下从客户邮箱带回的初筛包，平级放在这里！
+K:\SEO-Runs\_批量建库记录\           ← 批量建库的确认网页与汇总报告（程序自动建）
+K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian 知识库（程序自动建）</pre>
         </div>
-        <div class="callout warn">
-          <strong>提示：</strong>“我确认……范围仅限……”这句授权范围声明<strong>不能省略</strong>，缺少时 Skill 会在读取正文前停下。初筛以校验通过为准；若包含有价值的压缩包（图片、详情页、图纸、规格书等），可再说：“把这几个压缩包解压，筛成补充初筛包”。
+
+        <h3>2. 业务员带回的「邮箱初筛包」放在哪、怎么用？</h3>
+        <ul>
+          <li><strong>存放位置</strong>：解压后放在 <code>K:\SEO-Runs\&lt;项目&gt;\</code> 下面，<strong>与 <code>02_初筛记录\</code> 平级</strong>（如 <code>K:\SEO-Runs\深圳伟创\02_邮箱初筛包-20261209\</code>）。</li>
+          <li><strong>怎么并进知识库</strong>：<code>compile-enterprise-knowledge</code> 原生支持把「客户原始资料（<code>02_初筛记录</code>）」和「邮箱初筛包（<code>02_邮箱初筛包*</code>）」同时叠加进同一座知识库（直接用下方 <strong>叠加邮箱初筛包 Prompt</strong>）。</li>
+        </ul>
+        <div class="callout danger">
+          <strong>两条红线：</strong><br />
+          1. <strong>千万不要放进 <code>K:\原始资料\&lt;项目&gt;\</code></strong>：否则轻量初筛会把邮箱包里的 <code>E-排除\</code>（已筛掉的敏感邮件）和 <code>审计记录\</code> 当成新资料重新扫进去；<br />
+          2. <strong>不要塞进 <code>02_初筛记录\</code> 里面</strong>：两者平级放在 <code>SEO-Runs\&lt;项目&gt;\</code> 下最清楚。
         </div>
       </section>
 
       <!-- Skill 4 -->
       <section class="card" id="skill-4">
         <div class="step-header">
-          <span class="step-num">Skill 4</span>
-          <h2>全量知识库整理、日常维护与本地交付</h2>
+          <span class="step-num">Skill 3</span>
+          <h2>原位轻量初筛、全量建库与日常维护</h2>
         </div>
         <div class="meta-line">
           <span><strong>Skill 名称：</strong><code>compile-enterprise-knowledge</code></span>
-          <span><strong>常规项目：</strong>优化师按 <code>kb_next.py</code> 5 个断点自主建库与维护</span>
-          <span><strong>复杂项目：</strong>专员建库交付，优化师修链接后使用</span>
+          <span><strong>常规项目：</strong>优化师只给 1 个原始资料路径，自动完成初筛 + 断点建库与维护</span>
+          <span><strong>复杂项目：</strong>专员建库交付，优化师按需修链接</span>
           <span><strong>仓库：</strong><a href="https://github.com/anaisyli/compile-enterprise-knowledge" target="_blank" rel="noopener">GitHub ↗</a></span>
         </div>
 
@@ -1470,25 +1441,26 @@
         <h3 id="skill-4-vault">1. 全量整理的知识库里可以看什么？</h3>
         <p>打开 Obsidian 知识库后，建议先看 <code>01_工作台/00_知识库总览.md</code>，主要包含两大核心内容及配套工作区：</p>
         <ol>
-          <li><strong>源文件的提取文件</strong>：本地与官网净化原文（<code>02_源资料/10_净化原文/</code>，含 <code>官网页面/</code>）、官网快照（<code>02_源资料/30_官网快照/</code>），每份来源页均支持点击“打开原件”直接查看初筛包中的原始文件。</li>
+          <li><strong>源文件的提取文件</strong>：本地与官网净化原文（<code>02_源资料/10_净化原文/</code>，含 <code>官网页面/</code>）、官网快照（<code>02_源资料/30_官网快照/</code>），每份来源页均支持点击“打开原件”直接查看原文件（自动存为共享盘原地址，换电脑换盘符不断链）。</li>
           <li><strong>正式知识按主题整理出的页面</strong>：客户正式知识页（<code>03_正式知识/10_客户知识/</code>，含不超过 2500 字的 <code>公司-速查卡.md</code>，带 <code>〔n〕</code> 引用编号）、行业外部公共知识页（<code>03_正式知识/20_外部公共知识/</code>，仅作背景不代表客户）。</li>
-          <li><strong>配套入口与台账</strong>：写作入口（<code>01_工作台/写作目录.md</code>）、文章台账与写作记录（<code>04_文章任务/</code>）、建站资料视图（<code>03_正式知识/80_建站资料/</code>）、素材库（<code>03_正式知识/90_素材/</code>，仅存提取转出图片；独立图片/视频/设计稿留在初筛包并登记在《素材索引》和 <code>00_素材清单.csv</code>）及审核台账（<code>05_数据与审核/</code>）。</li>
+          <li><strong>配套入口与台账</strong>：写作入口（<code>01_工作台/写作目录.md</code>）、文章台账与写作记录（<code>04_文章任务/</code>）、建站资料视图（<code>03_正式知识/80_建站资料/</code>）、素材库（<code>03_正式知识/90_素材/</code>，仅存提取转出图片；原始资料原有的独立图片/视频/设计稿及纯素材压缩包留在原位不复制，登记在《素材索引》和 <code>00_素材清单.csv</code>）及审核台账（<code>05_数据与审核/</code>）。</li>
         </ol>
 
-        <h3 id="skill-4-next">2. 优化师自建全流程：5 个磁盘断点 + Agent 自定节奏（<code>kb_next.py</code>）</h3>
+        <h3 id="skill-4-next">2. 优化师自建全流程：原位轻量初筛 + 5 个磁盘断点（<code>kb_next.py</code>）</h3>
         <div class="callout info">
-          <strong>核心机制（省心 + 防长对话失忆）：</strong>
+          <strong>核心机制（最少只需给 1 个路径 + 全程只停 1 次确认）：</strong>
           <ul style="margin-bottom:0">
-            <li><strong>不用手填运行目录（<code>--out</code>）</strong>：AI 会自动在本机本地盘创建临时目录，发布进知识库后随时可删。</li>
-            <li><strong>5 个阶段是自动落盘的断点，不是死板强制停顿</strong>：阶段 1 确认时，AI 会根据本批资料量和自身能力主动建议执行节奏——小项目一口气直通，中等项目合并几步，大画册/多文件项目分段新开对话防失忆。</li>
+            <li><strong>最少只给 1 个原始资料路径</strong>：如 <code>K:\原始资料\深圳伟创</code>，AI 自动按同盘默认推导并沿用/新建 <code>SEO-Runs\&lt;项目&gt;\02_初筛记录</code> 和 <code>知识库\</code>（不用复制多条长路径，也不用填运行目录 <code>--out</code>）。</li>
+            <li><strong>阶段 0 轻量初筛不额外停顿</strong>：自动排除系统垃圾/程序/明显订单报价、压缩包五路零解压分流（仅含文档的解压到 <code>02_初筛记录\解压\</code>），合并进阶段 1 确认卡<strong>一次确认</strong>。</li>
             <li><strong>随时可断点续跑</strong>：如 AI 提示开新对话，或中途超时/断网，新开对话发“万能续跑 Prompt”，脚本从磁盘精确续跑，绝不重来。</li>
           </ul>
         </div>
 
         <div class="tab-group">
           <div class="tabs">
-            <button type="button" class="tab-btn active" data-tab="build-full">开工建库 Prompt</button>
+            <button type="button" class="tab-btn active" data-tab="build-full">开工建库（1 个路径）</button>
             <button type="button" class="tab-btn" data-tab="build-express">极速版（--express）</button>
+            <button type="button" class="tab-btn" data-tab="build-mail">叠加邮箱初筛包</button>
             <button type="button" class="tab-btn" data-tab="build-fast">快车道极简版（MVP）</button>
             <button type="button" class="tab-btn" data-tab="build-resume">万能续跑 Prompt</button>
             <button type="button" class="tab-btn" data-tab="build-site">开启/更新建站视图</button>
@@ -1496,9 +1468,11 @@
 
           <div class="tab-panel active" id="build-full">
             <div class="prompt-box">
-              <div class="prompt-bar"><span>Prompt · 阶段 1 发起完整建库</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="用 compile-enterprise-knowledge 把 &lt;初筛包路径&gt; 建成知识库，官网是 https://www.example.com ，发布到 &lt;知识库路径&gt;。
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 compile-enterprise-knowledge 把 &lt;初筛包路径&gt; 建成知识库，官网是 https://www.example.com ，发布到 &lt;知识库路径&gt;。
+              <div class="prompt-bar"><span>Prompt · 标准开工建库（最少只填 1 个原始资料路径，官网选填）</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="用 compile-enterprise-knowledge 帮我给 &lt;原始资料路径&gt; 建知识库（官网：https://www.example.com ，没有官网可删掉这句）。
+请自动在同盘 SEO-Runs 沿用或新建 02_初筛记录，并发布到同盘 知识库 目录（如有多个分组请先问我放哪个组）。
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 compile-enterprise-knowledge 帮我给 &lt;原始资料路径&gt; 建知识库（官网：https://www.example.com ，没有官网可删掉这句）。
+请自动在同盘 SEO-Runs 沿用或新建 02_初筛记录，并发布到同盘 知识库 目录（如有多个分组请先问我放哪个组）。
 开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
             </div>
           </div>
@@ -1506,18 +1480,33 @@
           <div class="tab-panel" id="build-express">
             <div class="prompt-box">
               <div class="prompt-bar"><span>Prompt · 极速版（读全画册/PPT + 自动消化待办，跳过看图挑错和双网页）</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="用 compile-enterprise-knowledge 的极速版（--express）把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。请通过 MinerU 或 Reducto 读出全部可用资料（含画册与 PPT）并照常在阶段 4 自动消化待办，跳过阶段 3 逐页看图核对以及生成内部/客户双网页；以后有空随时再按补全命令追补即可。
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 compile-enterprise-knowledge 的极速版（--express）把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。请通过 MinerU 或 Reducto 读出全部可用资料（含画册与 PPT）并照常在阶段 4 自动消化待办，跳过阶段 3 逐页看图核对以及生成内部/客户双网页；以后有空随时再按补全命令追补即可。
+              <pre data-template="用 compile-enterprise-knowledge 的极速版（--express）帮我给 &lt;原始资料路径&gt; 建知识库（官网：https://www.example.com ，没有可不写）。
+请先完成原位轻量初筛，再用 MinerU 或 Reducto 读出全部可用资料（含画册与 PPT）并照常在阶段 4 自动消化待办，跳过阶段 3 逐页看图核对和双网页；初筛记录和知识库按同盘默认目录自动沿用或新建。
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 compile-enterprise-knowledge 的极速版（--express）帮我给 &lt;原始资料路径&gt; 建知识库（官网：https://www.example.com ，没有可不写）。
+请先完成原位轻量初筛，再用 MinerU 或 Reducto 读出全部可用资料（含画册与 PPT）并照常在阶段 4 自动消化待办，跳过阶段 3 逐页看图核对和双网页；初筛记录和知识库按同盘默认目录自动沿用或新建。
 开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
             </div>
             <p class="callout ok" style="margin-top:0">写文章时遵循 <strong>「写具体，但交付前核对」</strong>（交付前点《极速版交付前核对清单》里的提取稿直达链接复核带型号/数字的句子）；日后补全看图核对与双网页也可用 <code>kb_next.py resume-full</code>。</p>
           </div>
 
+          <div class="tab-panel" id="build-mail">
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 叠加业务员带回的「邮箱初筛包」一起建库 / 补进已有库</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="用 compile-enterprise-knowledge 把下面两份资料合并建库（或叠加更新到已有知识库 &lt;知识库路径&gt;）：
+- 客户原始资料：&lt;原始资料路径&gt;（走原位轻量初筛，记录放同盘 SEO-Runs\&lt;项目名&gt;\02_初筛记录）
+- 业务员带回的邮箱初筛包：K:\SEO-Runs\&lt;项目名&gt;\02_邮箱初筛包-日期（作为叠加 --package 一并纳入，不要放进原始资料目录）
+官网：https://www.example.com （没有可不写）">用 compile-enterprise-knowledge 把下面两份资料合并建库（或叠加更新到已有知识库 &lt;知识库路径&gt;）：
+- 客户原始资料：&lt;原始资料路径&gt;（走原位轻量初筛，记录放同盘 SEO-Runs\&lt;项目名&gt;\02_初筛记录）
+- 业务员带回的邮箱初筛包：K:\SEO-Runs\&lt;项目名&gt;\02_邮箱初筛包-日期（作为叠加 --package 一并纳入，不要放进原始资料目录）
+官网：https://www.example.com （没有可不写）</pre>
+            </div>
+          </div>
+
           <div class="tab-panel" id="build-fast">
             <div class="prompt-box">
               <div class="prompt-bar"><span>Prompt · 急着写文章？快车道极简版（--fast）</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="用 compile-enterprise-knowledge 先出极简可用版（--fast），把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的 CUS/MAT/ANM 深度治理与双网页暂缓到二期补全。
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 compile-enterprise-knowledge 先出极简可用版（--fast），把 &lt;初筛包路径&gt; 建库发布到 &lt;知识库路径&gt;，官网是 https://www.example.com 。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的 CUS/MAT/ANM 深度治理与双网页暂缓到二期补全。
+              <pre data-template="用 compile-enterprise-knowledge 先出极简可用版（--fast），给 &lt;原始资料路径&gt; 快速建库（官网：https://www.example.com ，没有可不写）。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的深度治理与双网页暂缓到二期补全。
+开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 compile-enterprise-knowledge 先出极简可用版（--fast），给 &lt;原始资料路径&gt; 快速建库（官网：https://www.example.com ，没有可不写）。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的深度治理与双网页暂缓到二期补全。
 开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
             </div>
             <p class="callout ok" style="margin-top:0">以后有空补全时说：“把 <code>&lt;知识库路径&gt;</code> 里快车道暂缓的重画册、看图核对和待办治理补全（<code>kb_next.py resume-full</code>）”，旧文件冻结不重提。</p>
@@ -1527,9 +1516,9 @@
             <div class="prompt-box">
               <div class="prompt-bar"><span>Prompt · 分段完成或中途中断后的万能续跑</span><button type="button" class="copy-btn">复制</button></div>
               <pre data-template="用 compile-enterprise-knowledge 继续推进这个项目：
-- 初筛包：&lt;初筛包路径&gt;
+- 初筛记录（或旧初筛包）：K:\SEO-Runs\&lt;项目名&gt;\02_初筛记录
 - 知识库：&lt;知识库路径&gt;">用 compile-enterprise-knowledge 继续推进这个项目：
-- 初筛包：&lt;初筛包路径&gt;
+- 初筛记录（或旧初筛包）：K:\SEO-Runs\&lt;项目名&gt;\02_初筛记录
 - 知识库：&lt;知识库路径&gt;</pre>
             </div>
           </div>
@@ -1543,7 +1532,7 @@
           </div>
         </div>
 
-        <h4>5 个断点阶段一览（每阶段做什么、你做什么）</h4>
+        <h4>全流程阶段一览（每阶段做什么、你做什么）</h4>
         <div class="table-wrap">
           <table>
             <thead>
@@ -1555,24 +1544,29 @@
             </thead>
             <tbody>
               <tr>
+                <td><strong>阶段 0：原位轻量初筛</strong></td>
+                <td>直接扫描原始资料（只读不复制），按规则排除系统/临时/程序/订单报价文件，压缩包零解压五路分流（仅含文档的解压到 <code>02_初筛记录\解压\</code>）；AI 仅按文件名/按需看首页复核，产出 <code>初筛清单.csv</code> + <code>初筛说明.md</code></td>
+                <td><strong>不停顿</strong>，合并进阶段 1 一起确认</td>
+              </tr>
+              <tr>
                 <td><strong>阶段 1：预检分流与一次确认</strong></td>
-                <td><strong>只判断 + 算总页数</strong>（不提取、不整理）：PPT / 画册 / 横版或设计密集 PDF 默认推 <strong>Reducto</strong>，Word 转的规整 PDF / 规格书默认推 <strong>MinerU（免费）</strong>，Word/Excel/TXT 本地直读；<strong>前置初判全部 D 类文件</strong>；列出《未处理 / 特殊文件清点》并<strong>给出合并/分段执行建议</strong></td>
-                <td>看一眼分流页数、D 类捞回、执行节奏和 5 项建库信息，回 <strong>“同意，按推荐开跑”</strong>（没配 Reducto 可补一句“全部改用 MinerU 免费额度”）</td>
+                <td><strong>只判断 + 算总页数</strong>（不提取、不整理）：PPT / 画册默认推 <strong>Reducto</strong>（无 Key 时自动降级 AI 自己处理），规整 PDF 默认推 <strong>MinerU（免费）</strong>，Word/Excel/TXT 本地直读；<strong>前置初判全部 D 类文件</strong>；汇总初筛 A/D/E 计数、规则排除的订单/报价清单与执行节奏建议</td>
+                <td>看一眼初筛汇总、分流页数、D 类捞回与基础信息，回 <strong>“同意，按推荐开跑”</strong>（没配 Reducto 可补一句“全部改用 MinerU 免费额度”）</td>
               </tr>
               <tr>
                 <td><strong>阶段 2：批量提取与抽块</strong></td>
-                <td>抓官网（如有）+ 跑 MinerU / Reducto API + 抽块生成来源层和待核对页清单（<code>page-check/todo.jsonl</code>）</td>
+                <td>抓官网（如有）+ 跑 MinerU / Reducto API + 抽块并自动脱敏清洗（删价格/联系方式/订单号/客户名）生成来源层</td>
                 <td>按阶段 1 商定节奏自动衔接，或跑完按提示<strong>新开对话</strong></td>
               </tr>
               <tr>
                 <td><strong>阶段 3：看图核对</strong></td>
-                <td>一口气核对完 <code>page-check</code> 全部页面（页多时自动并行），<strong>每 20–30 页增量落盘一次</strong>，中途断了绝不重来</td>
+                <td>一口气核对完 <code>page-check</code> 全部页面（页多时自动并行），<strong>每 20–30 页增量落盘一次</strong>（极速版跳过此步）</td>
                 <td>按商定节奏自动衔接，或跑完按提示<strong>新开对话</strong></td>
               </tr>
               <tr>
                 <td><strong>阶段 4：自动消化待办 + 双网页</strong></td>
-                <td>Agent 自动消化约 90% 的 CUS / MAT / ANM 与待审 D 类，并配合 <code>customer-confirmation-webpage</code> <strong>同时生成“内部待办决策网页 HTML”和“客户确认网页 HTML”</strong></td>
-                <td><strong>详见下方 Skill 5</strong>：内部网页勾选回填（如有）；客户网页单发 HTML 给客户</td>
+                <td>Agent 自动消化约 90% 的 CUS / MAT / ANM 与待审 D 类；完整版配合 <code>customer-confirmation-webpage</code> <strong>同时生成“内部待办决策网页 HTML”和“客户确认网页 HTML”</strong>（极速版只消化待办不出双网页）</td>
+                <td><strong>详见下方 Skill 4</strong>：内部网页勾选回填（如有）；客户网页单发 HTML 给客户</td>
               </tr>
               <tr>
                 <td><strong>阶段 5：整理正式知识与发布</strong></td>
@@ -1584,7 +1578,7 @@
         </div>
 
         <h3 id="skill-4-maint">3. 日常维护（含建立月度审核）</h3>
-        <p>知识库上线后，日常迭代直接复制下表对应 Prompt（<strong>长期只需保存初筛包和知识库两样，本地运行目录随时可删</strong>）：</p>
+        <p>知识库上线后，日常迭代直接复制下表对应 Prompt（<strong>长期只需保存原始资料、初筛记录和知识库三样，本地运行目录随时可删</strong>）：</p>
         <div class="table-wrap">
           <table>
             <thead>
@@ -1596,15 +1590,19 @@
             <tbody>
               <tr>
                 <td><strong>中途中断 / 断点续跑</strong></td>
-                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="用 compile-enterprise-knowledge 继续推进这个项目：初筛包 &lt;初筛包路径&gt;，知识库 &lt;知识库路径&gt;。">用 compile-enterprise-knowledge 继续推进这个项目：初筛包 &lt;初筛包路径&gt;，知识库 &lt;知识库路径&gt;。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="用 compile-enterprise-knowledge 继续推进这个项目：初筛记录 K:\SEO-Runs\&lt;项目名&gt;\02_初筛记录，知识库 &lt;知识库路径&gt;。">用 compile-enterprise-knowledge 继续推进这个项目：初筛记录 K:\SEO-Runs\&lt;项目名&gt;\02_初筛记录，知识库 &lt;知识库路径&gt;。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
               </tr>
               <tr>
-                <td><strong>快车道（MVP）二期补全</strong></td>
-                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="把 &lt;知识库路径&gt; 里快车道暂缓的重画册、看图核对和待办治理补全（kb_next.py resume-full）。">把 &lt;知识库路径&gt; 里快车道暂缓的重画册、看图核对和待办治理补全（kb_next.py resume-full）。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+                <td><strong>极速版 / 快车道二期补全</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="把 &lt;知识库路径&gt; 里暂缓的画册、看图核对和待办治理补全（kb_next.py resume-full）。">把 &lt;知识库路径&gt; 里暂缓的画册、看图核对和待办治理补全（kb_next.py resume-full）。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
               </tr>
               <tr>
-                <td><strong>客户补发新资料（增量叠加）</strong></td>
-                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="先筛选这批新资料，再叠加进 &lt;知识库路径&gt; 重跑发布。">先筛选这批新资料，再叠加进 &lt;知识库路径&gt; 重跑发布。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+                <td><strong>客户补发新资料（无需另做补充包）</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="我已把新资料放进 &lt;原始资料路径&gt;\日期补充\，请重新扫描 02_初筛记录 并增量更新 &lt;知识库路径&gt; 发布。">我已把新资料放进 &lt;原始资料路径&gt;\日期补充\，请重新扫描 02_初筛记录 并增量更新 &lt;知识库路径&gt; 发布。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
+              </tr>
+              <tr>
+                <td><strong>补并业务员的邮箱初筛包</strong></td>
+                <td><div class="prompt-cell"><pre class="inline-tpl" data-template="把 K:\SEO-Runs\&lt;项目名&gt;\02_邮箱初筛包-日期 叠加进 &lt;知识库路径&gt; 重跑发布。">把 K:\SEO-Runs\&lt;项目名&gt;\02_邮箱初筛包-日期 叠加进 &lt;知识库路径&gt; 重跑发布。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
               </tr>
               <tr>
                 <td><strong>回填客户确认回复</strong></td>
@@ -1673,7 +1671,7 @@
 3. 根目录汇总报告位置（全库为 `月度体检总览_YYYY-MM.md`，部分项目为 `月度体检总览_YYYY-MM_部分项目.md`）。</pre>
         </div>
 
-        <h3 id="skill-4-share">4. 团队存储分工与修复链接（Windows Server / 跨电脑交付）</h3>
+        <h3 id="skill-4-share">4. 团队存储分工与修复链接（共享盘搬家 / 跨电脑交付）</h3>
         <div class="table-wrap">
           <table>
             <thead>
@@ -1681,47 +1679,51 @@
             </thead>
             <tbody>
               <tr>
-                <td><strong>Windows Server 共享盘</strong></td>
-                <td><strong>重建必需</strong>：<code>01_Obsidian知识库/</code>（各项目知识库，含 <code>04_文章任务/</code>、<code>05_数据与审核/10_确认网页与反馈/</code> 与 <code>70_构建状态/</code>）和 <code>02_初筛包归档/</code> 里的初筛包；<strong>统一归档</strong>：<code>03_批量建库记录/</code>（批量网页、<code>batch-approval.json</code> 与批量报告）；<strong>推荐集中存放</strong>：自建 <code>原始文件/</code> 与最终文章交付包</td>
-                <td>全团队共享；单项目的客户确认页/内部决策页及回传 JSON/CSV 直接放库内 <code>05_数据与审核/10_确认网页与反馈/</code>；月度体检可直接扫 <code>01_Obsidian知识库/</code></td>
+                <td><strong>共享盘 <code>原始资料\</code></strong></td>
+                <td>各项目客户原始文件（补充资料放日期子文件夹）</td>
+                <td><strong>全程只读不改、不整包复制</strong></td>
+              </tr>
+              <tr>
+                <td><strong>共享盘 <code>SEO-Runs\</code></strong></td>
+                <td>各项目 <code>02_初筛记录\</code>（登记表、说明、硬链接快捷方式）、业务员带回的 <code>02_邮箱初筛包*\</code>（平级存放），以及 <code>_批量建库记录\</code></td>
+                <td>体积极小；与 <code>原始资料\</code> 同盘通过硬链接一键打开原件，不占双份空间</td>
+              </tr>
+              <tr>
+                <td><strong>共享盘 <code>知识库\&lt;分组&gt;\</code></strong></td>
+                <td>各项目 Obsidian 知识库（含 <code>04_文章任务/</code>、<code>05_数据与审核/10_确认网页与反馈/</code> 与 <code>70_构建状态/</code>）</td>
+                <td>全团队共享；月度体检可直接扫整个分组目录</td>
               </tr>
               <tr>
                 <td><strong>本机本地硬盘（SSD）</strong></td>
-                <td>建库临时运行目录（AI 自动建在本机）、初筛 <code>_working/</code>、生成网页时的临时 <code>work/</code> 截图缓存</td>
+                <td>建库临时运行目录（AI 自动建在本机）、生成网页时的临时 <code>webpage-work/</code> 截图缓存</td>
                 <td><strong>不要把建库临时运行目录建在共享盘上</strong>；正式发布进知识库后随时可删</td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <p><strong>跨电脑交付 / 换路径时修复链接</strong>（打包发人时可跳过初筛包里的 <code>审计记录/按知识库名字/</code> 避免体积翻倍；放到目标路径后用 Obsidian 打开，发下面 Prompt）：</p>
+        <p><strong>跨电脑交付 / 整个共享盘搬家时修复链接</strong>（如共享盘换了新文件夹或新服务器，可用 <code>--replace-prefix</code> 一键同步更新 <code>初筛设置.json</code>）：</p>
         <div class="prompt-box">
-          <div class="prompt-bar"><span>Prompt · 跨电脑交付 / 换路径修复链接</span><button type="button" class="copy-btn">复制</button></div>
-          <pre data-template="用 compile-enterprise-knowledge 帮我把一个从别的电脑拷过来的知识库修好链接（开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续）。
+          <div class="prompt-bar"><span>Prompt · 跨电脑交付 / 整盘搬家修复链接</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="用 compile-enterprise-knowledge 帮我把搬家后的知识库修好链接（开始前先检查是否为最新版）：
 
 知识库：&lt;知识库路径&gt;
-初筛包：&lt;初筛包路径&gt;（如有多个初筛包，每行填一个）
+初筛记录（或旧初筛包）：K:\SEO-Runs\&lt;项目名&gt;\02_初筛记录（如有叠加邮箱初筛包可多写一行）
+整盘路径前缀变更（整盘搬家才填，没换共享根可删掉这行）：&lt;旧共享根&gt;=&lt;新共享根&gt;
 
-只做下面三步，不要重建、不要提取、不要改别的文件：
-1. 先试运行（不改东西）：按我上面提供的全部初筛包路径（有几个就传几个 --package）运行：
-   python scripts/kb_relink.py --vault &quot;&lt;知识库路径&gt;&quot; --package &quot;&lt;初筛包路径&gt;&quot; ... --dry-run
-   把输出里的 packages（新旧路径对应）、pages_relinked、originals_linked、problems 告诉我。如果新旧路径对错了，停下问我。
-2. 没问题再正式运行（同一条命令去掉 --dry-run）。它会改链接、重建“打开原件”用的硬链接（SMB 共享盘自动降级为脱敏副本），最后自动检查一遍。
-3. 再单独检查一次：
-   python scripts/kb_relink.py --vault &quot;&lt;知识库路径&gt;&quot; --check
-   告诉我 file_links、broken、wiki_links、wiki_broken 四个数。broken 和 wiki_broken 都应该是 0；不是 0 的话，把 examples 里的例子贴给我，不要自己改文件。">用 compile-enterprise-knowledge 帮我把一个从别的电脑拷过来的知识库修好链接（开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续）。
+只做下面三步，不要重建、不要提取：
+1. 先试运行：python scripts/kb_relink.py --vault &quot;&lt;知识库路径&gt;&quot; --package &quot;K:\SEO-Runs\&lt;项目名&gt;\02_初筛记录&quot; [--replace-prefix &quot;&lt;旧根&gt;=&lt;新根&gt;&quot;] --dry-run，把预览结果告诉我；
+2. 没问题再去掉 --dry-run 正式运行（同步更新 初筛设置.json 里的原件根目录、重建“打开原件”硬链接并修完库内链接）；
+3. 单独运行 python scripts/kb_relink.py --vault &quot;&lt;知识库路径&gt;&quot; --check，确认 broken 和 wiki_broken 均为 0。">用 compile-enterprise-knowledge 帮我把搬家后的知识库修好链接（开始前先检查是否为最新版）：
 
 知识库：&lt;知识库路径&gt;
-初筛包：&lt;初筛包路径&gt;（如有多个初筛包，每行填一个）
+初筛记录（或旧初筛包）：K:\SEO-Runs\&lt;项目名&gt;\02_初筛记录（如有叠加邮箱初筛包可多写一行）
+整盘路径前缀变更（整盘搬家才填，没换共享根可删掉这行）：&lt;旧共享根&gt;=&lt;新共享根&gt;
 
-只做下面三步，不要重建、不要提取、不要改别的文件：
-1. 先试运行（不改东西）：按我上面提供的全部初筛包路径（有几个就传几个 --package）运行：
-   python scripts/kb_relink.py --vault "&lt;知识库路径&gt;" --package "&lt;初筛包路径&gt;" ... --dry-run
-   把输出里的 packages（新旧路径对应）、pages_relinked、originals_linked、problems 告诉我。如果新旧路径对错了，停下问我。
-2. 没问题再正式运行（同一条命令去掉 --dry-run）。它会改链接、重建“打开原件”用的硬链接（SMB 共享盘自动降级为脱敏副本），最后自动检查一遍。
-3. 再单独检查一次：
-   python scripts/kb_relink.py --vault "&lt;知识库路径&gt;" --check
-   告诉我 file_links、broken、wiki_links、wiki_broken 四个数。broken 和 wiki_broken 都应该是 0；不是 0 的话，把 examples 里的例子贴给我，不要自己改文件。</pre>
+只做下面三步，不要重建、不要提取：
+1. 先试运行：python scripts/kb_relink.py --vault "&lt;知识库路径&gt;" --package "K:\SEO-Runs\&lt;项目名&gt;\02_初筛记录" [--replace-prefix "&lt;旧根&gt;=&lt;新根&gt;"] --dry-run，把预览结果告诉我；
+2. 没问题再去掉 --dry-run 正式运行（同步更新 初筛设置.json 里的原件根目录、重建“打开原件”硬链接并修完库内链接）；
+3. 单独运行 python scripts/kb_relink.py --vault "&lt;知识库路径&gt;" --check，确认 broken 和 wiki_broken 均为 0。</pre>
         </div>
         <div class="callout ok">
           <strong>验收标准：</strong><code>broken</code> 和 <code>wiki_broken</code> 均为 <code>0</code>；在 Obsidian 中点开任意来源页的“打开原件”能顺利打开即完成。
@@ -1732,7 +1734,7 @@
       <section class="card" id="batch-kb">
         <div class="step-header">
           <span class="step-num" style="background:var(--teal)">批量通道</span>
-          <h2>多项目批量建库助手（一键串联 Skill 3 + Skill 4）</h2>
+          <h2>多项目批量建库助手（一键原位轻量初筛 + 批量建库）</h2>
         </div>
         <div class="meta-line">
           <span><strong>Skill 名称：</strong><code>batch-kb</code></span>
@@ -1746,46 +1748,44 @@
           <li><strong>完整版</strong>：重点大客户或需要发离线确认网页给客户核对时勾选，走完全部 5 个阶段。</li>
         </ul>
 
-        <h3>2. 一键开工 Prompt（只填 3–4 行、全程只停 1 次）</h3>
-        <p>把下面 <code>&lt;...&gt;</code> 换成你的实际情况直接发给 AI（不需要你建工作区文件夹；原始资料放共享盘自建的 <code>原始文件</code> 文件夹或放自己电脑里都行，工具会自动在共享盘建好 <code>01_Obsidian知识库</code>、<code>02_初筛包归档</code> 与 <code>03_批量建库记录</code>，不会额外上传原始文件）：</p>
+        <h3>2. 一键开工 Prompt（最少只填 1 个路径 + 可选分组名，全程只停 1 次）</h3>
+        <p>把下面 <code>&lt;...&gt;</code> 换成你的实际情况直接发给 AI（<strong>不用提前建 <code>SEO-Runs</code> 或 <code>知识库</code> 目录</strong>：只要原始资料在 <code>&lt;共享盘&gt;\原始资料\...</code> 下，程序会自动沿用同盘已有目录或自动新建）：</p>
         <div class="prompt-box">
           <div class="prompt-bar"><span>Prompt · 多项目一键批量建库（发这 1 句就够了）</span><button type="button" class="copy-btn">复制</button></div>
           <pre data-template="使用 $batch-kb 帮我批量整理并建库：
-- 原始资料在哪：&lt;放着多个客户资料文件夹的总目录；放自己电脑里、或提前放在共享盘自建的「原始文件」文件夹里都行&gt;
-- 建好传到哪里：&lt;共享盘根目录，如 \\共享服务器\共享目录；若你电脑映射成了盘符可补一句“我的 K: 盘对应这个地址”&gt;
+- 原始资料位置：&lt;原始资料路径&gt;（放着多个客户资料文件夹的总目录，如 K:\原始资料\批量测试-九组）
+- 知识库分组：&lt;可选，只写简短组名如 九组 或 联网test；不写就按同盘 知识库\ 自动沿用或默认新建&gt;
 - 我的名字：&lt;你的名字&gt;
-- 项目官网：&lt;有现成项目表就填表路径；没有或表里空着，这行可留空或删掉，AI 会自己找&gt;
+- 项目官网：&lt;有现成项目表就填表路径；没有或留空，AI 会自己找&gt;
 
-请按以下方式自动帮我处理（临时工作区由你在我电脑本机本地硬盘自动选一个目录即可，不要改动客户原文件；共享盘里的 01_Obsidian知识库、02_初筛包归档 和 03_批量建库记录 由你自动建好，不要额外上传原始文件）：
-1. 开始前先一口气检查并按需更新下面 3 个 Skill（若是 git 仓库就 git pull --ff-only，否则从各自 GitHub 仓库拉取最新版覆盖；有更新就重读对应 SKILL.md；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理），仍连不上 GitHub 再提醒我一声后按现有版本继续）：
+请按以下方式自动帮我处理（临时工作区由你在我电脑本机本地硬盘自动选一个目录即可；SEO-Runs 与 知识库 目录按原始资料同盘自动沿用或自动新建，原始资料全程只读、不要复制整包原件）：
+1. 开始前先一口气检查并按需更新下面 2 个 Skill（若是 git 仓库就 git pull --ff-only，否则从各自 GitHub 仓库拉取最新版覆盖；有更新就重读对应 SKILL.md；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理），仍连不上 GitHub 再提醒我一声后按现有版本继续）：
    - batch-kb：https://github.com/anaisyli/batch-kb
-   - prepare-seo-knowledge-materials：https://github.com/anaisyli/prepare-seo-knowledge-materials
    - compile-enterprise-knowledge：https://github.com/anaisyli/compile-enterprise-knowledge
-2. 自动把这些客户项目批量初筛并预检完（文件夹命名不规则或有项目表时自动整理导入清单，自动记录我的资料范围确认；没填官网的项目先从文件里找、再去网上搜并核对佐证，单个卡住跳过继续跑其余项目），把离线《批次确认与D类勾选页.html》同步一份到共享盘的 03_批量建库记录 并把路径发给我，在这里停下等我勾选（项目官网和 D 类文件都在确认页里一并确认）。
+2. 自动对这批客户项目做原位轻量初筛（记录写入同盘 SEO-Runs\&lt;项目文件夹&gt;\02_初筛记录）并完成阶段 1 预检（文件夹命名不规则或有项目表时自动整理导入清单；没填官网的项目先从文件里找、再去网上搜并核对佐证，单个卡住跳过继续跑其余项目），把离线《批次确认与D类勾选页.html》同步一份到同盘 SEO-Runs\_批量建库记录 并把路径发给我，在这里停下等我勾选（初筛 A/D/E 计数、项目官网和 D 类文件都在确认页里一并确认）。
 3. 等我发回导出的 `batch-approval.json` 后，开启 `--auto-release` 自动批量建库（遇卡跳过并保留断点）：
-   - 建库达标且无断链的项目，直接自动传到上面共享盘的 01_Obsidian知识库 和 02_初筛包归档（自动把映射盘符修成全团队都能点开的共享链接），并自动清掉我电脑里的临时文件释放硬盘空间；
+   - 建库达标且无断链的项目，直接自动发布到上面指定的知识库分组目录（所有路径自动规范为标准共享盘 UNC，全团队都能直接点开原件），并自动清掉我电脑里的临时文件释放硬盘空间；
    - 未达标、建库失败或会覆盖较新共享库的项目保留在本地不动；
-   - 全部结束后自动把 `batch-approval.json` 和《批量建库与发布报告》同步存进共享盘 `03_批量建库记录` 的同一批次文件夹里，并给我一份简明汇报，写清楚哪些已成功发布、哪些失败及具体原因。">使用 $batch-kb 帮我批量整理并建库：
-- 原始资料在哪：&lt;放着多个客户资料文件夹的总目录；放自己电脑里、或提前放在共享盘自建的「原始文件」文件夹里都行&gt;
-- 建好传到哪里：&lt;共享盘根目录，如 \\共享服务器\共享目录；若你电脑映射成了盘符可补一句“我的 K: 盘对应这个地址”&gt;
+   - 全部结束后自动把 `batch-approval.json` 和《批量建库与发布报告》同步存进同盘 `SEO-Runs\_批量建库记录` 的同一批次文件夹里，并给我一份简明汇报，写清楚哪些已成功发布、哪些失败及具体原因。">使用 $batch-kb 帮我批量整理并建库：
+- 原始资料位置：&lt;原始资料路径&gt;（放着多个客户资料文件夹的总目录，如 K:\原始资料\批量测试-九组）
+- 知识库分组：&lt;可选，只写简短组名如 九组 或 联网test；不写就按同盘 知识库\ 自动沿用或默认新建&gt;
 - 我的名字：&lt;你的名字&gt;
-- 项目官网：&lt;有现成项目表就填表路径；没有或表里空着，这行可留空或删掉，AI 会自己找&gt;
+- 项目官网：&lt;有现成项目表就填表路径；没有或留空，AI 会自己找&gt;
 
-请按以下方式自动帮我处理（临时工作区由你在我电脑本机本地硬盘自动选一个目录即可，不要改动客户原文件；共享盘里的 01_Obsidian知识库、02_初筛包归档 和 03_批量建库记录 由你自动建好，不要额外上传原始文件）：
-1. 开始前先一口气检查并按需更新下面 3 个 Skill（若是 git 仓库就 git pull --ff-only，否则从各自 GitHub 仓库拉取最新版覆盖；有更新就重读对应 SKILL.md；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理），仍连不上 GitHub 再提醒我一声后按现有版本继续）：
+请按以下方式自动帮我处理（临时工作区由你在我电脑本机本地硬盘自动选一个目录即可；SEO-Runs 与 知识库 目录按原始资料同盘自动沿用或自动新建，原始资料全程只读、不要复制整包原件）：
+1. 开始前先一口气检查并按需更新下面 2 个 Skill（若是 git 仓库就 git pull --ff-only，否则从各自 GitHub 仓库拉取最新版覆盖；有更新就重读对应 SKILL.md；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理），仍连不上 GitHub 再提醒我一声后按现有版本继续）：
    - batch-kb：https://github.com/anaisyli/batch-kb
-   - prepare-seo-knowledge-materials：https://github.com/anaisyli/prepare-seo-knowledge-materials
    - compile-enterprise-knowledge：https://github.com/anaisyli/compile-enterprise-knowledge
-2. 自动把这些客户项目批量初筛并预检完（文件夹命名不规则或有项目表时自动整理导入清单，自动记录我的资料范围确认；没填官网的项目先从文件里找、再去网上搜并核对佐证，单个卡住跳过继续跑其余项目），把离线《批次确认与D类勾选页.html》同步一份到共享盘的 03_批量建库记录 并把路径发给我，在这里停下等我勾选（项目官网和 D 类文件都在确认页里一并确认）。
+2. 自动对这批客户项目做原位轻量初筛（记录写入同盘 SEO-Runs\&lt;项目文件夹&gt;\02_初筛记录）并完成阶段 1 预检（文件夹命名不规则或有项目表时自动整理导入清单；没填官网的项目先从文件里找、再去网上搜并核对佐证，单个卡住跳过继续跑其余项目），把离线《批次确认与D类勾选页.html》同步一份到同盘 SEO-Runs\_批量建库记录 并把路径发给我，在这里停下等我勾选（初筛 A/D/E 计数、项目官网和 D 类文件都在确认页里一并确认）。
 3. 等我发回导出的 `batch-approval.json` 后，开启 `--auto-release` 自动批量建库（遇卡跳过并保留断点）：
-   - 建库达标且无断链的项目，直接自动传到上面共享盘的 01_Obsidian知识库 和 02_初筛包归档（自动把映射盘符修成全团队都能点开的共享链接），并自动清掉我电脑里的临时文件释放硬盘空间；
+   - 建库达标且无断链的项目，直接自动发布到上面指定的知识库分组目录（所有路径自动规范为标准共享盘 UNC，全团队都能直接点开原件），并自动清掉我电脑里的临时文件释放硬盘空间；
    - 未达标、建库失败或会覆盖较新共享库的项目保留在本地不动；
-   - 全部结束后自动把 `batch-approval.json` 和《批量建库与发布报告》同步存进共享盘 `03_批量建库记录` 的同一批次文件夹里，并给我一份简明汇报，写清楚哪些已成功发布、哪些失败及具体原因。</pre>
+   - 全部结束后自动把 `batch-approval.json` 和《批量建库与发布报告》同步存进同盘 `SEO-Runs\_批量建库记录` 的同一批次文件夹里，并给我一份简明汇报，写清楚哪些已成功发布、哪些失败及具体原因。</pre>
         </div>
 
         <p><strong>发完上面这 1 句后，平时怎么操作？</strong></p>
         <ul>
-          <li><strong>原始资料放哪怎么选？</strong><br />• <strong>放共享盘里集中存（推荐）</strong>：最开始先自己在共享盘里建一个 <strong><code>原始文件</code></strong> 文件夹并放好各客户资料，再把路径填到 <code>原始资料在哪</code>（工具只读不改，不会自动帮你建或上传 <code>原始文件</code>）。<br />• <strong>放自己电脑里</strong>：把本机资料总目录填到 <code>原始资料在哪</code> 即可；<code>02_初筛包归档</code> 里已经带了全部有效原件的完整备份，平时点“打开原件”和后续维护同样够用。</li>
+          <li><strong>原始资料放哪怎么选？</strong><br />• <strong>放共享盘 <code>原始资料\</code>（推荐）</strong>：原件全程只读不复制，同盘通过硬链接一键“打开原件”且不占额外空间；换到新共享文件夹也能自动跟着建目录。<br />• <strong>放自己电脑里</strong>：程序会提示这是本机路径，并为入库文档在共享盘 <code>SEO-Runs\&lt;项目&gt;\02_初筛记录\审计记录\按知识库名字\</code> 自动留快捷副本，不影响团队查阅。</li>
           <li><strong>只勾 1 次网页</strong>：AI 递给你离线 <strong><code>批次确认与D类勾选页.html</code></strong>，双击打开选好各项目走 <strong>极速版（默认）</strong> 或 <strong>完整版</strong>、批量勾选 D 类去留，点导出 <code>batch-approval.json</code> 发回给 AI；后面 <strong>建库 → 自动传共享盘 → 自动清本机临时文件 → 出报告</strong> 全部自动完成。</li>
           <li><strong>跑了一半要下班 / 电脑要关机怎么办？</strong> 直接对 AI 说：<strong>“先暂停，等手头这一步做完就停”</strong>（已经跑完的进度都已自动存在本机硬盘里，不会白跑）。</li>
           <li><strong>第二天回来（或断网后）想接着跑怎么办？</strong> 重新打开对话直接发一句：<code>用 $batch-kb 继续跑我上次没跑完的那批项目</code>，AI 会自动跳过已完成的项目，接着把剩下的跑完。</li>
@@ -2094,12 +2094,12 @@
         <ul class="redline-list">
           <li><strong>1. 资料收集清单（Skill 1）</strong>：优先用 <strong>Codex</strong> 生成，生成后务必用 <strong>ChatGPT</strong> 审核一遍再发客户。</li>
           <li><strong>2. 缺口体检报告（Skill 2）</strong>：可在 <strong>WorkBuddy</strong> 上运行，生成的网页报告仅限内部查看，不要直接外发客户；遇到报错或不准随时反馈知识库专员。</li>
-          <li><strong>3. 原始资料初筛（Skill 3）</strong>：业务人员线下从客户邮箱筛完带回初筛包；常规项目由优化师自己跑初筛（授权范围声明不能省），复杂项目交知识库专员统一处理。<strong>严禁跳过初筛直接拿原始文件夹建库</strong>。</li>
-          <li><strong>4. 全量建库与维护（Skill 4）</strong>：走 <code>kb_next.py</code> 5 个磁盘断点 + Agent 自定节奏，<strong>不用手填运行目录</strong>；Api Token/Key <strong>绝不粘贴进 AI 对话框</strong>；长期只存<strong>初筛包 + 知识库</strong>（支持放 Windows Server 共享盘），临时运行目录必须留在<strong>本机本地硬盘</strong>，发布后随时可删；<strong>不要手改自动生成的整理页</strong>。</li>
-          <li><strong>5. 离线决策网页（Skill 5）</strong>：严格区分<strong>内部决策页</strong>（<code>内部决策/</code>，严禁发给客户）和<strong>客户确认页</strong>（<code>交付客户/</code>，只发这唯一 HTML；若邮箱拦截 <code>.html</code>，走公司允许的传输方式，<strong>不要擅自公网托管</strong>）；内部导出 <code>governance-decisions.json</code> 先预演再回填（支持 <code>undo</code>）；客户页发出后标 <code>cus-sent</code> 并留存当次 HTML 修订版，回收 JSON/CSV 先 <code>--dry-run</code> 预演再正式回填刷新。</li>
-          <li><strong>6. 写作 Skill 接入与写作（第 6 步）</strong>：每个写作 Skill 只需接入一次（指向 <code>writer-guide.md</code>）；接入后先试写 2 篇测试并微调自家写作 Skill 提示词，若需优化知识库调用逻辑随时反馈知识库专员统一修改；过程文件落盘在 <code>04_文章任务/10_写作记录/</code>，不要混进最终文章交付包。</li>
-          <li><strong>7. 降AI文章还原与定稿（第 7 步）</strong>：文章经 Phrasly 等工具降AI 后，<strong>务必先用 <code>restore-humanized-article</code> 还原结构与复核知识点再交付</strong>；默认通过质量闸门后即直接定稿收尾（若交付前在 Word 里又手改过，用最终 DOCX 再收尾一次），不要手动挪走记录外层的 <code>引用表.md / 引用追溯.md</code>。</li>
-          <li><strong>8. 批量建库通道（<code>batch-kb</code>）</strong>：手头有 ≥ 3 个项目再开批量；原始资料可放自己电脑，如需统一放共享盘则由自己先建好 <code>原始文件</code> 文件夹并放好资料（工具不会自动建或上传原始文件）；共享盘里的 <code>01_Obsidian知识库</code>（含库内 <code>05_数据与审核/10_确认网页与反馈/</code>）、<code>02_初筛包归档</code> 与 <code>03_批量建库记录</code> 会在运行与发布时自动新建并清理本机临时文件，失败或版本冲突的项目会留在本地并写入《批量建库与发布报告》；不要在公开文档或模板中硬编码真实项目名或内部服务器地址。</li>
+          <li><strong>3. 邮箱初筛包存放规范</strong>：业务员线下从客户邮箱带回的初筛包，一律放在 <code>K:\SEO-Runs\&lt;项目&gt;\</code> 下与 <code>02_初筛记录\</code> 平级（如 <code>02_邮箱初筛包-20261209\</code>），<strong>绝不要放进 <code>K:\原始资料\&lt;项目&gt;\</code></strong>，建库时叠加传入即可。</li>
+          <li><strong>4. 原位轻量初筛 + 全量建库与维护（Skill 3）</strong>：客户授权资料直接用 <code>compile-enterprise-knowledge</code> 内置轻量初筛（不复制原件），<strong>最少只给 1 个原始资料路径</strong>即可自动推导同盘 <code>SEO-Runs</code> 与 <code>知识库</code> 目录；走 <code>kb_next.py</code> 磁盘断点 + Agent 自定节奏，<strong>不用手填运行目录</strong>；API Token/Key <strong>绝不粘贴进 AI 对话框</strong>；长期只存<strong>原始资料 + 初筛记录 + 知识库</strong>，临时运行目录必须留在<strong>本机本地硬盘</strong>，发布后随时可删；<strong>不要手改自动生成的整理页</strong>。</li>
+          <li><strong>5. 离线决策网页（Skill 4）</strong>：严格区分<strong>内部决策页</strong>（<code>内部决策/</code>，严禁发给客户）和<strong>客户确认页</strong>（<code>交付客户/</code>，只发这唯一 HTML；若邮箱拦截 <code>.html</code>，走公司允许的传输方式，<strong>不要擅自公网托管</strong>）；内部导出 <code>governance-decisions.json</code> 先预演再回填（支持 <code>undo</code>）；客户页发出后标 <code>cus-sent</code> 并留存当次 HTML 修订版，回收 JSON/CSV 先 <code>--dry-run</code> 预演再正式回填刷新。</li>
+          <li><strong>6. 写作 Skill 接入与写作（第 5 步）</strong>：每个写作 Skill 只需接入一次（指向 <code>writer-guide.md</code>）；接入后先试写 2 篇测试并微调自家写作 Skill 提示词，若需优化知识库调用逻辑随时反馈知识库专员统一修改；过程文件落盘在 <code>04_文章任务/10_写作记录/</code>，不要混进最终文章交付包。</li>
+          <li><strong>7. 降AI文章还原与定稿（第 6 步）</strong>：文章经 Phrasly 等工具降AI 后，<strong>务必先用 <code>restore-humanized-article</code> 还原结构与复核知识点再交付</strong>；默认通过质量闸门后即直接定稿收尾（若交付前在 Word 里又手改过，用最终 DOCX 再收尾一次），不要手动挪走记录外层的 <code>引用表.md / 引用追溯.md</code>。</li>
+          <li><strong>8. 批量建库通道（<code>batch-kb</code>）</strong>：手头有 ≥ 3 个项目再开批量；原始资料推荐集中放在共享盘 <code>原始资料\</code> 下，初始化最少只填原始资料路径（外加可选分组名），程序会自动沿用或新建同盘的 <code>SEO-Runs\&lt;项目&gt;\02_初筛记录\</code>、<code>SEO-Runs\_批量建库记录\</code> 与 <code>知识库\&lt;分组&gt;\</code>，达标库自动发布并清理本机临时文件；不要在公开文档或模板中硬编码真实项目名或内部服务器地址。</li>
           <li><strong>9. 何时找知识库专员</strong>：遇到环境/沙盒报错（如 LibreOffice 被拦截）、画册/复杂表格怎么调都解析不好、复杂大项目需要专员兜底建库或质量抽检、或者需要统一调整 Skill / <code>writer-guide.md</code> 逻辑时，随时联系知识库专员。</li>
         </ul>
       </section>
@@ -2194,7 +2194,10 @@
             text = text.replace(/https:\/\/www\.example\.com/g, w);
           }
           if (p) text = text.replace(/<项目名>/g, p);
-          if (k) text = text.replace(/<初筛包路径>/g, k);
+          if (k) {
+            text = text.replace(/<原始资料路径>/g, k);
+            text = text.replace(/<初筛包路径>/g, k);
+          }
           if (v) text = text.replace(/<知识库路径>/g, v);
           if (r) text = text.replace(/<你的写作 Skill>/g, r);
           if (o) text = text.replace(/<文章交付输出目录>/g, o);
