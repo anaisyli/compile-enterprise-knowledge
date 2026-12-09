@@ -1,6 +1,6 @@
 ---
 name: compile-enterprise-knowledge
-description: 编译并维护两层企业 Obsidian 知识库（来源层净化原文 + 整理层正式知识页，含 CUS/MAT/ANM 治理与 5 阶段断点续跑）。配套负责：MinerU/Reducto 解析 PDF/PPT、官网抓取、按缺口外部调研（入 20_外部公共知识）、月度只读体检，以及供写作 Skill 按小板块取料与引用核对（kb_lookup.py / check_article.py）。用于初筛包建库、整理正式知识、更新维护或月度体检企业知识库；不要用于筛选原始资料（用 prepare-seo-knowledge-materials）。
+description: 编译并维护两层企业 Obsidian 知识库（内置客户授权资料的原位轻量初筛 screen_sources.py + 来源层净化原文 + 整理层正式知识页，含 CUS/MAT/ANM 治理与断点续跑）。配套负责：MinerU/Reducto 解析 PDF/PPT、官网抓取、按缺口外部调研（入 20_外部公共知识）、月度只读体检，以及供写作 Skill 按小板块取料与引用核对（kb_lookup.py / check_article.py）。用于原始资料原位轻量初筛、初筛记录或旧初筛包建库、整理正式知识、更新维护或月度体检企业知识库；高风险邮箱资料体检（.eml/.mbox）仍用 prepare-seo-knowledge-materials。
 ---
 
 # 企业知识库编译
@@ -29,9 +29,11 @@ description: 编译并维护两层企业 Obsidian 知识库（来源层净化原
 
 - 每台电脑第一次用、或换了运行环境（比如在 Codex 的沙盒里）时，先运行 `python scripts/check_tools.py`。它会真的用 LibreOffice 转换一个小表格，真的导入 pypdf、PyMuPDF 并用 PyMuPDF 渲染一页，按输出里的 `fix` 处理。向用户汇报自检结果时，用 ✅ 成功 / ❌ 失败 的表格逐项列出，失败项放最前面并加粗写清用户要做什么，不要只说“自检通过”。Windows 上 PyMuPDF 已安装却加载失败（`DLL load failed`）时，通常是「智能应用控制」拦截：帮用户打开 Windows 安全中心的「应用和浏览器控制」页面（`windowsdefender://appbrowser`），一步步提醒用户点「智能应用控制设置」→ 选「关闭」，用户回复“好了”后重跑自检；不要自己去改系统安全设置，也不要换 PDF 库绕过；还不行就让用户先找知识库专员。LibreOffice 在沙盒里转不了时，用不受沙盒限制的方式运行提取这一步；实在不行，把 .xls/.doc/.ppt 另存为 .xlsx/.docx/.pptx 再放进初筛包。
 
-- 输入只需要 `verify_package.py` 通过的初筛包。流水线会自己从包里提取文字，并先核对哈希。读 PDF 建议 `python -m pip install pymupdf pypdf`：有 PyMuPDF 时画册和 PPT 按版面分栏读，款号不会跑到别款旁边，每页还附原页图（PPT 的幻灯片截图还要 LibreOffice，没有时只缺截图、文字照读）；只有 pypdf 时按存储顺序读，卡片上会提示可能错位。读 `.xls`/`.doc`/`.ppt` 需要 LibreOffice。手上有 `_working/text` 时，可以用 `--text-dir` 复用。
-- 用户给的是没筛选过的文件夹时，不要绕过筛选：装了 prepare-seo-knowledge-materials 就先用它筛，没装就告诉用户要先筛。流水线也会拒绝非初筛包。后来补充的资料同样先筛成小初筛包，再叠加 `--package`。
-- 长期只保存初筛包和知识库，运行目录随时可以删。配置、各种判断、台账编号、整理页原稿、MinerU 结果、官网快照，发布时都写进知识库；之后重跑加 `--vault <项目目录>`，就能从知识库恢复。详见合同“长期保存什么”。
+- **输入支持两种形态**：
+  1. **原始资料目录（推荐默认，客户授权提供）**：直接用本 Skill 内置的 `scripts/screen_sources.py` 在原始资料原位做轻量初筛，只生成轻量的 **`02_初筛记录`** 目录（`初筛清单.csv` 唯一权威 + `初筛说明.md` 脚本派生，不复制原文件、不修改/不删除原始资料、不在原目录内解压；仅含文档类的压缩包解压到 `02_初筛记录/解压/`），随后直接传入 `--package <02_初筛记录>` 建库。所有落盘路径一律写成共享盘标准 UNC（如 `\\100.115.130.127\onlytest1\...`），换不出 UNC 的映射盘符直接报错停止，本机路径提醒后允许继续。
+  2. **旧初筛包（向后兼容 & 邮箱资料）**：高风险邮箱导出资料（`.eml` / `.mbox`）仍先用 `prepare-seo-knowledge-materials` 体检并生成通过 `verify_package.py` 的初筛包；历史老库旧包继续直接传 `--package <初筛包>`，行为与旧版逐字节兼容。后来补充的资料直接放进原始资料目录的日期子文件夹重跑 `screen_sources.py scan` 即可自动增量追加（不再拆分多个补充初筛包）。
+- 流水线会自己从初筛记录指向的原始位置（或旧初筛包）提取文字，并先核对哈希。读 PDF 建议 `python -m pip install pymupdf pypdf`：有 PyMuPDF 时画册和 PPT 按版面分栏读，款号不会跑到别款旁边，每页还附原页图（PPT 的幻灯片截图还要 LibreOffice，没有时只缺截图、文字照读）；只有 pypdf 时按存储顺序读，卡片上会提示可能错位。读 `.xls`/`.doc`/`.ppt` 需要 LibreOffice。手上有 `_working/text` 时，可以用 `--text-dir` 复用。
+- 长期只保存**原始资料 + 初筛记录（旧项目为初筛包）+ 知识库**，本地运行目录随时可以删。配置、各种判断、台账编号、整理页原稿、MinerU/Reducto 结果、官网快照，发布时都写进知识库；之后重跑加 `--vault <项目目录>`，就能从知识库恢复。详见合同“长期保存什么”。
 - 运行目录放在初筛包和知识库之外。**不要让用户手动想或填写运行目录**：用户未指定 `--out` 时，AI 自动在本机本地盘使用稳定路径（如 `%LOCALAPPDATA%\kb-workspace\<项目目录名>` 或 `D:\KB-Workspace\<项目目录名>`）；当 `--package` 或 `--vault` 位于 Windows Server / SMB 共享盘（`\\server\...`）时，`--out` 运行目录仍必须放在本机本地硬盘，不要建在共享盘上，以免大量临时 I/O 拖慢或触发锁冲突。每段结束吐出的下一段续跑 Prompt 里自动带好该运行目录。第一次建库时在运行目录写 `kb-config.json`，发布时存进知识库 `05_数据与审核/70_构建状态/`。以后带 `--vault` 重跑时，知识库那份里有、运行目录那份里没有的设置（比如发布后才写的产品清单）会自动补进 `--config`，两份都有的以 `--config` 为准，所以一直改 `--config` 那份就行；要删掉一项设置就直接删键——发布过、或带 `--vault` 同步过之后，运行目录记得双方上次商定的配置取值（`04_知识库构建/vault-base/`：发布时写运行目录那份，恢复时也记下从知识库取过来的设置），删掉的键不会被补回来，下次发布时知识库那份也会删掉。从知识库取来的设置同样能删。还没有这份记录时，删键会从知识库补回来，那时要删就写空值（`[]`、`{}`）。同一个运行目录一次只能跑一个带 `--out <运行目录>` 的脚本——流水线、发布、更新建站视图、各收集命令、MinerU/Reducto 都一样：另一个正在跑时退出码为 3，等它跑完再来。建库过程中不要改 `kb-config.json`：流水线每跑完一步都核对，发现配置被改过会以退出码 5 停下，改完重跑一次。至少填：
   - `project_id`、公司名。
   - 自有名称和款号前缀（`own_terms`、`style_prefixes`）。
@@ -48,7 +50,11 @@ description: 编译并维护两层企业 Obsidian 知识库（来源层净化原
 
 **新建库或用户说“继续推进这个项目”时，优先用 `kb_next.py` 管进度**。下面 5 个阶段是**磁盘断点**，不是死板的强制停顿：阶段 1 必须停下给用户一次确认；确认之后，**由执行 Agent 根据本批资料量（文件数、总页数、D 类数量）和自身上下文/子 Agent 能力，在阶段 1 主动提出最稳妥的执行节奏**——资料少可直接合并 2–5 一口气跑完发布，中等体量可合并 2+3 或 2+3+4 后再换新对话跑 5，大画册/多文件项目按 5 段逐段开新对话推进。运行中如发现上下文变长，Agent 可在任意阶段边界主动停下并吐出下一段续跑 Prompt；中途断了，新对话运行 `kb_next.py status` 从磁盘精确续跑，绝不重来。
 
-1. **先查进度**：运行 `python scripts/kb_next.py status --out <运行目录> [--package <初筛包>] [--config <kb-config.json>] [--vault <知识库>]`，按返回的 `stage` 接上当前未完成的阶段。
+1. **阶段 0（轻量初筛，仅当输入为原始资料目录时执行；确认合并进阶段 1，不额外停顿）**：
+   - 运行 `python scripts/screen_sources.py scan --source <原始资料目录> [--source <补充目录>] --record <初筛记录目录，如 SEO-Runs/<项目>/02_初筛记录> --project-id <P-xxx> --company <公司名> [--legacy-package <旧初筛包>]`：全自动遍历、算 SHA-256（缓存复用）、按 `assets/screen-rules.json` 排除系统/临时/空/程序/明显订单报价文件，并对压缩包零解压五路分流（空包/程序包/已完整解压包/重复包判 `E` 不解压；纯素材包判 `A media_archive` 不解压；仅含文档类压缩包解压到 `02_初筛记录/解压/`），其余默认纳入 `A`。原始资料全程只读，所有路径落盘为 UNC。
+   - 运行 `python scripts/screen_sources.py brief --record <初筛记录目录>`：Agent 只按文件名与文件夹复核（拿不准的个别文档用 `screen_sources.py sniff --record <目录> --id <编号>` 只看首页/前 2KB，**绝不全文阅读**），把需要改判为 `D`/`E` 或需 `ask_client` 的条目写成 JSONL，运行 `screen_sources.py apply --record <目录> --decisions <jsonl>` 写回 `初筛清单.csv` 并刷新 `初筛说明.md`。
+   - 运行 `python scripts/screen_sources.py check --record <目录>` 确认 `"verified": true`，然后直接把 `<初筛记录目录>` 当作 `--package` 传入下方阶段 1 `kb_next.py plan`，把初筛结果（A/D/E 计数、规则判 E 的订单/报价清单与 `初筛说明.md` 链接）与阶段 1 分流页数合并给用户**一次确认**。
+2. **先查进度**：运行 `python scripts/kb_next.py status --out <运行目录> [--package <初筛记录或初筛包>] [--config <kb-config.json>] [--vault <知识库>]`，按返回的 `stage` 接上当前未完成的阶段。
 2. **阶段 1（只判断 + 算总页数 + 自动捞回 D 类 + 给出执行节奏，不提取、不整理）**：
    - 运行 `python scripts/kb_next.py plan --package <初筛包> --out <运行目录> --config <kb-config.json>`。脚本快速扫描所有 PDF/PPT 的页数与版面（PPT、产品画册、横版/图文设计密集 PDF 在本机已配 `REDUCTO_API_KEY` 时默认推荐 **Reducto**，**若本机未配 Reducto API Key，则自动默认改由 AI 自己处理 `ai`**——本地按版面分栏提取 + 无字页 `ai_read.py` AI 看图 + 完整版阶段 3 看图核对，不调用 MinerU/Reducto 云端识别、0 付费页（注意：AI 看图时页面图片会发给当前使用的 AI 服务，只有 `agent_cmd` 配置为本地模型时才算完全本机处理，对客户不要说成“资料不出本机”），如用户明确想改免费 MinerU 可加 `--fallback-mineru`；Word 转的规整 PDF、规格书默认推荐 **MinerU** 免费额度；Word/Excel/TXT 本地直读），并输出《未处理 / 特殊文件清点》（压缩包、图纸、音视频、异常文件）。
    - **D 类前置捞回与页数预演**：若 `stage1-plan.json` 列出未决定的 D 类文件，AI 必须先按文件名、目录和初筛说明（必要时抽看首页/前几行，不做全量提取）完成全量初判并写进 `d-decisions.jsonl`，再运行 `kb_next.py apply-plan --out <运行目录> --config <kb-config.json> --d-decisions d-decisions.jsonl --dry-run`（预演无需 `--approved-by` 和 `--evidence`）得到含捞回 D 类页数的 `effective_pages` 和 `d_still_undecided`（正式 `apply-plan` 会拦截未全判或同文件冲突决定）。
