@@ -25,7 +25,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Callable
 
-from kb_common import (BUILD_DIRECTORY, infer_model_from_title, load_json, load_jsonl, long_path, path_uri, run_lock,
+from kb_common import (BUILD_DIRECTORY, infer_model_from_title, load_json, load_jsonl, long_path, media_file, path_uri, route_file, run_lock,
                        safe_name, sha256_file, short_hash, write_json, write_jsonl, write_text)
 from guard_blocks import HARD_PATTERNS
 from legacy_migrations import repair_legacy_picture_name
@@ -196,7 +196,7 @@ def ensure_dimension_previews(build: Path, routes: dict[str, Any], status_info: 
             images[key] = existing
             continue
         if unit == "image":
-            source = Path(route["package"]) / route["path"]
+            source = route_file(route)
             if sha256_file(source) != route["source_hash"]:
                 raise ValueError(f"Drawing source changed: {item}")
             if item not in word_cache:
@@ -221,7 +221,7 @@ def ensure_dimension_previews(build: Path, routes: dict[str, Any], status_info: 
         if not (assets / name).is_file():
             import pymupdf
             from ai_read import pdf_of
-            source = Path(route["package"]) / route["path"]
+            source = route_file(route)
             if sha256_file(source) != route["source_hash"]:
                 raise ValueError(f"Drawing source changed: {item}")
             pdf = pdf_of(source, build, route["source_hash"][:16])
@@ -721,7 +721,7 @@ def retained_record(entry: dict[str, Any], forbidden: re.Pattern[str] | None = N
     status = {"media_awaiting_client": AWAITING_MEDIA, "drawing_unrendered": UNRENDERED_MEDIA}.get(entry.get("status"), CONFIRMED_MEDIA)
     folder = Path(relpath).parent.as_posix()
     hidden = bool(relpath) and (bool(forbidden and forbidden.search(relpath)) or any(p.search(relpath) for p in HARD_PATTERNS.values()))
-    source = Path(entry["package"]) / entry["package_path"] if entry.get("package") and entry.get("package_path") else None
+    source = media_file(entry)
     return {"name": MASKED_NAME if hidden else Path(relpath).name, "kind": kind, "bytes": entry.get("bytes") or 0,
             "size": file_size(entry.get("bytes") or 0), "folder": MASKED_NAME if hidden else (folder if folder != "." else "根目录"),
             "status": status, "note": note, "open": "" if hidden or not source else path_uri(source),

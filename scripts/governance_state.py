@@ -34,7 +34,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from kb_common import BUILD_DIRECTORY, TRIAGE_NAME, load_json, load_jsonl, run_lock, write_json, write_text
+from kb_common import BUILD_DIRECTORY, TRIAGE_NAME, load_json, load_jsonl, route_file, run_lock, write_json, write_text
 
 STATE = "governance-state.json"
 STATE_SCHEMA = "governance-state.v2"
@@ -1605,8 +1605,8 @@ def _build_evidence_for_cus(
     doc_stem = Path(src_name).stem or src_name
     safe_id = re.sub(r"[^A-Za-z0-9._-]+", "_", item_id or doc_stem)[:40] or "doc"
     pdf_source: Path | None = None
-    if route.get("package") and route.get("path"):
-        cand_pdf = Path(route["package"]) / route["path"]
+    cand_pdf = route_file(route)
+    if cand_pdf is not None:
         if cand_pdf.is_file() and cand_pdf.suffix.casefold() == ".pdf":
             pdf_source = cand_pdf
 

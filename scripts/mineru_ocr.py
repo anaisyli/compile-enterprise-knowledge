@@ -22,7 +22,7 @@ from typing import Any
 
 from extract_package_text import markdown_table
 from build_progress import file_digest, select_batch_ocr
-from kb_common import BUILD_DIRECTORY, PAGED_FILES, canonical_path, load_config, load_json, load_jsonl, normalize_space, read_by, remaining_ocr_pages, run_lock, write_json, write_text
+from kb_common import BUILD_DIRECTORY, PAGED_FILES, asset_file, canonical_path, load_config, load_json, load_jsonl, load_package, normalize_space, read_by, remaining_ocr_pages, run_lock, write_json, write_text
 from mineru_client import MinerUError, client_from_env, extract, failure_report, probe
 from samples import (METHODS, PAGED_KINDS, TYPES, choose_samples, doc_type, load_decisions, load_gate, method_and_source,
                      unreadable, unreadable_method)
@@ -254,9 +254,9 @@ def main() -> int:
     package_paths = {}
     for package in args.package:
         root = canonical_path(package, config.get("drive_mappings"))
-        for asset in load_json(root / "审计记录/package-manifest.json")["assets"]:
+        for asset in load_package(root)["assets"]:
             if asset.get("path"):
-                package_paths[asset["item_id"]] = root / asset["path"]
+                package_paths[asset["item_id"]] = asset_file(root, asset)
     routes = load_json(build / "routes.json")
     chosen = candidates(build, package_paths, args.samples, args.missing)
     scope = config.get("mineru") or {}

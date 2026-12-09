@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from kb_common import BUILD_DIRECTORY, MANIFEST_NAME, canonical_path, load_json, long_path, run_lock, sha256_file, short_hash, write_json
+from kb_common import BUILD_DIRECTORY, MANIFEST_NAME, asset_file, canonical_path, has_file, load_json, load_package, long_path, run_lock, sha256_file, short_hash, write_json
 from layout import ordered_text
 from source_fidelity import literal_dimensions
 from office import ConversionError, convert_office, disable as disable_office, self_test as office_self_test
@@ -543,7 +543,7 @@ def read_item(path: Path, extension: str, cache: Path, key: str, timeout: int) -
 
 
 def wanted(asset: dict[str, Any]) -> bool:
-    if asset.get("copy_status") != "copied" or not asset.get("path") or asset.get("asset_kind", "document") != "document":
+    if not has_file(asset) or asset.get("asset_kind", "document") != "document":
         return False
     if asset.get("decision") == "E":
         return Path(asset.get("display_name") or "").suffix.casefold() in EXCLUDED_READ
@@ -578,12 +578,12 @@ def main() -> int:
     jobs = []
     for raw in args.package:
         package = canonical_path(raw)
-        for asset in load_json(package / MANIFEST_NAME)["assets"]:
+        for asset in load_package(package)["assets"]:
             if not wanted(asset):
                 continue
             if allowed is not None and asset["item_id"] not in allowed and asset.get("decision") != "E":
                 continue
-            path = package / asset["path"]
+            path = asset_file(package, asset)
             text_path = text_dir / f"{asset['item_id']}.json"
             # A manifest hash describes the screened bytes, not necessarily today's
             # package copy. Check that copy even when its old text is cached.
@@ -602,7 +602,8 @@ def main() -> int:
                 continue
             previous = statuses.get(asset["item_id"], {})
             done = asset["item_id"] not in re_extract and previous.get("source_hash") == asset["source_hash"] \
-                and previous.get("status") in {"read_ok", "partial", "needs_ocr", "unsupported"}
+                and previous.get("status") in {"read_ok", "partial", "needs_ocr", "unsupported"} \
+                and previous.get("extractor") == reader_version(asset.get("display_name") or asset["path"])
             if done and (previous.get("status") == "unsupported" or (text_dir / f"{asset['item_id']}.json").is_file()):
                 continue  # Frozen extraction for identical file bytes: keep it untouched unless --re-extract is given.
             jobs.append((asset, path))

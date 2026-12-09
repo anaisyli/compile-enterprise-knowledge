@@ -114,7 +114,7 @@ def collect_reviews(out: Path, patches: list[Path], *, apply: bool = False,
                 raise ValueError(f'Unknown reviewed item: {item_id}')
             route = routes[item_id]
             if item_id not in source_checks:
-                package = Path(route['package']).resolve()
+                package = Path(route.get('file_root') or route['package']).resolve()
                 source = (package / route['path']).resolve()
                 if not source.is_relative_to(package) or not source.is_file():
                     raise ValueError(f'Missing reviewed source: {item_id}')

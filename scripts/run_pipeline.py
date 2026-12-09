@@ -19,7 +19,7 @@ from uuid import uuid4
 from build_progress import (PIPELINE_CHECKPOINT, VERIFY_REPORT, batch_id, curation_inputs,
                             extracted_inputs, file_digest, output_digests, package_digests,
                             package_input_digests, routing_inputs)
-from kb_common import (BUILD_DIRECTORY, LOCK_HOLDER, SITE_VIEW_ROOT, canonical_path, load_config, load_json,
+from kb_common import (BUILD_DIRECTORY, LOCK_HOLDER, SITE_VIEW_ROOT, canonical_path, is_package, load_config, load_json,
                        run_lock, sha256_file, site_view_unset, write_json)
 from kb_state import STATE, config_base, json_object, record_adopted, restore
 
@@ -212,8 +212,8 @@ def main() -> int:
     if args.vault:
         vault = canonical_path(args.vault, cfg_hint.get("drive_mappings"))
     for package in args.package:
-        if not (Path(package) / "审计记录" / "package-manifest.json").is_file():
-            print(f"{package} 不是初筛包。没筛选过的资料先用 prepare-seo-knowledge-materials 生成初筛包，再来建库。")
+        if not is_package(Path(package)):
+            print(f"{package} 不是初筛包，也不是初筛记录目录。原始资料先用 screen_sources.py 初筛（邮箱资料用 prepare-seo-knowledge-materials），再来建库。")
             return 2
     (build / VERIFY_REPORT).unlink(missing_ok=True)
     for package in args.package:

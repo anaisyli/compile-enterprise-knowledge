@@ -4,7 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from kb_common import MANIFEST_NAME, canonical_path, file_extension, load_json, load_jsonl, long_path, sha256_file
+from kb_common import (MANIFEST_NAME, SCREEN_CSV, SCREEN_SETTINGS, asset_file, canonical_path, file_extension, has_file,
+                       is_screen_record, load_json, load_jsonl, load_package, long_path, sha256_file)
 from routing import media_kind
 
 PIPELINE_CHECKPOINT = "pipeline-checkpoint.json"
@@ -40,7 +41,12 @@ def stable_json_digest(path: Path, *, jsonl: bool = False) -> str | None:
 
 
 def package_digests(packages: list[Path]) -> dict[str, str | None]:
-    return {str(canonical_path(path)): file_digest(path / MANIFEST_NAME) for path in packages}
+    def digest(path: Path) -> str | None:
+        if is_screen_record(path):
+            return hashlib.sha256(f"{file_digest(path / SCREEN_CSV)}|{file_digest(path / SCREEN_SETTINGS)}".encode()).hexdigest()
+        return file_digest(path / MANIFEST_NAME)
+
+    return {str(canonical_path(path)): digest(Path(path)) for path in packages}
 
 
 STAT_ONLY_EXTENSIONS = {".dwg", ".dxf", ".step", ".stp", ".igs", ".iges", ".zip", ".rar", ".7z"}
@@ -69,14 +75,13 @@ def package_input_digests(packages: list[Path]) -> dict[str, str | None]:
     digests: dict[str, str | None] = {}
     for raw in packages:
         package = canonical_path(raw)
-        manifest = load_json(package / MANIFEST_NAME)
-        for asset in manifest.get("assets", []):
-            if asset.get("copy_status") != "copied" or not asset.get("path"):
+        for asset in load_package(package)["assets"]:
+            if not has_file(asset):
                 continue
             item_id = asset.get("item_id")
             if not item_id:
                 continue
-            source = package / asset["path"]
+            source = asset_file(package, asset)
             try:
                 if _use_stat_digest(asset):
                     digest = stat_digest(source)
@@ -86,6 +91,8 @@ def package_input_digests(packages: list[Path]) -> dict[str, str | None]:
             except OSError:
                 digest = None
             digests[f"{package}::asset:{item_id}"] = digest
+        if is_screen_record(package):
+            continue  # A screening record has no triage, points or client workbook beside it.
         for relative in ("审计记录/triage-results.json", "C-知识点/knowledge-points.jsonl", "客户确认表.xlsx"):
             sidecar = package / relative
             try:

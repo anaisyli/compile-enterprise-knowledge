@@ -35,7 +35,7 @@ import split_reviews
 from ai_read import package_files, pdf_of, store_ai_units
 from guard_blocks import HARD_PATTERNS
 from kb_common import (BUILD_DIRECTORY, load_config, load_json, load_jsonl, load_units, long_path, is_drawing_dimension_line,
-                       mineru_page_units, remaining_ocr_pages, run_lock, sha256_file,
+                       mineru_page_units, remaining_ocr_pages, route_file, run_lock, sha256_file,
                        unit_dirs, write_json, write_text)
 from legacy_migrations import has_legacy_reviewed_pages
 from office import convert_office
@@ -616,7 +616,7 @@ def checked_entry(build: Path, key: str, previous: dict[str, Any], text_dirs: li
     route = load_json(build / "routes.json").get(item_id, {})
     expected = route.get("source_hash")
     if item_id not in checked_sources:
-        source = Path(route.get("package", "")) / route.get("path", "")
+        source = route_file(route) or Path("")
         checked_sources[item_id] = bool(expected and source.is_file() and sha256_file(source) == expected)
     if not checked_sources[item_id] or previous.get("source_hash") != expected:
         return None
@@ -643,7 +643,7 @@ def original_matches(entry: dict[str, Any], routes: dict[str, Any], checked: dic
         return False
     if item_id not in checked:
         route = routes.get(item_id, {})
-        source = Path(route.get("package", "")) / route.get("path", "")
+        source = route_file(route) or Path("")
         expected = entry.get("source_hash")
         checked[item_id] = bool(expected and expected == route.get("source_hash")
                                 and source.is_file() and sha256_file(source) == expected)

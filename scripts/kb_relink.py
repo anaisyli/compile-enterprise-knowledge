@@ -24,7 +24,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from kb_common import MANIFEST_NAME, canonical_path, load_json, path_uri, sha256_file, write_json
+from kb_common import (MANIFEST_NAME, SCREEN_CSV, asset_file, canonical_path, has_file, is_package, is_screen_record,
+                       load_json, load_package, path_uri, sha256_file, write_json)
 from publish_vault import ARCHIVE, PROJECT_INFO, RECEIPT, normalized_hash
 from render_kb import ALIAS_FOLDER, NAME_MAP_CSV
 
@@ -122,9 +123,15 @@ def remake_aliases(package: Path, dry_run: bool) -> tuple[int, list[str]]:
     if not table.is_file():
         return 0, [f"{package.name}：没有 {NAME_MAP_CSV}，打开原件的链接没法重建"]
     alias_dir = package / ALIAS_FOLDER
-    package_files: set[str] = set()
+    package_files: dict[str, Path] = {}
     alias_files: set[str] = set()
-    for dirpath, dirnames, filenames in os.walk(package):
+    record = is_screen_record(package)
+    if record:
+        # A screening record names originals where they are, by their place among the source folders.
+        package_files = {a["source_relpath"].casefold(): asset_file(package, a)
+                         for a in load_package(package)["assets"] if has_file(a)}
+        alias_files = set(os.listdir(alias_dir)) if alias_dir.is_dir() else set()
+    for dirpath, dirnames, filenames in ([] if record else os.walk(package)):
         rel_dir = Path(dirpath).relative_to(package).as_posix()
         if rel_dir == ALIAS_FOLDER:
             alias_files.update(filenames)
@@ -132,7 +139,7 @@ def remake_aliases(package: Path, dry_run: bool) -> tuple[int, list[str]]:
             continue
         for fname in filenames:
             rel = fname if rel_dir == "." else f"{rel_dir}/{fname}"
-            package_files.add(rel.replace("\\", "/").casefold())
+            package_files[rel.replace("\\", "/").casefold()] = package / rel
     made, problems = 0, []
     with table.open(encoding="utf-8-sig", newline="") as handle:
         for row in csv.DictReader(handle):
@@ -143,7 +150,7 @@ def remake_aliases(package: Path, dry_run: bool) -> tuple[int, list[str]]:
             if norm_loc not in package_files:
                 problems.append(f"原文件不在：{location}")
                 continue
-            source = package / location
+            source = package_files[norm_loc]
             alias_name = f"{name}{Path(location).suffix}"
             alias = alias_dir / alias_name
             if dry_run:
@@ -217,8 +224,8 @@ def main() -> int:
         parser.error("要指定 --package（初筛包现在的位置），只检查链接时用 --check")
     packages = [canonical_path(p) for p in args.package]
     for package in packages:
-        if not (package / MANIFEST_NAME).is_file():
-            raise SystemExit(f"{package} 不是初筛包（没有 {MANIFEST_NAME}）")
+        if not is_package(package):
+            raise SystemExit(f"{package} 不是初筛包或初筛记录目录（没有 {MANIFEST_NAME}，也没有 {SCREEN_CSV}）")
     state = vault / STATE_RUN_INFO
     old = load_json(state).get("packages", []) if state.is_file() else []
     if not old:

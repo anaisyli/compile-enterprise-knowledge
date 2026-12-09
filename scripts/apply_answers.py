@@ -25,7 +25,7 @@ from typing import Any
 from xml.etree import ElementTree as ET
 
 from governance_state import DONE_MEMBER, close_resolved_members, load_state, mark_answered
-from kb_common import BUILD_DIRECTORY, MANIFEST_NAME, POINTS_NAME, load_json, load_jsonl, run_lock, sha256_file, write_json, write_jsonl
+from kb_common import BUILD_DIRECTORY, MANIFEST_NAME, POINTS_NAME, load_json, load_jsonl, load_package, run_lock, sha256_file, write_json, write_jsonl
 
 
 KEEP = {"保留", "可以", "可用", "同意", "是", "keep", "yes", "y", "ok"}
@@ -405,7 +405,7 @@ def main() -> int:
             registry = load_json(registry_path).get("CUS", {}) if registry_path.is_file() else {}
             package_info = build / "run-info.json"
             packages = load_json(package_info).get("packages", []) if package_info.is_file() else []
-            assets = [asset for package in packages for asset in load_json(Path(package) / MANIFEST_NAME).get("assets", [])]
+            assets = [asset for package in packages for asset in load_package(Path(package))["assets"]]
             prior_overrides = load_json(Path(args.previous_config)).get("route_overrides", {}) if args.previous_config else {}
             for key, number in registry.items():
                 sub_id = f"{config['project_id']}-CUS-{number:03d}.1"

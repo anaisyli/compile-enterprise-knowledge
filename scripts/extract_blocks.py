@@ -76,13 +76,17 @@ from kb_common import (
     MODULES,
     POINTS_NAME,
     ROLE_ORDER,
+    SCREEN_CSV,
     TIERS,
     TRIAGE_NAME,
+    asset_file,
     canonical_path,
     file_extension,
+    is_package,
     load_config,
     load_json,
     load_jsonl,
+    load_package,
     load_units,
     long_path,
     normalize_file_decisions,
@@ -899,15 +903,17 @@ def main() -> int:
     assets, triage, package_of, point_files = [], {}, {}, []
     for raw in args.package:
         package = canonical_path(raw, config.get("drive_mappings"))
-        if not (package / MANIFEST_NAME).is_file():
-            raise SystemExit(f"不是初筛包，缺少 {MANIFEST_NAME}：{package}。请先用 prepare-seo-knowledge-materials 筛选。")
-        for asset in load_json(package / MANIFEST_NAME)["assets"]:
+        if not is_package(package):
+            raise SystemExit(f"不是初筛包或初筛记录目录，缺少 {MANIFEST_NAME} 或 {SCREEN_CSV}：{package}。请先用 screen_sources.py 初筛。")
+        loaded = load_package(package)
+        for asset in loaded["assets"]:
             if asset["item_id"] in package_of:
                 continue  # A later package cannot replace an item already decided.
             assets.append(asset)
             package_of[asset["item_id"]] = package
-        triage.update({item["item_id"]: item for item in load_json(package / TRIAGE_NAME)["items"]})
-        point_files.append(package / POINTS_NAME)
+        triage.update(loaded["triage"])
+        if loaded["points"]:
+            point_files.append(loaded["points"])
     status = merge_extract_status(build, [Path(raw).resolve() for raw in args.extract_status])
     from reducto_ocr import rerender_all
     rerender_all(build)
@@ -961,7 +967,7 @@ def main() -> int:
             if status.get(item_id, {}).get("status") in {"failed", "needs_libreoffice"}:
                 continue
             if route["route"] == "kb" and path and extension in wanted and extension in SPREADSHEET:
-                jobs.append((item_id, package_of[item_id] / path))
+                jobs.append((item_id, asset_file(package_of[item_id], route["asset"])))
     image_maps, image_failures = collect_images(
         jobs, build, int(args.max_image_mb * 1024 * 1024), args.images == "all", args.workers, args.timeout,
         {asset["item_id"]: asset["source_hash"] for asset in assets},
@@ -1244,6 +1250,9 @@ def main() -> int:
                 "picture_kind": route.get("picture_kind"),
                 "drawing_model": route.get("drawing_model"),
                 "drawing_model_confirmed": route.get("drawing_model_confirmed"),
+                # Where a file listed in place really sits; old packages hold their own copy.
+                **({"file_root": str(canonical_path(route["asset"]["file_root"], config.get("drive_mappings")))}
+                   if route["asset"].get("file_root") else {}),
             }
             for item_id, route in routes.items()
         },

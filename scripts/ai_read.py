@@ -21,7 +21,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from kb_common import (BUILD_DIRECTORY, MANIFEST_NAME, load_json, load_jsonl, long_path, remaining_ocr_pages,
+from kb_common import (BUILD_DIRECTORY, MANIFEST_NAME, asset_file, load_json, load_jsonl, load_package, long_path, remaining_ocr_pages,
                        run_lock, sha256_file, write_json, write_text)
 from samples import image_method, load_decisions, unreadable_method
 
@@ -59,9 +59,9 @@ def package_files(packages: list[str]) -> dict[str, dict[str, Any]]:
     found = {}
     for raw in packages:
         root = Path(raw).resolve()
-        for asset in load_json(root / MANIFEST_NAME)["assets"]:
+        for asset in load_package(root)["assets"]:
             if asset.get("path"):
-                found[asset["item_id"]] = {**asset, "file": root / asset["path"]}
+                found[asset["item_id"]] = {**asset, "file": asset_file(root, asset)}
     return found
 
 

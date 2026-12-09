@@ -87,6 +87,18 @@ MANIFEST_NAME = "审计记录/package-manifest.json"
 TRIAGE_NAME = "审计记录/triage-results.json"
 POINTS_NAME = "C-知识点/knowledge-points.jsonl"
 
+# A screening record (02_初筛记录) lists the client's files where they are; nothing is copied.
+SCREEN_CSV = "初筛清单.csv"
+SCREEN_SETTINGS = "初筛设置.json"
+SCREEN_UNPACKED = "解压"
+SCREEN_COLUMNS = [
+    ("编号", "item_id"), ("根目录", "root"), ("相对位置", "relpath"), ("文件名", "display_name"),
+    ("扩展名", "extension"), ("类型", "asset_kind"), ("字节数", "byte_size"), ("修改时间", "mtime_ns"),
+    ("SHA256", "source_hash"), ("类别", "decision"), ("业务标签", "resource_type"), ("识别文字", "needs_ocr"),
+    ("原因代码", "reason_code"), ("说明", "reason_note"), ("判断方", "decided_by"),
+    ("所属压缩包", "archive_item_id"), ("编号来源", "id_origin"),
+]
+
 CLEAN_DIRECTORY = "03_净化md"
 BUILD_DIRECTORY = "04_知识库构建"
 
@@ -333,6 +345,107 @@ def write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(long_path(path), "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
+
+
+def is_screen_record(package: Path) -> bool:
+    return (Path(package) / SCREEN_CSV).is_file() and (Path(package) / SCREEN_SETTINGS).is_file()
+
+
+def read_screen_rows(record: Path) -> list[dict[str, str]]:
+    import csv
+
+    names = dict(SCREEN_COLUMNS)
+    with open(long_path(Path(record) / SCREEN_CSV), encoding="utf-8-sig", newline="") as handle:
+        return [{names.get(k, k): (v or "").strip() for k, v in row.items() if k} for row in csv.DictReader(handle)]
+
+
+def screen_assets(record: Path) -> list[dict[str, Any]]:
+    """The CSV read as manifest assets: same keys, plus file_root where the file really sits."""
+    record = Path(record)
+    roots = load_json(record / SCREEN_SETTINGS).get("roots", {})
+    rows = read_screen_rows(record)
+
+    def source_relpath(row: dict[str, str]) -> str:
+        if len(roots) > 1:
+            return f"{Path(roots.get(row['root'], row['root'])).name}/{row['relpath']}"
+        return row["relpath"]
+
+    relpaths = {row["item_id"]: source_relpath(row) for row in rows if row.get("root") in roots}
+    archives_path = record / "审计记录" / "archives.json"
+    archives = load_json(archives_path) if archives_path.is_file() else {}
+    assets = []
+    for row in rows:
+        member = row.get("root") == SCREEN_UNPACKED
+        archive = row.get("archive_item_id") or ""
+        if member:
+            file_root = record / SCREEN_UNPACKED / ((archives.get(archive) or {}).get("unpacked_to") or archive)
+            relpath = f"{relpaths.get(archive, archive)}/{row['relpath']}"
+        else:
+            file_root = Path(roots.get(row.get("root"), ""))
+            relpath = source_relpath(row)
+        decision = row.get("decision") or "D"
+        asset = {
+            "item_id": row["item_id"],
+            "display_name": row.get("display_name") or Path(row["relpath"]).name,
+            "asset_kind": row.get("asset_kind") or "other",
+            "decision": decision,
+            "resource_type": row.get("resource_type") or "unknown",
+            "source_hash": row.get("source_hash", ""),
+            "byte_size": int(row.get("byte_size") or 0),
+            "source_relpath": relpath,
+            "path": row["relpath"],
+            "file_root": str(file_root),
+            "copy_status": "in_place",
+            "importable": decision == "A",
+            "usable_as_fact": decision == "A",
+            "pending_client_review": False,
+            "pending_units": [],
+            "review_group": None,
+            "screen_reason": row.get("reason_code", ""),
+            "screen_note": row.get("reason_note", ""),
+            "archive_item_id": archive,
+        }
+        # A picture nobody asked to read is material to look at, kept as it is.
+        if asset["asset_kind"] == "image" and row.get("needs_ocr") != "是":
+            asset["folder_rule"] = "screen:media"
+        assets.append(asset)
+    return assets
+
+
+def load_package(package: Path) -> dict[str, Any]:
+    """{"assets", "triage", "points"} of an old preparation package or of a screening record."""
+    package = Path(package)
+    if is_screen_record(package):
+        return {"assets": screen_assets(package), "triage": {}, "points": None}
+    triage_path = package / TRIAGE_NAME
+    return {
+        "assets": load_json(package / MANIFEST_NAME)["assets"],
+        "triage": {item["item_id"]: item for item in load_json(triage_path)["items"]} if triage_path.is_file() else {},
+        "points": package / POINTS_NAME,
+    }
+
+
+def is_package(package: Path) -> bool:
+    return is_screen_record(package) or (Path(package) / MANIFEST_NAME).is_file()
+
+
+def asset_file(package: Path, asset: dict[str, Any]) -> Path:
+    return Path(asset.get("file_root") or package) / asset["path"]
+
+
+def route_file(route: dict[str, Any]) -> Path | None:
+    root = route.get("file_root") or route.get("package")
+    return Path(root) / route["path"] if root and route.get("path") else None
+
+
+def media_file(entry: dict[str, Any]) -> Path | None:
+    """A media.json entry names its file by package_path, not path."""
+    root = entry.get("file_root") or entry.get("package")
+    return Path(root) / (entry.get("package_path") or "") if root else None
+
+
+def has_file(asset: dict[str, Any]) -> bool:
+    return asset.get("copy_status") in {"copied", "in_place"} and bool(asset.get("path"))
 
 
 RUN_LOCK = ".run_pipeline.lock"   # Same file name as the pipeline's old lock; tests rely on it.

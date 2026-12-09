@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 from extract_blocks import configured_route, format_pairs, is_catalog
-from kb_common import BUILD_DIRECTORY, MANIFEST_NAME, canonical_path, load_config, load_json, run_lock
+from kb_common import BUILD_DIRECTORY, MANIFEST_NAME, canonical_path, load_config, load_json, load_package, run_lock
 from samples import TYPES, gate, kind_of, load_decisions, save_gate, sync_reducto_primary
 
 
@@ -22,11 +22,11 @@ def entries_of(packages: list[Path], config: dict) -> list[dict]:
     """Every file the build would read, with its kind: documents to extract and pictures to read."""
     found, assets = [], {}
     for package in packages:
-        assets.update({a["item_id"]: a for a in load_json(package / MANIFEST_NAME)["assets"]})
+        assets.update({a["item_id"]: a for a in load_package(package)["assets"]})
     # A PDF beside its Word or PowerPoint original is not read when the original is: never the sample.
     twins = format_pairs(assets)
     for package in packages:
-        for asset in load_json(package / MANIFEST_NAME)["assets"]:
+        for asset in load_package(package)["assets"]:
             route = configured_route(asset, config)
             if not (route["route"] == "kb" or route.get("reason") == "image_needs_review"):
                 continue

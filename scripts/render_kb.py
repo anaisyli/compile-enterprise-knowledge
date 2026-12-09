@@ -26,6 +26,7 @@ from products import Matcher, catalog as product_catalog, place_media
 from site_view import write_site
 from guard_blocks import HARD_PATTERNS, compile_terms
 from kb_common import (
+    route_file,
     unapproved_d,
     site_view_enabled,
     BUILD_DIRECTORY,
@@ -783,9 +784,9 @@ def make_aliases(routes: dict[str, Any], docs: dict[str, dict[str, Any]], order:
 def alias_link(route: dict[str, Any], stem: str, read_only: bool = False,
                alias_roots: list[str] | tuple[str, ...] = ()) -> str:
     """The original's second name, <stem><its suffix>, in the package's alias folder; "" when none can be made."""
-    if not route.get("package") or not route.get("path"):
+    source = route_file(route)
+    if not route.get("package") or source is None:
         return ""
-    source = Path(route["package"]) / route["path"]
     alias = Path(route["package"]) / ALIAS_FOLDER / f"{stem}{source.suffix}"
     is_legacy = source.suffix.casefold() in {".xls", ".doc", ".ppt"}
     try:
@@ -863,7 +864,8 @@ def write_name_maps(routes: dict[str, Any], docs: dict[str, dict[str, Any]], pub
             fate = f"{'暂缓' if route['route'] == 'hold' else '不入库'}：{reason_label(route['reason'])}"
         per_package[package].append([
             Path(doc["file_name"]).stem if doc else "", f"{SOURCE_ROOT}/{published[doc['doc_id']]}" if doc else "",
-            route.get("path") or "", route.get("decision") or "", fate, item_id])
+            (route.get("source_relpath") if route.get("file_root") else route.get("path")) or "",
+            route.get("decision") or "", fate, item_id])
     columns = ["知识库名字", "知识库位置", "初筛包里的位置（原名）", "初筛类别", "去向", "资料编号"]
     for package, rows in per_package.items():
         root = Path(package)

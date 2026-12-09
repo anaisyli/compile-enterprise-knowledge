@@ -35,8 +35,8 @@ from build_progress import (PIPELINE_CHECKPOINT, RECEIPT_PATH, VERIFY_REPORT, ba
                             package_input_digests, routing_inputs)
 from extract_blocks import (AUDIO_FILES, DESIGN_FILES, DRAWING_MAX_PAGES, DRAWING_NAME, NOT_DRAWING,
                             PICTURE_FILES, VIDEO_FILES, configured_route, format_pairs, is_catalog)
-from kb_common import (BUILD_DIRECTORY, MANIFEST_NAME, TRIAGE_NAME, canonical_path, file_extension,
-                       load_config, load_json, load_jsonl, long_path, remaining_ocr_pages,
+from kb_common import (BUILD_DIRECTORY, MANIFEST_NAME, TRIAGE_NAME, asset_file, canonical_path, file_extension,
+                       is_package, load_config, load_json, load_jsonl, load_package, long_path, remaining_ocr_pages,
                        run_lock, unapproved_d, write_json, write_text)
 from mineru_client import probe as probe_mineru
 from reducto_client import KEY_PAGE as REDUCTO_KEY_PAGE, PRICING_PAGE as REDUCTO_PRICING_PAGE, probe as probe_reducto
@@ -173,8 +173,7 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
     all_assets: dict[str, tuple[Path, dict[str, Any]]] = {}
     raw_assets: dict[str, dict[str, Any]] = {}
     for pkg in packages:
-        manifest = load_json(pkg / MANIFEST_NAME)
-        for asset in manifest.get("assets", []):
+        for asset in load_package(pkg)["assets"]:
             all_assets[asset["item_id"]] = (pkg, asset)
             raw_assets[asset["item_id"]] = asset
 
@@ -200,7 +199,7 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
         rel = asset.get("path") or asset.get("source_relpath") or asset.get("display_name") or ""
         name = Path(rel).name or asset.get("display_name") or item_id
         suffix = file_extension(name)
-        file_path = pkg / rel if rel else None
+        file_path = asset_file(pkg, {**asset, "path": rel}) if rel else None
         route = configured_route(asset, config)
         triage = triage_map.get(item_id, {})
         screening_reason = "；".join(t for t in (triage.get("summary"), triage.get("required_follow_up")) if t)
@@ -692,9 +691,8 @@ def resume_full_from_fast(out: Path, config_path: Path, approved_by: str,
                 record_path = plan_path
             paths = load_json(record_path).get("packages", []) if record_path.is_file() else []
         for raw in paths:
-            manifest = Path(raw) / MANIFEST_NAME
-            if manifest.is_file():
-                for asset in load_json(manifest).get("assets", []):
+            if is_package(Path(raw)):
+                for asset in load_package(Path(raw))["assets"]:
                     item = deferred.get(asset["item_id"])
                     if item is not None and not item.get("source_hash"):
                         item["source_hash"] = asset.get("source_hash", "")

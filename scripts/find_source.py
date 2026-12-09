@@ -14,7 +14,7 @@ import json
 import sys
 from pathlib import Path
 
-from kb_common import MANIFEST_NAME, load_json, parse_frontmatter, sha256_file
+from kb_common import MANIFEST_NAME, asset_file, canonical_path, load_json, load_package, parse_frontmatter, sha256_file
 
 
 SOURCE = Path("02_源资料/10_净化原文")
@@ -56,10 +56,10 @@ def main() -> int:
             item_from_vault(Path(args.vault), args.id) if args.vault else None) or args.id
     for raw in args.package:
         package = Path(raw)
-        for asset in load_json(package / MANIFEST_NAME)["assets"]:
+        for asset in load_package(package)["assets"]:
             if asset["item_id"] != item_id:
                 continue
-            path = package / asset["path"] if asset.get("path") else None
+            path = asset_file(package, asset) if asset.get("path") else None
             report = {"item_id": item_id, "original_name": asset.get("display_name"), "path": str(path) if path else None,
                       "exists": bool(path and path.is_file()),
                       "hash_matches": bool(path and path.is_file() and sha256_file(path) == asset["source_hash"])}

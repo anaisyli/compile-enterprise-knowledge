@@ -23,6 +23,9 @@ from sheet_layout import excel_date
 
 from guard_blocks import EMAIL, FURNITURE, HARD_PATTERNS, LABELLED_PHONE, MOBILE_CN, ROW_PATTERNS, compile_terms
 from kb_common import (
+    is_screen_record,
+    load_package,
+    route_file,
     unapproved_d,
     BUILD_DIRECTORY,
     CLEAN_DIRECTORY,
@@ -171,9 +174,9 @@ def page_picture_errors(build: Path, clean: Path, docs: dict[str, dict[str, Any]
     errors, unrecorded = [], []
     for doc_id, relative in published.items():
         doc, route = docs[doc_id], routes.get(docs[doc_id]["item_id"], {})
-        if not route.get("package") or not route.get("path"):
+        original = route_file(route)
+        if not route.get("package") or original is None:
             continue
-        original = Path(route["package"]) / route["path"]
         pages = original_page_count(original) if original.suffix.casefold() in {".pdf", ".pptx"} else None
         if not pages or pages > MAX_PAGE_PICTURES or status.get(doc["item_id"], {}).get("page_images_skipped"):
             continue
@@ -271,7 +274,7 @@ def main() -> int:
     clean = run / CLEAN_DIRECTORY
     config = load_config(Path(args.config) if args.config else None)
     packages = [canonical_path(raw, config.get("drive_mappings")) for raw in args.package]
-    assets = [asset for package in packages for asset in load_json(package / "审计记录/package-manifest.json")["assets"]]
+    assets = [asset for package in packages for asset in load_package(package)["assets"]]
     routes = load_json(build / "routes.json")
     docs = {doc["doc_id"]: doc for doc in load_jsonl(build / "docs.jsonl")}
     blocks = load_jsonl(build / "blocks.jsonl")
@@ -339,6 +342,7 @@ def main() -> int:
     points = {
         record["knowledge_point"]
         for package in packages
+        if not is_screen_record(package)
         for record in load_jsonl(package / "C-知识点/knowledge-points.jsonl")
     }
     kept = [block for block in blocks if block["status"] in {"kept", "flagged", "pending_client"} and block["doc_id"] in published]

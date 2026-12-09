@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from kb_common import (
+    asset_file,
     file_extension,
     long_path,
     normalize_file_decisions,
@@ -367,8 +368,9 @@ def collect_media(routes: dict[str, Any], package_of: dict[str, Path], build: Pa
             "picture_kind": route.get("picture_kind"),
             "drawing_model": route.get("drawing_model"),
             "drawing_model_confirmed": route.get("drawing_model_confirmed"),
+            **({"file_root": str(asset["file_root"])} if asset.get("file_root") else {}),
         }
-        source = package_of[item_id] / (asset.get("path") or "")
+        source = asset_file(package_of[item_id], {**asset, "path": asset.get("path") or ""})
         if route["reason"] == "drawing":
             pages = drawing_pictures(source, assets, asset.get("source_hash", "")) if asset.get("path") else []
             media.extend({**entry, "kind": "image", "status": "media_kept", "drawing": True,
