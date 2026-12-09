@@ -50,8 +50,9 @@ PROJECT_ID = re.compile(r"^[A-Z]-\d{3}$")
 
 
 def project_info(args: argparse.Namespace, project: Path) -> str:
+    website = (args.website or "").strip() or "无"
     rows = [
-        ("项目ID", args.project_id), ("项目名称", args.name), ("官网", args.website),
+        ("项目ID", args.project_id), ("项目名称", args.name), ("官网", website),
         ("客户原始资料路径", str(canonical_path(args.source_root))), ("净化原文", "库内 `02_源资料/10_净化原文`"),
         ("Obsidian项目路径", str(project)),
         ("内容运营负责人", args.owner), ("知识库构建", f"compile-enterprise-knowledge {SKILL_VERSION}"),
@@ -71,9 +72,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--vault-root", required=True, help="Folder that holds all project vaults")
     parser.add_argument("--project-id", required=True, help="Like P-007")
     parser.add_argument("--name", required=True, help="Company Chinese name, used in the folder name")
-    parser.add_argument("--website", required=True)
+    parser.add_argument("--website", default="", help="Company website URL (optional)")
     parser.add_argument("--owner", required=True, help="Content operations owner")
-    parser.add_argument("--source-root", required=True, help="The preparation package, which is kept long term")
+    parser.add_argument("--source-root", required=True, help="初筛包或初筛记录目录")
     parser.add_argument("--confirm", action="store_true", help="Only after the user replied 确认建库")
     return parser.parse_args()
 
@@ -85,7 +86,8 @@ def main() -> int:
     vault_root = canonical_path(args.vault_root)
     source_root = canonical_path(args.source_root)
     project = vault_root / f"{args.project_id}_{safe_name(args.name)}知识库"
-    summary = {"项目名称": args.name, "官网": args.website, "客户原始资料路径": str(source_root),
+    website = (args.website or "").strip() or "无"
+    summary = {"项目名称": args.name, "官网": website, "客户原始资料路径": str(source_root),
                "Obsidian知识库统一根目录": str(vault_root), "内容运营负责人": args.owner,
                "将创建": str(project)}
     if not args.confirm:

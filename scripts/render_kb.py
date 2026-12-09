@@ -647,10 +647,18 @@ def package_reconciliation(build: Path, routes: dict[str, Any], docs: dict[str, 
                            statuses: dict[str, str], status_info: dict[str, Any]) -> list[str]:
     """Each screening category A–E: how many files, how many entered, and how far each got."""
     by_item = {d["item_id"]: d for d in docs.values() if d["doc_id"] in published}
-    lines = ["## 初筛包处理对照", "",
-             "按初筛分类逐类对照：包里有多少、进了知识库多少、进来以后到了哪一步、没进的原因。每次构建自动更新。", "",
-             "| 初筛类别 | 包内 | 入库 | 入库后状态 | 图片页待识别 | 暂缓 | 不入库 |", "| --- | ---: | ---: | --- | --- | --- | --- |"]
-    for code, label in DECISION_LABELS.items():
+    in_place_only = bool(routes) and all(r.get("copy_status") == "in_place" for r in routes.values())
+    if in_place_only:
+        labels = {"A": "A 纳入", "D": "D 待定", "E": "E 排除"}
+        lines = ["## 初筛分类对照", "",
+                 "按初筛分类逐类对照：原始资料里有多少、进了知识库多少、进来以后到了哪一步、没进的原因。每次构建自动更新。", "",
+                 "| 初筛类别 | 原始资料 | 入库 | 入库后状态 | 图片页待识别 | 暂缓 | 不入库 |", "| --- | ---: | ---: | --- | --- | --- | --- |"]
+    else:
+        labels = DECISION_LABELS
+        lines = ["## 初筛包处理对照", "",
+                 "按初筛分类逐类对照：包里有多少、进了知识库多少、进来以后到了哪一步、没进的原因。每次构建自动更新。", "",
+                 "| 初筛类别 | 包内 | 入库 | 入库后状态 | 图片页待识别 | 暂缓 | 不入库 |", "| --- | ---: | ---: | --- | --- | --- | --- |"]
+    for code, label in labels.items():
         members = {item: r for item, r in routes.items() if (r.get("decision") or "") == code}
         if not members:
             continue
@@ -674,6 +682,16 @@ def package_reconciliation(build: Path, routes: dict[str, Any], docs: dict[str, 
         skipped = Counter(reason_label(r["reason"]) for r in members.values() if r["route"] == "skip")
         summary = lambda counts: (f"{sum(counts.values())}（" + "、".join(f"{k} {v}" for k, v in counts.most_common()) + "）") if counts else ""
         lines.append(f"| {label} | {len(members)} | {entered_count} | {state} | {ocr} | {summary(held)} | {summary(skipped)} |")
+    if in_place_only:
+        e_reasons = Counter(r.get("screen_reason") or "excluded" for r in routes.values() if (r.get("decision") or "") == "E")
+        if e_reasons:
+            lines.extend(["", "### E 类排除原因汇总", "", "| 原因代码 | 份数 |", "| --- | ---: |"])
+            lines.extend(f"| `{code}` | {n} |" for code, n in e_reasons.most_common())
+        archive_reasons = Counter(r.get("screen_reason") or "archive" for r in routes.values()
+                                  if r.get("asset_kind") == "archive")
+        if archive_reasons:
+            lines.extend(["", "### 压缩包处理汇总", "", "| 处理结果 | 份数 |", "| --- | ---: |"])
+            lines.extend(f"| `{code}` | {n} |" for code, n in archive_reasons.most_common())
     lines.extend(["", "“待审”是产品表和邮件要点，过了逐格判断或人工核对才算有效；“待客户确认”要等客户回复；"
                   "图片页待识别要走 MinerU，用不了时用 AI 读图。", ""])
     return lines

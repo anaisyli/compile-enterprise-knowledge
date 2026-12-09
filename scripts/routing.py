@@ -113,6 +113,8 @@ def route_asset(asset: dict[str, Any], answers: dict[str, str], confirmed_client
         return {"route": "points", "reason": "knowledge_points", "tier": "T4"}
     if decision == "A":
         kind = asset.get("asset_kind")
+        if asset.get("screen_reason") == "media_archive":
+            return {"route": "media", "reason": "media_kept"}
         if kind in {"video", "audio"} or (kind == "image" and asset.get("folder_rule")):
             if not asset.get("usable_as_fact") and answer != "keep":
                 return {"route": "media", "reason": "media_awaiting_client"}
@@ -369,6 +371,8 @@ def collect_media(routes: dict[str, Any], package_of: dict[str, Path], build: Pa
             "drawing_model": route.get("drawing_model"),
             "drawing_model_confirmed": route.get("drawing_model_confirmed"),
             **({"file_root": str(asset["file_root"])} if asset.get("file_root") else {}),
+            **({"in_place": True, "screen_reason": asset.get("screen_reason", ""), "screen_note": asset.get("screen_note", "")}
+               if asset.get("copy_status") == "in_place" else {}),
         }
         source = asset_file(package_of[item_id], {**asset, "path": asset.get("path") or ""})
         if route["reason"] == "drawing":

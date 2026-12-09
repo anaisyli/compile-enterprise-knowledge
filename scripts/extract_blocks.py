@@ -988,6 +988,9 @@ def main() -> int:
         if technical:
             tier = "T2"
         title, folder = package_title(asset, tier, config.get("doc_titles", {}))
+        in_place = asset.get("copy_status") == "in_place"
+        decision_label = {"A": "A 纳入", "D": "D 待定"}.get(asset.get("decision"), asset.get("decision") or "")
+        resource_label = RESOURCE_LABELS.get(asset.get("resource_type"), "未归类")
         doc = {
             "doc_id": doc_id,
             "item_id": item_id,
@@ -995,7 +998,8 @@ def main() -> int:
             "folder": folder,
             "catalog": is_catalog(asset, tier, config.get("doc_titles", {})),
             "original_name": asset.get("display_name"),
-            "source_label": f"初筛包 {asset.get('decision')} 类（{RESOURCE_LABELS.get(asset.get('resource_type'), '未归类')}）",
+            "source_label": (f"原始资料（{decision_label} · {resource_label}）" if in_place
+                             else f"初筛包 {asset.get('decision')} 类（{resource_label}）"),
             "file_name": safe_name(title) + ".md",
             "tier": tier,
             "module": MODULES[module_for(asset, tier, folder)],
@@ -1008,7 +1012,7 @@ def main() -> int:
         }
         item_blocks: list[dict[str, Any]] = []
         sheet_units = [u for u in units if SHEET_UNIT.match(u["locator"])]
-        if asset.get("decision") in {"B", "D"} and sheet_units and not technical:
+        if (asset.get("decision") in {"B", "D"} or in_place) and sheet_units and not technical:
             # A workbook screening wants cleaned: a sheet whose header names product columns is read
             # row by row, so prices and customers go cell by cell; any other sheet is the table it is.
             rules, unreadable = parse_actions(triage.get(item_id, {}).get("actions", []))
@@ -1243,6 +1247,8 @@ def main() -> int:
                 "source_relpath": route["asset"].get("source_relpath"),
                 # One client question covers a folder screening judged as a group.
                 "review_group": route["asset"].get("review_group"),
+                **({"copy_status": "in_place", "screen_reason": route["asset"].get("screen_reason", "")}
+                   if route["asset"].get("copy_status") == "in_place" else {}),
                 "review_question": route["asset"].get("review_question"),
                 # Why we put it to the client ourselves (ask_client), and who kept a D file.
                 "ask_reason": route.get("ask_reason"),

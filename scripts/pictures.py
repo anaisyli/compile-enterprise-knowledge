@@ -622,10 +622,12 @@ def write_index(build: Path, entries: dict[str, dict[str, Any]], docs: dict[str,
     for entry in entries.values():
         counts[entry["use"]] += 1
     retained = retained_media(build, entries, forbidden)
+    in_place_only = bool(retained) and all(r["entry"].get("in_place") for r in retained)
+    origin_word = "原始资料" if in_place_only else "初筛包"
     usable_retained = sum(1 for r in retained if r["status"] == CONFIRMED_MEDIA)
     waiting_retained = len(retained) - usable_retained
     picture_summary = "，".join(f"{use} {counts[use]}" for use in (PUBLIC, CHECK, INTERNAL) if counts[use]) or "0"
-    retained_summary = f"初筛包原位保留素材 {len(retained)} 个（已确认可用 {usable_retained}，还没处理 {waiting_retained}）。" if retained else ""
+    retained_summary = f"{origin_word}原位保留素材 {len(retained)} 个（已确认可用 {usable_retained}，还没处理 {waiting_retained}）。" if retained else ""
     lines = ["# 素材索引", "",
              "本页只做目录级总览，方便在 Obsidian 里快速定位文件夹；**逐张文件明细、alt 说明、英文文件名建议和按产品筛选，请直接打开 [[00_素材清单.csv]]**。", "",
              f"`90_素材` 库内提取图共 {len(entries)} 张（{picture_summary}）。{retained_summary}", "",
@@ -633,7 +635,7 @@ def write_index(build: Path, entries: dict[str, dict[str, Any]], docs: dict[str,
              f"- **{CHECK}**：原文有 ⚠ 或说明是 AI 看图写的，用前看一眼原图和原文。",
              f"- **{INTERNAL}**：报价单、产品表里的图（多是买家询价时发来的款式）和整页原图，不要上官网。",
              f"- **`90_素材` 库内提取图**：仅存放处理过程中提取/转出的图片（{EXTRACTED}、{WEBSITE_FOLDER}、{PAGES}、证书、工厂与设备、图纸转图），发布后只增不删。",
-             "- **初筛包原位素材**：初筛包原有的独立图片、视频、音频和设计稿一律留在初筛包原位（不重复复制进 `90_素材`），按文件夹汇总在最后一节，点“打开文件夹”直达原件。",
+             f"- **{origin_word}原位素材**：{origin_word}原有的独立图片、视频、音频和设计稿一律留在{origin_word}原位（不重复复制进 `90_素材`），按文件夹汇总在最后一节，点“打开文件夹”直达原件。",
              "- 说明还只有“第N页”的，可以让 AI 看图补一句说明（`pictures.py export / collect`），不改文件名。", ""]
     lines += product_section(entries, escape)
     by_folder: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -698,11 +700,15 @@ def retained_record(entry: dict[str, Any], forbidden: re.Pattern[str] | None = N
     rendered, or a folder still waiting for the client. Kept and not waiting means usable."""
     relpath = entry.get("relpath") or ""
     suffix = Path(relpath).suffix.casefold()
-    if entry.get("status") == "drawing_unrendered":
+    origin_word = "原始资料" if entry.get("in_place") else "初筛包"
+    if entry.get("screen_reason") == "media_archive":
+        kind = "素材压缩包"
+        note = entry.get("screen_note") or "纯素材压缩包（不解压）"
+    elif entry.get("status") == "drawing_unrendered":
         kind, note = "图纸", "没能转成图片"
     elif entry.get("status") == "dimension_drawing":
         model = entry.get("drawing_model") or "型号待确认"
-        kind, note = "尺寸图", f"尺寸图（{model}），留在初筛包原位，尺寸见原图"
+        kind, note = "尺寸图", f"尺寸图（{model}），留在{origin_word}原位，尺寸见原图"
     elif entry.get("kind") in {"video", "audio"}:
         kind, note = KIND_LABELS[entry["kind"]], "内容待转写，转写前不出知识点"
     elif suffix == ".psd":
@@ -711,7 +717,7 @@ def retained_record(entry: dict[str, Any], forbidden: re.Pattern[str] | None = N
         kind, note = "图纸", "图纸已保留，原件见原位置"
     elif entry.get("kind") == "image" and (suffix in SHOWN_IMAGES or Path(relpath).name.casefold() in SHOWN_IMAGES):
         kind = "图片"
-        note = "大文件，见原位置" if (entry.get("bytes") or 0) > 5 * 1024 * 1024 else "留在初筛包原位，见原位置"
+        note = "大文件，见原位置" if (entry.get("bytes") or 0) > 5 * 1024 * 1024 else f"留在{origin_word}原位，见原位置"
     elif entry.get("kind") == "image" and suffix not in SHOWN_IMAGES:
         kind, note = "图片", f"{suffix or '这种格式'} 知识库里显示不了"
     elif entry.get("kind") == "image":
@@ -736,8 +742,12 @@ def retained_media(build: Path, entries: dict[str, dict[str, Any]], forbidden: r
 
 def _retained_folder_table(records: list[dict[str, Any]], escape: Callable[[str], str]) -> list[str]:
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    archives: list[dict[str, Any]] = []
     for r in records:
-        groups[(r["folder"], r["status"], r["folder_uri"])].append(r)
+        if r.get("entry", {}).get("screen_reason") == "media_archive":
+            archives.append(r)
+        else:
+            groups[(r["folder"], r["status"], r["folder_uri"])].append(r)
     lines = ["| 原位置 | 内容 | 大小 | 确认状态 | 打开 |", "| --- | --- | ---: | --- | --- |"]
     for (folder, status, uri), members in sorted(groups.items()):
         kinds: dict[str, int] = defaultdict(int)
@@ -746,6 +756,11 @@ def _retained_folder_table(records: list[dict[str, Any]], escape: Callable[[str]
         what = "、".join(f"{k} {n} 个" for k, n in sorted(kinds.items()))
         size = file_size(sum(r["bytes"] for r in members))
         lines.append(f"| {escape(folder)} | {what} | {size} | {status} | {f'[打开文件夹]({uri})' if uri else '见对照表'} |")
+    for r in sorted(archives, key=lambda item: (item["folder"], item["name"])):
+        place = f"{r['folder']}/{r['name']}" if r["folder"] not in {"", "根目录", MASKED_NAME} else r["name"]
+        detail = f"素材压缩包（{r['note']}）" if r.get("note") else "素材压缩包"
+        open_cell = f"[打开压缩包]({r['open']})" if r.get("open") else "见对照表"
+        lines.append(f"| {escape(place)} | {escape(detail)} | {r['size']} | {r['status']} | {open_cell} |")
     return lines
 
 
@@ -754,10 +769,12 @@ def retained_section(records: list[dict[str, Any]], escape: Callable[[str], str]
     pictures never bloat 00_素材索引.md; per-file details live in 00_素材清单.csv."""
     if not records:
         return []
+    in_place_only = all(r["entry"].get("in_place") for r in records)
+    origin_word = "原始资料" if in_place_only else "初筛包"
     usable = [r for r in records if r["status"] == CONFIRMED_MEDIA]
     waiting = [r for r in records if r["status"] != CONFIRMED_MEDIA]
-    lines = [f"{heading} 留在初筛包里的素材", "",
-             "初筛包原有的独立图片、视频、音频和设计稿不复制进知识库，原件留在初筛包；本节按原文件夹汇总，逐个文件明细见 [[00_素材清单.csv]]。", ""]
+    lines = [f"{heading} 留在{origin_word}里的素材", "",
+             f"{origin_word}原有的独立图片、视频、音频和设计稿不复制进知识库，原件留在{origin_word}；本节按原文件夹汇总，逐个文件明细见 [[00_素材清单.csv]]。", ""]
     if usable:
         lines += [f"{heading}# 已确认可用（{len(usable)} 个）", ""]
         lines += _retained_folder_table(usable, escape)

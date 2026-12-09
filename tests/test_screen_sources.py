@@ -450,6 +450,100 @@ class ScreenSourcesTests(unittest.TestCase):
             statuses_after = json.loads(status_path.read_text(encoding="utf-8"))
             self.assertNotEqual(statuses_after["items"][txt_id]["extractor"], "text-0")
 
+    def test_p4_classification_reconciliation_media_archive_stage1_and_kb_project(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "raw"
+            rec = root / "record"
+            out_dir = root / "run"
+            vault_root = root / "vaults"
+            write_file(src / "公司介绍/公司简介.txt", "测试公司提供工业自动化控制方案与定制服务。")
+            make_minimal_xlsx(src / "产品/规格清单.xlsx", [
+                ["ITEM NO", "DESCRIPTION", "FABRIC", "UNIT PRICE"],
+                ["M-200", "Industrial Valve", "316L Stainless Steel", "USD 120"],
+            ])
+            make_zip(src / "产品图包.zip", [("a.jpg", b"\xff\xd8\xff\xe0imgA"), ("b.png", b"\x89PNGimgB")])
+            write_file(src / "2026报价单.txt", "unit price 88 USD")
+            write_file(src / "产品图/demo.jpg", b"\xff\xd8\xff\xe0demo")
+
+            self.assertEqual(run_cli("scan", "--source", str(src), "--record", str(rec),
+                                     "--project-id", "P-907", "--company", "测试公司")[0], 0)
+            rows = kb_common.read_screen_rows(rec)
+            txt_id = next(r["item_id"] for r in rows if r["display_name"] == "公司简介.txt")
+            # Write ask_client.json via apply and check merge in kb_next apply-plan.
+            dec = root / "dec.jsonl"
+            dec.write_text(json.dumps({
+                "item_id": txt_id, "decision": "A", "reason_code": "default",
+                "ask_client": "来自初筛的确认问题",
+            }, ensure_ascii=False) + "\n", encoding="utf-8")
+            self.assertEqual(run_cli("apply", "--record", str(rec), "--decisions", str(dec))[0], 0)
+
+            cfg = root / "kb-config.json"
+            cfg.write_text(json.dumps({
+                "project_id": "P-907", "company": "测试公司",
+                "own_terms": ["测试公司"], "sample_review": False, "build_stage": "sources_only",
+            }, ensure_ascii=False), encoding="utf-8")
+
+            # Run pipeline and check P4 outputs.
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS / "run_pipeline.py"),
+                 "--package", str(rec), "--out", str(out_dir), "--config", str(cfg)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+
+            build = out_dir / kb_common.BUILD_DIRECTORY
+            docs = kb_common.load_jsonl(build / "docs.jsonl")
+            xlsx_doc = next(d for d in docs if d["original_name"] == "规格清单.xlsx")
+            self.assertEqual(xlsx_doc["tier"], "T3")
+            self.assertTrue(xlsx_doc["source_label"].startswith("原始资料（A 纳入"))
+
+            register_md = (build / "vault/02_源资料/源资料与可检索性台账.md").read_text(encoding="utf-8")
+            self.assertIn("## 初筛分类对照", register_md)
+            self.assertIn("### E 类排除原因汇总", register_md)
+            self.assertIn("### 压缩包处理汇总", register_md)
+            self.assertNotIn("2026报价单.txt", register_md)
+
+            index_md = (build / "vault/03_正式知识/90_素材/00_素材索引.md").read_text(encoding="utf-8")
+            self.assertIn("原始资料原位", index_md)
+            self.assertIn("素材压缩包", index_md)
+            self.assertIn("[打开压缩包]", index_md)
+
+            # kb_next plan & apply-plan
+            proc_plan = subprocess.run(
+                [sys.executable, str(SCRIPTS / "kb_next.py"), "plan",
+                 "--package", str(rec), "--out", str(out_dir), "--config", str(cfg)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(proc_plan.returncode, 0, proc_plan.stdout + "\n" + proc_plan.stderr)
+            plan_json = json.loads((build / "stage1-plan.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(plan_json["unhandled"]["archives"]), 0)
+            self.assertEqual(len(plan_json["unhandled"]["processed_archives"]), 1)
+            plan_md = (build / "stage1-plan.md").read_text(encoding="utf-8")
+            self.assertIn("## 四、初筛结果（原位记录）", plan_md)
+            self.assertIn("2026报价单.txt", plan_md)
+
+            proc_apply = subprocess.run(
+                [sys.executable, str(SCRIPTS / "kb_next.py"), "apply-plan",
+                 "--out", str(out_dir), "--config", str(cfg),
+                 "--approved-by", "tester", "--evidence", "同意开跑"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(proc_apply.returncode, 0, proc_apply.stdout + "\n" + proc_apply.stderr)
+            cfg_after = json.loads(cfg.read_text(encoding="utf-8"))
+            self.assertEqual(cfg_after["ask_client"][txt_id], "来自初筛的确认问题")
+
+            # kb_project without --website succeeds and writes 官网：无.
+            proc_proj = subprocess.run(
+                [sys.executable, str(SCRIPTS / "kb_project.py"),
+                 "--vault-root", str(vault_root), "--project-id", "P-907",
+                 "--name", "测试公司", "--owner", "tester", "--source-root", str(rec), "--confirm"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(proc_proj.returncode, 0, proc_proj.stdout + "\n" + proc_proj.stderr)
+            info_md = (vault_root / "P-907_测试公司知识库/01_工作台/10_项目基础信息.md").read_text(encoding="utf-8")
+            self.assertIn("- 官网：无", info_md)
+
 
 if __name__ == "__main__":
     unittest.main()

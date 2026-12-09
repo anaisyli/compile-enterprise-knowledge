@@ -24,6 +24,7 @@ import json
 import re
 import sys
 import zipfile
+from collections import Counter
 from contextlib import redirect_stdout
 from datetime import date, datetime
 from pathlib import Path
@@ -36,8 +37,8 @@ from build_progress import (PIPELINE_CHECKPOINT, RECEIPT_PATH, VERIFY_REPORT, ba
 from extract_blocks import (AUDIO_FILES, DESIGN_FILES, DRAWING_MAX_PAGES, DRAWING_NAME, NOT_DRAWING,
                             PICTURE_FILES, VIDEO_FILES, configured_route, format_pairs, is_catalog)
 from kb_common import (BUILD_DIRECTORY, MANIFEST_NAME, TRIAGE_NAME, asset_file, canonical_path, file_extension,
-                       is_package, load_config, load_json, load_jsonl, load_package, long_path, remaining_ocr_pages,
-                       run_lock, unapproved_d, write_json, write_text)
+                       is_package, is_screen_record, load_config, load_json, load_jsonl, load_package, long_path,
+                       path_uri, remaining_ocr_pages, run_lock, unapproved_d, write_json, write_text)
 from mineru_client import probe as probe_mineru
 from reducto_client import KEY_PAGE as REDUCTO_KEY_PAGE, PRICING_PAGE as REDUCTO_PRICING_PAGE, probe as probe_reducto
 from samples import (CONFIRMED, DECISIONS, FILE_PREFIX, METHODS, PAGED_KINDS,
@@ -45,6 +46,10 @@ from samples import (CONFIRMED, DECISIONS, FILE_PREFIX, METHODS, PAGED_KINDS,
 
 
 ARCHIVES = {".zip", ".rar", ".7z", ".tar", ".gz"}
+PROCESSED_ARCHIVE_REASONS = {
+    "archive_already_extracted", "duplicate_archive", "program_archive",
+    "empty_archive", "unpacked_archive", "media_archive",
+}
 PLAN_JSON = "stage1-plan.json"
 PLAN_MD = "stage1-plan.md"
 STAGE4_MARKER = "stage4-done.json"
@@ -188,6 +193,7 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
     unhandled: dict[str, list[dict[str, Any]]] = {
         "errors": [],
         "archives": [],
+        "processed_archives": [],
         "d_undecided": [],
         "images_to_read": [],
         "twins_skipped": [],
@@ -205,9 +211,16 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
         screening_reason = "；".join(t for t in (triage.get("summary"), triage.get("required_follow_up")) if t)
 
         decision = asset.get("decision") or route.get("decision") or ""
+        screen_reason = asset.get("screen_reason") or ""
         if suffix in ARCHIVES:
+            if asset.get("copy_status") == "in_place" and screen_reason in PROCESSED_ARCHIVE_REASONS:
+                unhandled["processed_archives"].append({
+                    "item_id": item_id, "name": name, "folder": Path(rel).parent.as_posix(),
+                    "decision": decision, "reason": screen_reason, "note": asset.get("screen_note") or "",
+                })
+                continue
             entry = {"item_id": item_id, "name": name, "folder": Path(rel).parent.as_posix(),
-                     "decision": decision, "reason": screening_reason or "压缩包未自动展开"}
+                     "decision": decision, "reason": asset.get("screen_note") or screening_reason or "压缩包未自动展开"}
             unhandled["archives"].append(entry)
             if decision == "D" and route.get("reason") == "unresolved_item":
                 d_undecided.append({**entry, "kind": "archive", "pages": 0, "recommended_method": "drop",
@@ -292,11 +305,33 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
     ai_files = [f for f in routed_files if f["method"] == "ai"]
     local_files = [f for f in routed_files if f["method"] in {"local", "text"}]
 
+    screen_records = [p for p in packages if is_screen_record(p)]
+    screening_info: dict[str, Any] | None = None
+    if screen_records:
+        live_in_place = [a for a in raw_assets.values()
+                         if a.get("copy_status") == "in_place" and a.get("screen_reason") != "source_missing"]
+        dec_counts = Counter(a.get("decision") or "" for a in live_in_place)
+        e_reasons = Counter(a.get("screen_reason") or "excluded" for a in live_in_place if a.get("decision") == "E")
+        quotations_orders = [
+            {"item_id": a["item_id"], "name": a.get("display_name") or a.get("path", ""),
+             "relpath": a.get("source_relpath") or a.get("path", ""),
+             "reason_code": a.get("screen_reason") or "", "note": a.get("screen_note") or ""}
+            for a in sorted(live_in_place, key=lambda x: (x.get("source_relpath") or x["item_id"]).casefold())
+            if a.get("decision") == "E" and a.get("screen_reason") in {"quotation", "order_finance"}
+        ]
+        screening_info = {
+            "counts": {"A": dec_counts["A"], "D": dec_counts["D"], "E": dec_counts["E"]},
+            "e_reasons": dict(e_reasons.most_common()),
+            "quotations_orders": quotations_orders,
+            "summary_paths": [str(p / "初筛说明.md") for p in screen_records if (p / "初筛说明.md").is_file()],
+        }
+
     plan_data = {
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "packages": [str(p) for p in packages],
         "package_digests": package_digests(packages),
         "source_hashes": {iid: asset.get("source_hash") or "" for iid, asset in raw_assets.items()},
+        **({"screening": screening_info} if screening_info else {}),
         "project_basics": {
             "project_id": config.get("project_id", ""),
             "company": config.get("company", ""),
@@ -392,6 +427,8 @@ def render_stage1_plan_md(plan: dict[str, Any]) -> str:
     lines.extend(["", "## 三、未处理 / 特殊文件清点", ""])
     if u["errors"]:
         lines.append(f"- 🔴 **异常/缺失（{len(u['errors'])} 份）**：" + "、".join(f"{e['name']}（{e['reason']}）" for e in u["errors"][:10]))
+    if u.get("processed_archives"):
+        lines.append(f"- ⚪ **已处理压缩包（{len(u['processed_archives'])} 个）**：已由初筛自动判定或解压，无需再手动解压")
     if u["archives"]:
         lines.append(f"- 🟡 **压缩包（{len(u['archives'])} 个，未自动展开）**：" + "、".join(a["name"] for a in u["archives"][:10]) + " — 请确认是否需要先解压补筛")
     if u["images_to_read"]:
@@ -404,6 +441,23 @@ def render_stage1_plan_md(plan: dict[str, Any]) -> str:
         lines.append(f"- ⚪ **初筛已排除（{len(u['dropped'])} 份）**：按初筛决定不入库")
     if not any(u.values()):
         lines.append("- 无未处理或特殊文件。")
+    screening = plan.get("screening")
+    if screening:
+        sc = screening.get("counts", {})
+        lines.extend(["", "## 四、初筛结果（原位记录）", "",
+                      f"- **分类汇总**：A 纳入 **{sc.get('A', 0)}** / D 待定 **{sc.get('D', 0)}** / E 排除 **{sc.get('E', 0)}**"])
+        if screening.get("e_reasons"):
+            lines.append("- **E 类排除原因**：" + "、".join(f"`{k}` {v}" for k, v in screening["e_reasons"].items()))
+        for sp in screening.get("summary_paths", []):
+            lines.append(f"- **完整初筛说明**：[{sp}]({path_uri(Path(sp))})")
+        qo = screening.get("quotations_orders") or []
+        if qo:
+            lines.extend(["", f"### 规则判 E 的订单/报价清单（共 {len(qo)} 份，如需纳入可在初筛清单 CSV 改回 A/D）", "",
+                          "| item_id | 位置 | 原因 | 说明 |", "| --- | --- | --- | --- |"])
+            for item in qo[:50]:
+                lines.append(f"| `{item['item_id']}` | {item['relpath']} | `{item['reason_code']}` | {item.get('note', '')} |")
+            if len(qo) > 50:
+                lines.append(f"\n（其余 {len(qo) - 50} 份见初筛说明.md）")
     lines.append("")
     return "\n".join(lines)
 
@@ -494,6 +548,19 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
         config["d_keep"] = d_keep
         config["d_drop"] = d_drop
         config["ask_client"] = ask_client
+
+    # Merge ask_client.json produced by screen_sources.py apply (existing keys take precedence).
+    merged_ask = dict(config.get("ask_client") or {})
+    ask_added = False
+    for raw_pkg in packages:
+        ask_file = Path(raw_pkg) / "审计记录" / "ask_client.json"
+        if is_screen_record(Path(raw_pkg)) and ask_file.is_file():
+            for iid, why in load_json(ask_file).items():
+                if iid not in merged_ask:
+                    merged_ask[iid] = why
+                    ask_added = True
+    if ask_added:
+        config["ask_client"] = merged_ask
 
     # 2. Build sample-decisions.json (all kinds confirmed + per-file method)
     decisions = load_decisions(build)
