@@ -832,6 +832,67 @@ class ScreenSourcesTests(unittest.TestCase):
             self.assertIn(pipe_id, merged_cfg.get("ask_client") or {})
             self.assertIn(clamp_id, merged_cfg.get("ask_client") or {})
 
+    def test_empty_shell_docx_all_doc_previews_and_ocr_image_brief(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src, rec = root / "raw", root / "record"
+            # 1) Non-zero-byte placeholder .docx with arbitrary name (no keyword in filename) -> auto suspect_empty_content.
+            make_zip(src / "资料A.docx", [
+                ("word/document.xml", b"<w:document><w:body><w:p><w:r><w:t>\xe6\x9a\x82\xe6\x97\xa0</w:t></w:r></w:p></w:body></w:document>"),
+            ])
+            # 2) Image-only .docx (no text, has word/media/img1.png) -> must NOT be falsely flagged as empty shell.
+            make_zip(src / "产品画册图.docx", [
+                ("word/document.xml", b"<w:document><w:body></w:body></w:document>"),
+                ("word/media/img1.png", b"\x89PNGfake"),
+            ])
+            # 3) Chinese science/Q&A article with arbitrary filename (not matching any regex) -> previewed in brief.
+            write_file(src / "管件小课堂.doc",
+                       b"\xd0\xcf\x11\xe0" + "什么是拆卸接头及其用途？本文介绍管道行业通用安装知识。".encode("utf-16le"))
+            # 4) Plain product photo vs certificate photo (hinted for OCR).
+            write_file(src / "产品图/IMG_001.jpg", b"\xff\xd8\xff\xe0photo")
+            write_file(src / "证书资质/ISO9001证书.jpg", b"\xff\xd8\xff\xe0cert")
+
+            code, out = run_cli("scan", "--source", str(src), "--record", str(rec),
+                                "--project-id", "P-911", "--company", "示例科技")
+            self.assertEqual(code, 0, out)
+            by_rel = {r["relpath"]: r for r in kb_common.read_screen_rows(rec)}
+            self.assertEqual((by_rel["资料A.docx"]["decision"], by_rel["资料A.docx"]["reason_code"]),
+                             ("D", "suspect_empty_content"))
+            self.assertEqual(by_rel["产品画册图.docx"]["decision"], "A")
+            self.assertEqual(by_rel["管件小课堂.doc"]["decision"], "A")
+            self.assertEqual(by_rel["证书资质/ISO9001证书.jpg"]["needs_ocr"], "否")
+
+            brief_path = root / "brief.md"
+            code, out = run_cli("brief", "--record", str(rec), "--out", str(brief_path))
+            self.assertEqual(code, 0, out)
+            meta = json.loads(out)
+            self.assertEqual(meta["must_read"], 1)
+            self.assertEqual(meta["ocr_image_candidates"], 1)
+            brief_text = brief_path.read_text(encoding="utf-8")
+            self.assertIn("资料A.docx", brief_text)
+            self.assertIn("什么是拆卸接头及其用途", brief_text)
+            self.assertIn("可能含文字的图片（1 张", brief_text)
+            self.assertIn("ISO9001证书.jpg", brief_text)
+            self.assertNotIn("IMG_001.jpg", brief_text)
+
+            # Agent excludes empty shell, flags Chinese article D->CUS, and marks cert image needs_ocr=true.
+            dec = root / "decisions.jsonl"
+            dec.write_text("\n".join(json.dumps(x, ensure_ascii=False) for x in [
+                {"item_id": by_rel["资料A.docx"]["item_id"], "decision": "E", "reason_code": "placeholder",
+                 "reason_note": "仅含“暂无”二字，空壳占位文档"},
+                {"item_id": by_rel["管件小课堂.doc"]["item_id"], "decision": "D", "reason_code": "external_article",
+                 "reason_note": "开头为通用行业科普，无公司名与型号"},
+                {"item_id": by_rel["证书资质/ISO9001证书.jpg"]["item_id"], "decision": "A", "reason_code": "reviewed",
+                 "reason_note": "ISO 资质证书图，需识字入库", "needs_ocr": True},
+            ]) + "\n", encoding="utf-8")
+            self.assertEqual(run_cli("apply", "--record", str(rec), "--decisions", str(dec))[0], 0)
+            self.assertEqual(run_cli("check", "--record", str(rec), "--require-reviewed")[0], 0)
+            summary_text = (rec / "初筛说明.md").read_text(encoding="utf-8")
+            self.assertIn("## 图片与音视频素材分工", summary_text)
+            self.assertIn("纯配图/音视频素材（不识别文字）**：图片 1 张", summary_text)
+            self.assertIn("需识别文字的图片（1 张，`needs_ocr=是`）", summary_text)
+            self.assertIn("ISO9001证书.jpg", summary_text)
+
 
 if __name__ == "__main__":
     unittest.main()

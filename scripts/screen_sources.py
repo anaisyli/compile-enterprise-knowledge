@@ -74,8 +74,9 @@ REASON_LABELS = {
     "suspect_quotation": "待复核（文件名含报价词）", "suspect_order_finance": "待复核（文件名含订单/财务词）",
     "suspect_competitor": "待复核（文件名含竞品词）", "suspect_seo_ops": "待复核（文件名含 SEO/运营词）",
     "suspect_internal_ops": "待复核（文件名含内部运营词）", "suspect_source_origin": "待复核（疑似网页转载或系统下载）",
+    "suspect_empty_content": "待复核（疑似空壳或占位文档）",
     "external_article": "疑似竞对文章或行业科普", "unsigned_draft": "未署名宣传草稿", "unverified_source": "来源或归属不确定",
-    "reviewed": "已复核确认",
+    "placeholder": "空壳/占位文档", "reviewed": "已复核确认",
 }
 SUSPECT_PATTERN_LABELS = {
     "url_plus_title": "网页转存式+号标题",
@@ -122,6 +123,8 @@ def load_rules() -> dict[str, Any]:
         for code, pattern in (rules.get("suspect_filename_patterns") or {}).items()
         if pattern
     }
+    ocr_pat = rules.get("ocr_image_hints") or ""
+    rules["_ocr_image_hints"] = re.compile(ocr_pat, re.I) if ocr_pat else None
     rules["_resource"] = {code: re.compile(pattern, re.I) for code, pattern in rules["resource"].items()}
     rules["_program_archive"] = re.compile(rules["program_archive"], re.I)
     return rules
@@ -740,7 +743,7 @@ def scan(args: argparse.Namespace) -> int:
         changed = item.get("source_hash") != sha
         item.update(byte_size=str(size), mtime_ns=str(mtime), source_hash=sha, relpath=relpath)
         if item.get("reason_code") == "source_missing" or (changed and item.get("decided_by") == "rule"):
-            item.update(judge(relpath, size, rules))
+            item.update(judge(relpath, size, rules, path=root / relpath))
         seen.add(item["item_id"])
     for alias, root, relpath, size, mtime, sha, crc in sorted(fresh, key=lambda f: (f[0], f[2].casefold())):
         source_relpath = f"{root.name}/{relpath}" if multi else relpath
@@ -755,7 +758,7 @@ def scan(args: argparse.Namespace) -> int:
         item = {"item_id": item_id, "root": alias, "relpath": relpath, "display_name": relpath.rsplit("/", 1)[-1],
                 "extension": extension(relpath), "asset_kind": asset_kind(relpath), "byte_size": str(size),
                 "mtime_ns": str(mtime), "source_hash": sha, "archive_item_id": "", "id_origin": origin,
-                **judge(relpath, size, rules)}
+                **judge(relpath, size, rules, path=root / relpath)}
         if old and old["decision"] in {"D", "E"}:
             item["reason_note"] = "；".join(t for t in (item["reason_note"], f"旧初筛包判 {old['decision']}"
                                                         + (f"：{old['summary'][:80]}" if old["summary"] else "")) if t)
@@ -827,9 +830,122 @@ def scan(args: argparse.Namespace) -> int:
     return 0
 
 
-def judge(relpath: str, size: int, rules: dict[str, Any], member: bool = False) -> dict[str, str]:
+XML_TAG = re.compile(r"<[^>]+>")
+
+
+def _strip_xml_text(raw_bytes: bytes) -> str:
+    text = XML_TAG.sub(" ", raw_bytes.decode("utf-8", "ignore"))
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _office_zip_preview(path: Path, ext: str, max_chars: int = 300) -> tuple[str, bool] | None:
+    """Fast zip-level text & media check for .docx/.pptx/.xlsx without heavy extraction.
+
+    Returns (text_snippet, has_embedded_media) or None if not a readable Office zip.
+    """
+    try:
+        with zipfile.ZipFile(long_path(path)) as zf:
+            names = zf.namelist()
+            if ext == ".docx":
+                has_media = any(n.startswith("word/media/") and not n.endswith("/") for n in names)
+                targets = [n for n in ("word/document.xml",) if n in names]
+                if not targets:
+                    return None
+                text = _strip_xml_text(zf.read(targets[0]))
+                return text[:max_chars], has_media
+            if ext == ".pptx":
+                has_media = any(n.startswith("ppt/media/") and not n.endswith("/") for n in names)
+                slides = sorted(n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n))
+                if not slides:
+                    return None
+                parts = [_strip_xml_text(zf.read(s)) for s in slides[:3]]
+                return " ".join(p for p in parts if p)[:max_chars], has_media
+            if ext == ".xlsx":
+                has_media = any(n.startswith("xl/media/") and not n.endswith("/") for n in names)
+                targets = [n for n in ("xl/sharedStrings.xml",) if n in names]
+                targets += sorted(n for n in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n))[:2]
+                if not targets:
+                    return None
+                parts = [_strip_xml_text(zf.read(t)) for t in targets]
+                return " ".join(p for p in parts if p)[:max_chars], has_media
+    except (zipfile.BadZipFile, OSError, KeyError):
+        return None
+    return None
+
+
+def detect_empty_shell(path: Path) -> str | None:
+    """Detect non-zero-byte Office/text placeholder files whose actual body text is empty or tiny."""
+    ext = extension(path.name)
+    if ext in {".docx", ".pptx", ".xlsx"}:
+        info = _office_zip_preview(path, ext, max_chars=400)
+        if info is None:
+            return None
+        text, has_media = info
+        effective = re.sub(r"[\s\W_]+", "", text)
+        if not has_media and len(effective) < 15:
+            return f"文档正文极短（仅 {len(effective)} 字且无图片），疑似空壳或占位文档，需复核"
+    elif ext in {".txt", ".md", ".markdown"}:
+        try:
+            with open(long_path(path), "rb") as handle:
+                raw = handle.read(512).decode("utf-8", "ignore")
+            if not raw.strip():
+                return "文本文件仅含空白字符，疑似占位文件，需复核"
+        except OSError:
+            return None
+    return None
+
+
+def quick_preview(path: Path, max_chars: int = 180) -> str:
+    """Fast, lightweight 1-line opening preview for every document in `brief` (never invokes LibreOffice)."""
+    ext = extension(path.name)
+    try:
+        if ext in {".docx", ".pptx", ".xlsx"}:
+            info = _office_zip_preview(path, ext, max_chars=max_chars * 2)
+            if info is not None:
+                text, has_media = info
+                cleaned = re.sub(r"\s+", " ", text).strip()
+                if not cleaned:
+                    return "（无正文文字，含图片）" if has_media else "（正文为空）"
+                return cleaned[:max_chars] + ("…" if len(cleaned) > max_chars else "")
+        if ext in {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml", ".xml", ".rtf"}:
+            with open(long_path(path), "rb") as handle:
+                raw = handle.read(max_chars * 4).decode("utf-8", "replace")
+            cleaned = re.sub(r"\s+", " ", raw).strip()
+            return (cleaned[:max_chars] + ("…" if len(cleaned) > max_chars else "")) if cleaned else "（正文为空）"
+        if ext == ".doc":
+            snippet = re.sub(r"\s+", " ", _fallback_legacy_doc_text(path, max_chars * 2)).strip()
+            return (snippet[:max_chars] + ("…" if len(snippet) > max_chars else "")) if snippet else "（旧版 .doc 需用 sniff 转换预览）"
+        if ext == ".pdf":
+            try:
+                import pymupdf
+                with pymupdf.open(long_path(path)) as document:
+                    pages = document.page_count
+                    parts = [document[i].get_text() for i in range(min(pages, 2))]
+                    cleaned = re.sub(r"\s+", " ", " ".join(parts)).strip()
+                    if not cleaned:
+                        return f"（纯图/扫描 PDF，共 {pages} 页，无文字层）"
+                    return cleaned[:max_chars] + ("…" if len(cleaned) > max_chars else "")
+            except ImportError:
+                from pypdf import PdfReader
+                reader_pdf = PdfReader(long_path(path))
+                pages = len(reader_pdf.pages)
+                parts = [(reader_pdf.pages[i].extract_text() or "") for i in range(min(pages, 2))]
+                cleaned = re.sub(r"\s+", " ", " ".join(parts)).strip()
+                if not cleaned:
+                    return f"（纯图/扫描 PDF，共 {pages} 页，无文字层）"
+                return cleaned[:max_chars] + ("…" if len(cleaned) > max_chars else "")
+    except Exception:  # noqa: BLE001 - preview failure is non-fatal
+        return "（无法快读预览）"
+    return ""
+
+
+def judge(relpath: str, size: int, rules: dict[str, Any], member: bool = False, path: Path | None = None) -> dict[str, str]:
     decision, code, note = rule_decision(relpath, size, rules)
     kind = asset_kind(relpath)
+    if decision == "A" and kind == "document" and path is not None and Path(long_path(path)).is_file():
+        empty_note = detect_empty_shell(path)
+        if empty_note:
+            decision, code, note = "D", "suspect_empty_content", empty_note
     if decision == "A" and member:
         code = "archive_member"
     return {"decision": decision, "reason_code": code, "reason_note": note, "decided_by": "rule",
@@ -851,19 +967,20 @@ def add_members(rows: dict[str, dict[str, str]], order: list[str], seen: set[str
             changed = item.get("source_hash") != sha
             item.update(facts)
             if item.get("reason_code") == "source_missing" or (changed and item.get("decided_by") == "rule"):
-                item.update(member_judgment(relpath, member["size"], sha, rules, shas))
+                item.update(member_judgment(relpath, member["size"], sha, rules, shas, path=path))
         else:
             item = {"item_id": item_id, "root": SCREEN_UNPACKED, "relpath": relpath, "display_name": relpath.rsplit("/", 1)[-1],
                     "extension": extension(relpath), "asset_kind": asset_kind(relpath), **facts,
                     "archive_item_id": archive_id, "id_origin": "new",
-                    **member_judgment(relpath, member["size"], sha, rules, shas)}
+                    **member_judgment(relpath, member["size"], sha, rules, shas, path=path)}
             rows[item_id] = item
             order.append(item_id)
         seen.add(item_id)
 
 
-def member_judgment(relpath: str, size: int, sha: str, rules: dict[str, Any], shas: dict[str, str]) -> dict[str, str]:
-    result = judge(relpath, size, rules, member=True)
+def member_judgment(relpath: str, size: int, sha: str, rules: dict[str, Any], shas: dict[str, str],
+                    path: Path | None = None) -> dict[str, str]:
+    result = judge(relpath, size, rules, member=True, path=path)
     if sha in shas:
         result.update(decision="E", reason_code="duplicate_in_source", reason_note=f"与 {shas[sha]} 相同")
     elif extension(relpath) in ARCHIVE_FILES and result["decision"] == "A":
@@ -897,6 +1014,7 @@ def is_unreviewed_suspect(row: dict[str, str]) -> bool:
 def brief(args: argparse.Namespace) -> int:
     record = canonical_path(args.record)
     rows, settings = record_rows(record)
+    rules = load_rules()
     roots = settings.get("roots", {})
     by_id = {r["item_id"]: r for r in rows}
     archives = read_json(record / ARCHIVES_FILE, {})
@@ -905,21 +1023,49 @@ def brief(args: argparse.Namespace) -> int:
     for row in live:
         folders.setdefault(place_of(row, by_id, roots).rpartition("/")[0] or "（根目录）", []).append(row)
     counts = Counter(r["decision"] for r in live)
+    non_e_docs = [r for r in live if r["asset_kind"] == "document" and not (r["decision"] == "E" and r.get("decided_by") == "rule")]
+    preview_chars = 100 if len(non_e_docs) > 80 else 180
+    previews: dict[str, str] = {}
+    for row in non_e_docs:
+        previews[row["item_id"]] = quick_preview(file_of(record, row, roots, archives), max_chars=preview_chars)
     must_read = [
         r for r in live
         if is_unreviewed_suspect(r)
         or (r["decision"] == "D" and r["asset_kind"] == "document" and r.get("decided_by") == "rule"
             and r.get("reason_code") not in {"email_file"})
     ]
+    ocr_hint_re = rules.get("_ocr_image_hints")
+    ocr_candidates: dict[str, list[dict[str, str]]] = {}
+    if ocr_hint_re:
+        for row in live:
+            if row["asset_kind"] == "image" and row["decision"] == "A":
+                loc = place_of(row, by_id, roots)
+                if ocr_hint_re.search(loc):
+                    folder_key = loc.rpartition("/")[0] or "（根目录）"
+                    ocr_candidates.setdefault(folder_key, []).append(row)
     lines = [f"# 初筛简表：{settings.get('project_id', '')} {settings.get('company', '')}", "",
              f"共 {len(live)} 个文件：A {counts['A']} / D {counts['D']} / E {counts['E']}。"
-             "只列文档和待定项；图片、视频按文件夹计数。编号 | 文件名 | 大小 | 当前类别/原因。", ""]
+             "所有非 E 文档均附开头正文快照，请统一按内容语义复核（不局限于文件名关键词）；图片/视频默认按文件夹汇总为纯配图素材，疑似含文字的图片在下方单独列出。编号 | 文件名 | 大小 | 当前类别/原因。", ""]
     if must_read:
         lines.append(f"## 必须读内容逐一复核（{len(must_read)} 个，禁止跳过）")
-        lines.append("以下文件命中了关键词或来源可疑特征，必须逐个读前几页/前几千字（用 `sniff` 或本地预览文件）后明确改判为 A / D / E 并写明依据（判 D 且需客户确认来源时写 `ask_client`）：")
+        lines.append("以下文件命中了关键词、来源可疑或空壳占位检测，必须逐个读内容（用 `sniff` 或本地预览文件）后明确改判为 A / D / E 并写明依据（判 D 且需客户确认来源时写 `ask_client`）：")
         for row in must_read:
+            prev = previews.get(row["item_id"], "")
             lines.append(f"- {row['item_id']} | {place_of(row, by_id, roots)} | {size_text(int(row['byte_size'] or 0))} | "
                          f"{row['decision']}/{row['reason_code']} {row.get('reason_note', '')}".rstrip())
+            if prev:
+                lines.append(f"  开头预览：{prev}")
+        lines.append("")
+    if ocr_candidates:
+        total_ocr_imgs = sum(len(v) for v in ocr_candidates.values())
+        lines.append(f"## 可能含文字的图片（{total_ocr_imgs} 张，建议检查是否标 needs_ocr: true）")
+        lines.append("普通产品图/厂房图默认 `needs_ocr=否`（留在原位当建站配图）；以下图片目录或文件名像证书/资质/报告/参数/详情图，如确需把图中文字收进知识库，请在 decisions 中写 `\"needs_ocr\": true`：")
+        for folder_key in sorted(ocr_candidates):
+            imgs = ocr_candidates[folder_key]
+            shown = imgs[:8]
+            sample = "；".join(f"{r['item_id']} {r['display_name']}（当前识字:{r.get('needs_ocr') or '否'}）" for r in shown)
+            more = f" …共 {len(imgs)} 张" if len(imgs) > 8 else ""
+            lines.append(f"- {folder_key}（{len(imgs)} 张）：{sample}{more}")
         lines.append("")
     for folder in sorted(folders):
         items = folders[folder]
@@ -934,6 +1080,9 @@ def brief(args: argparse.Namespace) -> int:
                 continue
             mark = row["decision"] + ("" if row.get("reason_code") in {"default", "archive_member"} else f"/{row['reason_code']}")
             lines.append(f"- {row['item_id']} | {row['display_name']} | {size_text(int(row['byte_size'] or 0))} | {mark}")
+            prev = previews.get(row["item_id"], "")
+            if prev:
+                lines.append(f"  开头预览：{prev}")
         lines.append("")
     excluded = [r for r in live if r["decision"] == "E" and r.get("decided_by") == "rule"]
     by_reason = Counter(r["reason_code"] for r in excluded)
@@ -957,7 +1106,10 @@ def brief(args: argparse.Namespace) -> int:
         write_atomic(Path(args.snippets), "\n".join(snip_lines) + "\n")
     if args.out:
         write_atomic(Path(args.out), text)
-        payload: dict[str, Any] = {"brief": str(Path(args.out)), "characters": len(text), "must_read": len(must_read)}
+        payload: dict[str, Any] = {
+            "brief": str(Path(args.out)), "characters": len(text), "must_read": len(must_read),
+            "previewed_docs": len(previews), "ocr_image_candidates": sum(len(v) for v in ocr_candidates.values()),
+        }
         if getattr(args, "snippets", None):
             payload["snippets"] = str(Path(args.snippets))
             payload["snippets_count"] = snippets_written
@@ -1223,6 +1375,26 @@ def write_summary(record: Path) -> None:
             f"{r.get('reason_note', '')}{cus_suffix}".rstrip()
         )
     lines += pending_lines or ["无"]
+    media_plain = [r for r in live if r["decision"] == "A" and r["asset_kind"] in {"image", "video", "audio"} and r.get("needs_ocr") != "是"]
+    media_ocr = [r for r in live if r["decision"] == "A" and r["asset_kind"] == "image" and r.get("needs_ocr") == "是"]
+    if media_plain or media_ocr:
+        plain_imgs = sum(1 for r in media_plain if r["asset_kind"] == "image")
+        plain_av = len(media_plain) - plain_imgs
+        top_folders = Counter((place_of(r, by_id, roots).split("/", 1)[0] if "/" in place_of(r, by_id, roots) else "根目录")
+                              for r in media_plain)
+        folder_hint = "、".join(f"{k}({v})" for k, v in top_folders.most_common(6))
+        lines += ["", "## 图片与音视频素材分工", ""]
+        lines.append(f"- **纯配图/音视频素材（不识别文字）**：图片 {plain_imgs} 张、音视频 {plain_av} 个"
+                     + (f"（主要分布：{folder_hint}）" if folder_hint else "")
+                     + "。默认留在原始资料原位，建库时只登记进 `90_素材` 供建站/配图使用。")
+        if media_ocr:
+            lines.append(f"- **需识别文字的图片（{len(media_ocr)} 张，`needs_ocr=是`）**：阶段 2 将由 AI 识字提取正文入库（原图同步登记进 `90_素材`）：")
+            for r in media_ocr[:30]:
+                lines.append(f"  - {r['item_id']} | {place_of(r, by_id, roots)}" + (f" | {r['reason_note']}" if r.get("reason_note") else ""))
+            if len(media_ocr) > 30:
+                lines.append(f"  - …其余 {len(media_ocr) - 30} 张见 初筛清单.csv")
+        else:
+            lines.append("- **需识别文字的图片**：0 张。如有证书、参数表截图、带字详情图需要把文字收进知识库，请在阶段 1 确认时直接说明对应文件夹或文件名。")
     lines += ["", f"## 压缩包（{len(archives)} 个）", "", "| 编号 | 位置 | 处理 | 说明 |", "| --- | --- | --- | --- |"]
     lines += [f"| {r['item_id']} | {place_of(r, by_id, roots)} | {r['decision']} {REASON_LABELS.get(r['reason_code'], r['reason_code'])} | {r.get('reason_note', '')} |"
               for r in archives]

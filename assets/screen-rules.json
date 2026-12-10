@@ -1,5 +1,5 @@
 {
-  "_说明": "screen_sources.py 的初筛规则。系统/临时/空/程序文件由脚本直接判 E 并写明依据；keywords 与 suspect_filename_patterns 命中仅作为“待复核线索”（标为 D / suspect_*），必须交给 Agent 读前几页或前几千字后再定 A/D/E，不再由脚本直接判 E。resource 是业务标签初值，对文件名和文件夹判断。改这里不用改代码。",
+  "_说明": "screen_sources.py 的初筛规则。系统/临时/空/程序文件由脚本直接判 E 并写明依据；keywords 与 suspect_filename_patterns 仅作为辅助高亮线索（标为 D / suspect_*），真正的兜底是脚本对所有文档抽取有效字数与首段正文快照（空壳/极短正文自动标 suspect_empty_content），由 Agent 结合开头内容统一做语义判断。ocr_image_hints 用于在 brief 中浮出可能含文字的图片/文件夹，提醒 Agent 按需标 needs_ocr: true。resource 是业务标签初值，对文件名和文件夹判断。改这里不用改代码。",
   "system_files": ["thumbs.db", "ehthumbs.db", ".ds_store", "desktop.ini"],
   "system_prefixes": ["~$", "._"],
   "temp_extensions": [".tmp", ".temp", ".bak", ".swp", ".swo", ".crdownload", ".part", ".partial", ".download", ".lock"],
@@ -21,6 +21,7 @@
     "system_download_domain": "(?:^|[_\\-\\s])[a-z0-9-]+(?:\\.[a-z0-9-]+)+\\.(?:com|cn|net|org|io|cloud)[_\\-]",
     "english_article_title": "^(?:what|how|why|when|where|which|top\\s+\\d+|best\\s+|guide\\s+to|types\\s+of|benefits\\s+of|advantages\\s+of)[+ _-].{12,}"
   },
+  "ocr_image_hints": "证书|资质|执照|专利|检测|报告|参数|规格|型号|尺寸|流程|详情|简介|海报|截图|说明|cert|iso|ce\\b|rohs|spec|param|table|chart|report|license|patent|profile|diagram",
   "resource": {
     "marketing": "画册|catalog|brochure|宣传|profile|公司介绍|company",
     "business_scenario": "案例|case|project|工程|应用"
