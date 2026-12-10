@@ -34,7 +34,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from kb_common import (RESOURCE_LABELS, SCREEN_COLUMNS, SCREEN_CSV, SCREEN_SETTINGS, SCREEN_UNPACKED, MANIFEST_NAME,
-                       TRIAGE_NAME, canonical_path, load_config, load_json, long_path, read_screen_rows, run_lock)
+                       TRIAGE_NAME, canonical_path, load_config, load_json, long_path, path_uri, read_screen_rows, run_lock)
 from routing import AUDIO_FILES, DESIGN_FILES, PICTURE_FILES, VIDEO_FILES
 
 
@@ -1365,14 +1365,17 @@ def write_summary(record: Path) -> None:
     lines += [f"| {REASON_LABELS.get(code, code)} | {code} | {n} |" for code, n in excluded.most_common()]
     pending = [r for r in live if r["decision"] == "D"]
     ask_map = read_json(record / ASK_CLIENT, {})
+    archives_map = read_json(record / ARCHIVES_FILE, {})
     lines += ["", f"## D 类待定（{len(pending)} 个）", ""]
     pending_lines = []
     for r in pending:
         cus_q = ask_map.get(r["item_id"])
         cus_suffix = f" | 转CUS：{cus_q}" if cus_q else ""
+        fpath = file_of(record, r, roots, archives_map)
+        open_link = f" | [打开原件]({path_uri(fpath)})（`{fpath}`）"
         pending_lines.append(
             f"- {r['item_id']} | {place_of(r, by_id, roots)} | {REASON_LABELS.get(r['reason_code'], r['reason_code'])} "
-            f"{r.get('reason_note', '')}{cus_suffix}".rstrip()
+            f"{r.get('reason_note', '')}{cus_suffix}{open_link}".rstrip()
         )
     lines += pending_lines or ["无"]
     media_plain = [r for r in live if r["decision"] == "A" and r["asset_kind"] in {"image", "video", "audio"} and r.get("needs_ocr") != "是"]
@@ -1390,7 +1393,10 @@ def write_summary(record: Path) -> None:
         if media_ocr:
             lines.append(f"- **需识别文字的图片（{len(media_ocr)} 张，`needs_ocr=是`）**：阶段 2 将由 AI 识字提取正文入库（原图同步登记进 `90_素材`）：")
             for r in media_ocr[:30]:
-                lines.append(f"  - {r['item_id']} | {place_of(r, by_id, roots)}" + (f" | {r['reason_note']}" if r.get("reason_note") else ""))
+                fpath = file_of(record, r, roots, archives_map)
+                lines.append(f"  - {r['item_id']} | {place_of(r, by_id, roots)}"
+                             + (f" | {r['reason_note']}" if r.get("reason_note") else "")
+                             + f" | [打开原件]({path_uri(fpath)})（`{fpath}`）")
             if len(media_ocr) > 30:
                 lines.append(f"  - …其余 {len(media_ocr) - 30} 张见 初筛清单.csv")
         else:

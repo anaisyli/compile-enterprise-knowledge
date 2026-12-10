@@ -809,25 +809,41 @@ class ScreenSourcesTests(unittest.TestCase):
             self.assertEqual(code, 0, out)
             self.assertEqual(json.loads(out)["ask_client"], 2)
 
-            # check --require-reviewed now passes and summary renders CUS questions.
+            # check --require-reviewed now passes and summary renders CUS questions & clickable original links.
             code, out = run_cli("check", "--record", str(rec), "--require-reviewed")
             self.assertEqual(code, 0, out)
             self.assertTrue(json.loads(out)["verified"])
             summary_text = (rec / "初筛说明.md").read_text(encoding="utf-8")
             self.assertIn("转CUS：请确认这篇球墨铸铁管文章是不是贵司自己的内容", summary_text)
             self.assertIn("是不是贵司自己的内容？是不是竞对或行业文章？要不要放进知识库？", summary_text)
+            self.assertIn("[打开原件](file://", summary_text)
+            self.assertIn("Ductile+Iron+Pipe+Guide.doc", summary_text)
 
-            # kb_next apply-plan merges ask_client.json into kb-config.json automatically.
+            # kb_next plan carries ask_client_hint + file_path + file_uri; apply-plan merges ask_client.json.
             out_dir, cfg = root / "run", root / "kb-config.json"
             cfg.write_text(json.dumps({"project_id": "P-910", "company": "示例科技"}, ensure_ascii=False), encoding="utf-8")
-            for argv in (
-                ["plan", "--package", str(rec), "--out", str(out_dir), "--config", str(cfg), "--json"],
-                ["apply-plan", "--out", str(out_dir), "--config", str(cfg),
+            proc_plan = subprocess.run(
+                [sys.executable, str(SCRIPTS / "kb_next.py"),
+                 "plan", "--package", str(rec), "--out", str(out_dir), "--config", str(cfg), "--json"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(proc_plan.returncode, 0, proc_plan.stdout + "\n" + proc_plan.stderr)
+            plan_json = json.loads(proc_plan.stdout)
+            d_by_id = {x["item_id"]: x for x in plan_json["d_undecided"]}
+            self.assertIn("是不是贵司自己的内容", d_by_id[pipe_id]["ask_client_hint"])
+            self.assertTrue(d_by_id[pipe_id]["file_path"].endswith("Ductile+Iron+Pipe+Guide.doc"))
+            self.assertTrue(d_by_id[pipe_id]["file_uri"].startswith("file://"))
+            plan_md = (out_dir / kb_common.BUILD_DIRECTORY / "stage1-plan.md").read_text(encoding="utf-8")
+            self.assertIn(f"[Ductile+Iron+Pipe+Guide.doc]({d_by_id[pipe_id]['file_uri']})", plan_md)
+            self.assertIn("请确认这篇球墨铸铁管文章是不是贵司自己的内容", plan_md)
+
+            proc_apply = subprocess.run(
+                [sys.executable, str(SCRIPTS / "kb_next.py"),
+                 "apply-plan", "--out", str(out_dir), "--config", str(cfg),
                  "--approved-by", "测试员", "--evidence", "同意"],
-            ):
-                proc = subprocess.run([sys.executable, str(SCRIPTS / "kb_next.py"), *argv],
-                                      capture_output=True, text=True, encoding="utf-8", errors="replace")
-                self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(proc_apply.returncode, 0, proc_apply.stdout + "\n" + proc_apply.stderr)
             merged_cfg = json.loads(cfg.read_text(encoding="utf-8"))
             self.assertIn(pipe_id, merged_cfg.get("ask_client") or {})
             self.assertIn(clamp_id, merged_cfg.get("ask_client") or {})
@@ -892,6 +908,7 @@ class ScreenSourcesTests(unittest.TestCase):
             self.assertIn("纯配图/音视频素材（不识别文字）**：图片 1 张", summary_text)
             self.assertIn("需识别文字的图片（1 张，`needs_ocr=是`）", summary_text)
             self.assertIn("ISO9001证书.jpg", summary_text)
+            self.assertGreaterEqual(summary_text.count("[打开原件](file://"), 2)
 
 
 if __name__ == "__main__":

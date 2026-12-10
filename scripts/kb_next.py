@@ -185,6 +185,18 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
 
     twins = format_pairs(raw_assets)
     triage_map = load_triage_map(packages)
+    screen_asks: dict[str, str] = {}
+    for pkg in packages:
+        ask_file = pkg / "审计记录" / "ask_client.json"
+        if ask_file.is_file():
+            try:
+                data = load_json(ask_file)
+                if isinstance(data, dict):
+                    for k, v in data.items():
+                        if k and str(v or "").strip() and k not in screen_asks:
+                            screen_asks[k] = str(v).strip()
+            except Exception:
+                pass
     mineru_state = probe_mineru()
     reducto_state = probe_reducto()
     reducto_ok = bool(reducto_state.get("ok"))
@@ -221,10 +233,13 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
                 })
                 continue
             entry = {"item_id": item_id, "name": name, "folder": Path(rel).parent.as_posix(),
-                     "decision": decision, "reason": asset.get("screen_note") or screening_reason or "压缩包未自动展开"}
+                     "decision": decision, "reason": asset.get("screen_note") or screening_reason or "压缩包未自动展开",
+                     "file_path": str(file_path) if file_path else "",
+                     "file_uri": path_uri(file_path) if file_path else ""}
             unhandled["archives"].append(entry)
             if decision == "D" and route.get("reason") == "unresolved_item":
                 d_undecided.append({**entry, "kind": "archive", "pages": 0, "recommended_method": "drop",
+                                    "ask_client_hint": screen_asks.get(item_id, ""),
                                     "hint": "压缩包：建议先确认是否需要解压补筛，否则丢弃 (drop)"})
             continue
 
@@ -236,7 +251,10 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
             catalog = is_catalog(asset, route.get("tier", "T2"), config.get("doc_titles", {}))
             rec = (recommend_method(file_path, suffix, catalog, relpath=rel, item_id=item_id, config=config)
                    if suffix in {".pdf", ".pptx", ".ppt"} else {"method": "local", "pages": 0, "reason": ""})
-            if name.startswith("~$") or name == ".DS_Store":
+            ask_hint = screen_asks.get(item_id, "")
+            if ask_hint:
+                hint = f"初筛已标需客户确认 (ask_client)：{ask_hint}"
+            elif name.startswith("~$") or name == ".DS_Store":
                 hint = "系统/Office 临时文件：建议丢弃 (drop)"
             elif rec["method"] == "asset":
                 hint = "尺寸图/CAD 图纸 PDF：捞回后直接转图存入 90_素材，不上传 Reducto/MinerU（需确认展示边界时选 ask_client）"
@@ -256,6 +274,9 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
                 "suffix": suffix or "无扩展名", "pages": rec.get("pages"),
                 "recommended_method": rec_method, "method_reason": rec_reason,
                 "screening": screening_reason, "hint": hint,
+                "ask_client_hint": ask_hint,
+                "file_path": str(file_path) if file_path else "",
+                "file_uri": path_uri(file_path) if file_path else "",
             }
             if orig_method:
                 item["original_method"] = orig_method
@@ -415,12 +436,13 @@ def render_stage1_plan_md(plan: dict[str, Any]) -> str:
     lines.extend(["", "## 二、D 类待初判文件（建议在阶段 1 顺手捞回可用资料）", ""])
     if plan["d_undecided"]:
         lines.append(f"共 **{len(plan['d_undecided'])}** 份未决定的 D 类文件。AI 应先快速初判（`keep` 捞回并计入本轮提取 / `drop` 丢弃 / `ask_client` 进第 4 阶段客户网页），再随分流表一起给用户确认：")
-        lines.extend(["", "| item_id | 目录 | 文件名 | 页数 | 若捞回推荐引擎 | 初筛说明 / 提示 |",
+        lines.extend(["", "| item_id | 目录 | 文件名（点击打开原件） | 页数 | 若捞回推荐引擎 | 初筛说明 / 提示 |",
                       "| --- | --- | --- | ---: | --- | --- |"])
         for d in plan["d_undecided"]:
             pg = str(d["pages"]) if d.get("pages") is not None else "-"
-            note = d.get("screening") or d.get("reason") or d.get("hint", "")
-            lines.append(f"| `{d['item_id']}` | {d['folder']} | {d['name']} | {pg} | {d['recommended_method']} | {note} |")
+            name_cell = f"[{d['name']}]({d['file_uri']})" if d.get("file_uri") else d["name"]
+            note = d.get("ask_client_hint") or d.get("screening") or d.get("reason") or d.get("hint", "")
+            lines.append(f"| `{d['item_id']}` | {d['folder']} | {name_cell} | {pg} | {d['recommended_method']} | {note} |")
     else:
         lines.append("- 无未决定的 D 类文件。")
 
