@@ -44,7 +44,7 @@ description: 编译并维护两层企业 Obsidian 知识库（内置客户授权
 
 ## 流程
 
-下面的 `<共用参数>` 是 `--package <初筛包> --out <运行目录> --config <kb-config.json>`；已经发布过的项目再加 `--vault <项目目录>`。各步的细节规则在合同对应小节，这里只写要做的事和要停下的地方。
+下面的 `<共用参数>` 是 `--package <初筛包> --out <运行目录> --config <kb-config.json>`；已经发布过的项目，或**目标知识库已建在 Obsidian 库（父目录含 `.obsidian`）的子目录下**时，运行 `run_pipeline.py` 必须一并带上 `--vault <项目目录>`（否则发布校验会因缺少库内完整链接前缀而拦截）。各步的细节规则在合同对应小节，这里只写要做的事和要停下的地方。
 
 ### 推荐主路径：5 个磁盘断点 + Agent 自定执行节奏（`kb_next.py`，兼顾省心与防迷失）
 
@@ -79,7 +79,7 @@ description: 编译并维护两层企业 Obsidian 知识库（内置客户授权
      2. 客户确认网页：`governance_state.py cus-export --out <运行目录> --webpage-json` → 调用 `customer-confirmation-webpage --mode customer`（输出到 `10_确认网页与反馈/交付客户/`，构建报告放 `<运行目录>/webpage-work/reports/`）。
    - 运行 `python scripts/kb_next.py mark-stage4 --out <运行目录> --internal-html "<路径>" --customer-html "<路径>"`，把两份 HTML 路径和极简摘要交给用户；按阶段 1 商定节奏继续阶段 5（如存在必须人拍板的高风险内部待办或上下文已长，则在此停下并给出阶段 5 新对话 Prompt）。
 6. **阶段 5（整理正式知识 + 独立通读 + 发布上线）**：
-   - 将 `build_stage` 设为 `full`，按主题逐个写完整理页并落盘（最后写速查卡 `brief`）→ `curate.py check` → `run_pipeline.py` 直到 `verified: true` → 派独立子 Agent 抽样通读 → `publish_vault.py` 发布进知识库 → 输出最终《未处理 / 特殊文件清点》（含压缩包、异常文件、未引用有效原文与覆盖账本未处理段数）。
+   - 将 `build_stage` 设为 `full`，按主题逐个写完整理页并落盘（最后写速查卡 `brief`）→ `curate.py check` → `run_pipeline.py <共用参数>`（目标知识库已建或位于 Obsidian 子目录时务必带 `--vault <项目目录>`）直到 `verified: true` → 派独立子 Agent 抽样通读 → `publish_vault.py` 发布进知识库 → 输出最终《未处理 / 特殊文件清点》（含压缩包、异常文件、未引用有效原文与覆盖账本未处理段数）。
 
 *(下面的分步细则仍是各阶段底层执行的详细规范，需要单独手动执行某一步时照常适用。)*
 
