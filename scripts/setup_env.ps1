@@ -1,6 +1,6 @@
 ﻿param(
     [switch]$SelfTest,
-    [ValidateSet("auto", "all", "mineru", "reducto", "python", "deps", "libreoffice", "webpage")]
+    [ValidateSet("auto", "all", "mineru", "reducto", "python", "deps", "libreoffice", "webpage", "webreader")]
     [string]$Mode = "auto"
 )
 
@@ -37,6 +37,11 @@ switch ($Mode) {
     }
     "libreoffice" { if (Install-LibreOfficeStep) { exit 0 } else { exit 1 } }
     "webpage" { if (Install-WebpageSkillStep) { exit 0 } else { exit 1 } }
+    "webreader" {
+        $py = Find-Python310Plus
+        if (-not $py) { throw "还没有 Python 3.10+，请先安装 Python。" }
+        if (Install-WebReaderStep $py.Path) { exit 0 } else { exit 1 }
+    }
 }
 
 Write-Host "=====================================================" -ForegroundColor Cyan
@@ -85,11 +90,11 @@ if ($Mode -eq "reducto") {
 }
 
 # 1. Python 3.10+
-Write-Host "[1/5] 检查 Python 3.10+..." -ForegroundColor Cyan
+Write-Host "[1/6] 检查 Python 3.10+..." -ForegroundColor Cyan
 $pyInfo = Install-PythonStep
 
 # 2. Python packages
-Write-Host "[2/5] 安装 / 检查 PDF 与图片依赖 (pymupdf, pypdf, pillow)..." -ForegroundColor Cyan
+Write-Host "[2/6] 安装 / 检查 PDF 与图片依赖 (pymupdf, pypdf, pillow)..." -ForegroundColor Cyan
 if (-not (Install-PdfDepsStep $pyInfo.Path)) {
     Write-Host "  ⚠ PyMuPDF 已安装但无法加载，通常是 Windows「智能应用控制」拦截了它（不是每台电脑都开着）。" -ForegroundColor Yellow
     Write-Host "    处理：Windows 安全中心 → 应用和浏览器控制 → 智能应用控制设置 → 选「关闭」，然后重新运行本脚本。" -ForegroundColor Yellow
@@ -98,17 +103,21 @@ if (-not (Install-PdfDepsStep $pyInfo.Path)) {
 }
 
 # 3. LibreOffice
-Write-Host "[3/5] 检查 LibreOffice..." -ForegroundColor Cyan
+Write-Host "[3/6] 检查 LibreOffice..." -ForegroundColor Cyan
 if (-not (Install-LibreOfficeStep)) {
     Write-Host "  ⚠ 未自动安装 LibreOffice（仅影响旧版 .xls/.doc/.ppt 与 PPT 截图）。可前往 https://www.libreoffice.org/download/ 手动安装。" -ForegroundColor Yellow
 }
 
 # 4. Companion skill: customer-confirmation-webpage
-Write-Host "[4/5] 检查配套网页 Skill (customer-confirmation-webpage)..." -ForegroundColor Cyan
+Write-Host "[4/6] 检查配套网页 Skill (customer-confirmation-webpage)..." -ForegroundColor Cyan
 [void](Install-WebpageSkillStep)
 
-# 5. API Tokens
-Write-Host "[5/5] MinerU / Reducto API 配置..." -ForegroundColor Cyan
+# 5. Optional website reader for script-built sites
+Write-Host "[5/6] 网页补读（可选，读浏览器现拼的官网；装不上也能建库）..." -ForegroundColor Cyan
+[void](Install-WebReaderStep $pyInfo.Path)
+
+# 6. API Tokens
+Write-Host "[6/6] MinerU / Reducto API 配置..." -ForegroundColor Cyan
 $mineruState = Get-MinerUState
 $needMinerU = (-not $mineruState.Configured) -or ($null -ne $mineruState.DaysLeft -and $mineruState.DaysLeft -le 14)
 if ($mineruState.Configured) {

@@ -72,6 +72,30 @@ install_webpage() {
   echo "  ✅ 已安装：$dir"
 }
 
+# Optional: reads websites a script builds in the browser. Never blocks a build when it fails.
+install_webreader() {
+  install_pw() {
+    "$PY_BIN" -m pip install --upgrade "$@" playwright >/dev/null 2>&1
+  }
+  if install_pw || install_pw --user || install_pw --break-system-packages \
+    || install_pw --break-system-packages -i https://pypi.tuna.tsinghua.edu.cn/simple; then
+    :
+  else
+    echo "  ⚠ 网页补读（playwright）没装上，多半是网络问题。不影响建库，遇到现拼官网时会提示找知识库专员。"
+    return 1
+  fi
+  if ! has_chromium_browser; then
+    echo "没找到 Chrome / Edge，正在下载网页补读专用浏览器（约 150 MB）..."
+    "$PY_BIN" -m playwright install chromium || true
+  fi
+  if "$PY_BIN" -c "import playwright" 2>/dev/null; then
+    echo "  ✅ 网页补读（playwright）已就绪。"
+  else
+    echo "  ⚠ 网页补读（playwright）装好了但打不开，不影响建库。"
+    return 1
+  fi
+}
+
 MODE="${1:-auto}"
 case "$MODE" in
   python) install_python; exit $? ;;
@@ -81,6 +105,10 @@ case "$MODE" in
     install_deps; exit $? ;;
   libreoffice) install_libreoffice; exit $? ;;
   webpage) install_webpage; exit $? ;;
+  webreader)
+    PY_BIN="$(find_python || true)"
+    [ -n "$PY_BIN" ] || { echo "还没有 Python 3.10+，请先安装 Python。" >&2; exit 1; }
+    install_webreader; exit $? ;;
 esac
 
 load_saved_env
@@ -124,19 +152,22 @@ elif [ "$MODE" = "reducto" ]; then
   exit $?
 fi
 
-echo "[1/5] 检查 Python 3.10+..."
+echo "[1/6] 检查 Python 3.10+..."
 install_python || exit 1
 
-echo "[2/5] 安装 PDF 与图片依赖 (pymupdf, pypdf, pillow)..."
+echo "[2/6] 安装 PDF 与图片依赖 (pymupdf, pypdf, pillow)..."
 install_deps || echo "  ⚠ pip 安装失败，请检查网络后重试。"
 
-echo "[3/5] 检查 LibreOffice..."
+echo "[3/6] 检查 LibreOffice..."
 install_libreoffice || true
 
-echo "[4/5] 检查配套网页 Skill (customer-confirmation-webpage)..."
+echo "[4/6] 检查配套网页 Skill (customer-confirmation-webpage)..."
 install_webpage || true
 
-echo "[5/5] MinerU / Reducto API 配置..."
+echo "[5/6] 网页补读（可选，读浏览器现拼的官网；装不上也能建库）..."
+install_webreader || true
+
+echo "[6/6] MinerU / Reducto API 配置..."
 if [ -n "${MINERU_API_TOKEN:-}" ]; then
   echo "  MinerU 当前已配置（到期日：${MINERU_API_EXPIRES_ON:-未记录}）。"
   read -r -p "  是否重新绑定 / 更新 MinerU Token？(y/N)：" ANS_M

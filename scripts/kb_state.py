@@ -124,6 +124,8 @@ def pairs(build: Path, vault: Path) -> list[tuple[Path, Path]]:
     found.append((build / "website" / "fetch-report.json", vault / WEBSITE / "fetch-report.json"))
     found.append((build / "website" / "parse-report.json", vault / WEBSITE / "parse-report.json"))
     found.append((build / "website" / "pictures.json", vault / WEBSITE / "pictures.json"))
+    # Where the registered home page redirected to: later imports of those pages stay in scope.
+    found.append((build / "website" / "site-aliases.json", vault / WEBSITE / "site-aliases.json"))
     return sorted(set(found))
 
 

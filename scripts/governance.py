@@ -566,10 +566,21 @@ def build(
     mat("category_names", "官网大类还没有中文名", english, "个", "待知识库专员判断",
         "在 kb-config.json 的 categories 里按网址第一段写中文名，例如 {\"tapestry-jacket\": \"提花夹克\"}，再重跑", "官网改版时")
     browser = [show(r["display_name"]) for r in routes.values() if r.get("reason") == "website_needs_browser"]
-    mat("browser", "需要浏览器读取的官网页面", browser, "页", "等待材料或工具", "用浏览器读取后 --browser-capture 导入", "官网改版时")
+    mat("browser", "需要浏览器读取的官网页面", browser, "页", "等待材料或工具",
+        "请知识库专员在装好「网页补读」（安装向导里那一项）的电脑上重跑 fetch_website.py；"
+        "还读不到的，用浏览器保存后 --browser-capture 导入", "官网改版时")
     fetch_path = build_dir / "website" / "fetch-report.json"
     fetch = load_json(fetch_path) if fetch_path.is_file() else {}
     crawl = fetch.get("last_crawl", fetch)
+    moved = [f"{m['from']} → {m['to']}" for m in crawl.get("redirected_sites", [])]
+    mat("website_redirect", "登记的官网跳到了别的网址", moved, "条", "待知识库专员判断",
+        "已跟着读新网址下的页面；把 kb-config.json 的官网网址改成跳转后的网址", "官网改版时")
+    if crawl.get("script_built_site") and crawl.get("reader") != "browser":
+        mat("website_script_built", "官网是浏览器现拼的，没用本机浏览器补读",
+            [f"{'、'.join(fetch.get('sites', [])) or '客户官网'}：已去掉 {crawl.get('settings_dropped', 0)} 个页面设置项，"
+             f"补读方式：{ {'jina': 'Jina Reader（只补正文太少的页）', 'off': '已关闭'}.get(crawl.get('reader', ''), '无') }"],
+            "条", "等待材料或工具",
+            "正文能用，参数表和菜单链接可能不全；请知识库专员在装好「网页补读」的电脑上重跑 fetch_website.py", "官网改版时")
     unread_site = [f"{f['url']}：{short(f['error'], 80)}" for f in crawl.get("failed", [])]
     if crawl.get("blocked_by_robots"):
         unread_site.append(f"网站自动抓取规则阻止读取 {crawl['blocked_by_robots']} 个网址；已保存的浏览器页面不代表官网全部页面")

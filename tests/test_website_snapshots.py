@@ -263,5 +263,120 @@ class OfflineSnapshotTests(unittest.TestCase):
             self.assertEqual(rep_ok["remaining_urls"], 0)
 
 
+AEM_PAGE = (b"<html><head><script src='/scripts/aem.js'></script></head><body><h1>L9Q Laser TV</h1>"
+            b"<div class='hero'><div>false</div><div><p>true</p></div><div>style</div><div>grey</div>"
+            b"<div>id test2</div><div>title,series,awards</div><div>/product/us/en/laser.json</div>"
+            b"<div>background-dynamicMedia</div><div>image</div>"
+            b"<p>With 5,000 lumens of brightness, you get clear, vivid images even in well-lit rooms.</p></div></body></html>")
+
+
+class ScriptBuiltSiteTests(unittest.TestCase):
+    """Block-based sites (Adobe AEM and similar) ship settings cells that people never see."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.store = Path(folder.name) / "run" / BUILD_DIRECTORY / "website"
+        self.config = {"websites": [{"url": "https://old.example.com/"}]}
+
+    def test_settings_cells_are_dropped_and_prose_kept(self) -> None:
+        parser, script_built, dropped = website.parse_html(AEM_PAGE)
+        texts = [text for _, text in parser.blocks]
+        self.assertTrue(script_built)
+        self.assertEqual(dropped, 9)
+        self.assertEqual(texts[0], "L9Q Laser TV")
+        self.assertIn("With 5,000 lumens of brightness, you get clear, vivid images even in well-lit rooms.", texts)
+        self.assertEqual(len(texts), 2)
+
+    def test_template_site_keeps_its_short_cells(self) -> None:
+        page = (b"<html><body><h1>Fleece</h1><div>image</div><div>/catalog/fleece</div><div>red,blue</div>"
+                b"<div>false</div><p>Our factory produces fleece jackets.</p></body></html>")
+        parser, script_built, dropped = website.parse_html(page)
+        self.assertFalse(script_built)
+        self.assertEqual(dropped, 1)  # Only the lone "false".
+        self.assertEqual([t for _, t in parser.blocks],
+                         ["Fleece", "image", "/catalog/fleece", "red,blue", "Our factory produces fleece jackets."])
+
+    def test_home_redirect_widens_scope_to_its_path_only(self) -> None:
+        from unittest import mock
+
+        body = b"<html><body><h1>Home</h1><p>" + b"ExampleBrand makes laser TVs for home cinema. " * 3 + b"</p>"
+        site = {
+            "https://old.example.com/": ("https://new.example.com/us/en", body
+                                         + b"<a href='/us/en/tv'>TV</a><a href='/uk/en/tv'>UK</a></body></html>"),
+            "https://new.example.com/us/en/tv": (None, body + b"</body></html>"),
+        }
+
+        def fake_fetch(url: str):
+            if url not in site:
+                raise OSError("404")
+            final, data = site[url]
+            if final:
+                website._FINAL_URLS[url] = final
+            return data, "text/html"
+
+        with mock.patch.object(website, "read_robots", return_value=None), \
+             mock.patch.object(website, "fetch", side_effect=fake_fetch):
+            pages: dict = {}
+            report = website.crawl(self.config, self.store, pages, max_pages=10, delay=0)
+        self.assertEqual(report["redirected_sites"], [{"from": "https://old.example.com/", "to": "https://new.example.com/us/en"}])
+        self.assertEqual(sorted(p["url"] for p in pages.values()),
+                         ["https://new.example.com/us/en", "https://new.example.com/us/en/tv"])
+        self.assertEqual(website.load_aliases(self.store), [{"host": "new.example.com", "prefix": "/us/en"}])
+        alerts = website.website_alerts(report, 2, 0)
+        self.assertTrue(any("跳到别的网址" in a for a in alerts))
+
+    def test_thin_script_page_is_read_again_and_unread_pages_are_flagged(self) -> None:
+        from unittest import mock
+
+        shell = b"<html><head><script src='/scripts/aem.js'></script></head><body><div>false</div><h1>Shell</h1></body></html>"
+        rendered = (b"<html><body><h1>L9Q</h1><p>" + b"Laser Engine 2.0 gives a bright, sharp picture. " * 12
+                    + b"</p></body></html>")
+
+        class FakeRenderer:
+            kind, problem, started = "browser", "", True
+
+            def __init__(self, works: bool) -> None:
+                self.works = works
+
+            def start(self):
+                return self.kind
+
+            def render(self, url):
+                return (rendered, url) if self.works else None
+
+        with mock.patch.object(website, "read_robots", return_value=None), \
+             mock.patch.object(website, "fetch", return_value=(shell, "text/html")):
+            pages: dict = {}
+            report = website.crawl(self.config, self.store, pages, max_pages=1, delay=0, renderer=FakeRenderer(True))
+            self.assertEqual(report["rendered"], {"browser": 1})
+            self.assertEqual(next(iter(pages.values()))["read_by"], "browser")
+            self.assertEqual(report["needs_browser"], [])
+
+            pages = {}
+            report = website.crawl(self.config, self.store, pages, max_pages=1, delay=0, renderer=None)
+        self.assertEqual(len(report["needs_browser"]), 1)
+        alert = " ".join(website.website_alerts(report, 0, 1))
+        self.assertIn("浏览器现拼", alert)
+        self.assertIn("知识库专员", alert)
+
+    def test_sitemap_raises_the_default_limit(self) -> None:
+        from unittest import mock
+
+        listed = [f"https://old.example.com/p{i}" for i in range(200)]
+        with mock.patch.object(website, "read_robots", return_value=mock.Mock(can_fetch=lambda *a: True)), \
+             mock.patch.object(website, "sitemap_urls", return_value=listed), \
+             mock.patch.object(website, "fetch", side_effect=OSError("offline")):
+            report = website.crawl(self.config, self.store, {}, max_pages=150, delay=0, auto_limit=True)
+        self.assertEqual(report["sitemap_pages"], 200)
+        self.assertEqual(report["max_pages"], 230)
+
+    def test_outside_reader_never_gets_local_addresses(self) -> None:
+        self.assertFalse(website.public_host("127.0.0.1"))
+        self.assertFalse(website.public_host("localhost"))
+        self.assertFalse(website.public_host("192.168.1.8"))
+        self.assertTrue(website.public_host("www.example.com"))
+
+
 if __name__ == "__main__":
     unittest.main()

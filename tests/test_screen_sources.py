@@ -97,6 +97,26 @@ def run_cli(*argv: str) -> tuple[int, str]:
 
 
 class ScreenSourcesTests(unittest.TestCase):
+    def test_website_only_project_starts_from_an_empty_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rec = root / "record"
+            code, out = run_cli("scan", "--record", str(rec), "--project-id", "P-902", "--company", "测试公司")
+            self.assertEqual(code, 2)
+            self.assertIn("原始资料", json.loads(out)["error"])
+            self.assertIn("空文件夹", json.loads(out)["error"])
+
+            (root / "raw").mkdir()
+            config = root / "kb-config.json"
+            config.write_text(json.dumps({"websites": [{"url": "https://www.example.com/", "role": "primary"}]}),
+                              encoding="utf-8")
+            code, out = run_cli("scan", "--source", str(root / "raw"), "--record", str(rec), "--config", str(config),
+                                "--project-id", "P-902", "--company", "测试公司")
+            self.assertEqual(code, 0, out)
+            result = json.loads(out)
+            self.assertEqual(result["files"], 0)
+            self.assertTrue(any("只用官网建库" in w for w in result["warnings"]))
+
     def test_rules_coverage_idempotency_add_delete(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

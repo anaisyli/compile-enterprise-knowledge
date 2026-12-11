@@ -35,6 +35,8 @@ lo = d.get("libreoffice", {})
 print("MISSING=" + "、".join(missing))
 print("BLOCKED=" + ("1" if m.get("installed") and not m.get("ok") else "0"))
 print("LO=" + ("ok" if lo.get("ok") else ("broken" if lo.get("found") else "missing")))
+wr = d.get("web_reader", {})
+print("READER=" + ("ok" if wr.get("ok") else ("broken" if wr.get("installed") else "missing")))
 '
 PARSE_FAILURE='
 import json, sys
@@ -106,20 +108,20 @@ run_step() { # mode title
 # ------------------------------------------------------------------ detection
 
 PY=""
-PY_LINE="" ; DEPS_LINE="" ; LO_LINE="" ; WEB_LINE="" ; MINERU_LINE="" ; REDUCTO_LINE=""
-NEED_PY=0 ; NEED_DEPS=0 ; DEPS_BLOCKED=0 ; NEED_LO=0 ; NEED_WEB=0 ; MINERU_OK=0
+PY_LINE="" ; DEPS_LINE="" ; LO_LINE="" ; WEB_LINE="" ; READER_LINE="" ; MINERU_LINE="" ; REDUCTO_LINE=""
+NEED_PY=0 ; NEED_DEPS=0 ; DEPS_BLOCKED=0 ; NEED_LO=0 ; NEED_WEB=0 ; NEED_READER=0 ; MINERU_OK=0
 
 detect_env() {
-  NEED_PY=0 ; NEED_DEPS=0 ; DEPS_BLOCKED=0 ; NEED_LO=0 ; NEED_WEB=0
+  NEED_PY=0 ; NEED_DEPS=0 ; DEPS_BLOCKED=0 ; NEED_LO=0 ; NEED_WEB=0 ; NEED_READER=0
   ui_notify "正在检测这台电脑的环境（约 10–60 秒）…"
   PY="$(find_python || true)"
   PYTHON_BIN="$PY"
 
   if [ -n "$PY" ]; then
     PY_LINE="✅ Python：已安装（$("$PY" --version 2>&1)）"
-    local json="$WORK_DIR/check.json" lo_state missing blocked
+    local json="$WORK_DIR/check.json" lo_state missing blocked reader_state
     "$PY" "$CHECK_TOOLS" >"$json" 2>>"$LOG" || true
-    missing="" ; blocked=0 ; lo_state="missing"
+    missing="" ; blocked=0 ; lo_state="missing" ; reader_state="missing"
     "$PY" -c "$PARSE_CHECK" "$json" >"$WORK_DIR/check.env" 2>>"$LOG" || true
     while IFS='=' read -r k v; do
       v="${v%$'\r'}"
@@ -127,8 +129,14 @@ detect_env() {
         MISSING) missing="$v" ;;
         BLOCKED) blocked="$v" ;;
         LO) lo_state="$v" ;;
+        READER) reader_state="$v" ;;
       esac
     done <"$WORK_DIR/check.env"
+    case "$reader_state" in
+      ok) READER_LINE="✅ 网页补读（可选）：已就绪" ;;
+      broken) NEED_READER=1 ; READER_LINE="⚠️ 网页补读（可选）：装了但打不开浏览器，不影响建库" ;;
+      *) NEED_READER=1 ; READER_LINE="○ 网页补读（可选）：没装也能建库；读浏览器现拼的官网（如 Adobe 建的大品牌站）时用" ;;
+    esac
     if [ "$blocked" = "1" ]; then
       DEPS_BLOCKED=1 ; NEED_DEPS=1
       DEPS_LINE="❌ PDF / 图片库：PyMuPDF 装了但打不开，点「一键补齐缺的」重装一次"
@@ -147,6 +155,7 @@ detect_env() {
     NEED_PY=1 ; NEED_DEPS=1
     PY_LINE="❌ Python 3.10+：还没装（AI 读文件要用它）"
     DEPS_LINE="○ PDF / 图片库：先装好 Python 再检测"
+    NEED_READER=1 ; READER_LINE="○ 网页补读（可选）：先装好 Python 再检测"
     if [ -n "$(find_libreoffice || true)" ]; then
       LO_LINE="✅ LibreOffice：已安装"
     else
@@ -191,9 +200,9 @@ detect_keys() {
 }
 
 summary_text() {
-  printf '%s\n\n%s\n%s\n%s\n%s\n%s\n\n%s' \
+  printf '%s\n\n%s\n%s\n%s\n%s\n%s\n\n%s\n%s' \
     "从上往下看：✅ 是好了，❌ / ⚠️ 点下面的按钮处理。Token 只存在这台电脑里，不要发给 AI。" \
-    "$PY_LINE" "$DEPS_LINE" "$LO_LINE" "$WEB_LINE" "$MINERU_LINE" "$REDUCTO_LINE"
+    "$PY_LINE" "$DEPS_LINE" "$LO_LINE" "$WEB_LINE" "$MINERU_LINE" "$READER_LINE" "$REDUCTO_LINE"
 }
 
 # ------------------------------------------------------------------ installs
@@ -246,6 +255,10 @@ fix_all() {
   fi
   if [ "$NEED_LO" = "1" ]; then nothing=0; install_libreoffice_flow || true; fi
   if [ "$NEED_WEB" = "1" ]; then nothing=0; install_webpage_flow || true; fi
+  if [ "$NEED_READER" = "1" ] && [ -n "$PY" ]; then
+    nothing=0
+    run_step webreader "安装网页补读（可选，约 1–3 分钟）" || say "网页补读没装上，不影响建库，稍后可在「更多…」里单独重试。"
+  fi
   detect_env
   detect_keys
   if [ "$MINERU_OK" != "1" ]; then
@@ -362,9 +375,16 @@ while true; do
     "一键补齐缺的") fix_all ;;
     "绑定 / 更新 MinerU"|"更新 MinerU Token") bind_secret mineru ;;
     "更多…")
-      more="$(ui_choose "想做什么？" "重新检测" "配置 / 更新 Reducto Key（进阶 · 可选）" "退出向导")"
+      more="$(ui_choose "想做什么？" "重新检测" "安装网页补读（可选）" "配置 / 更新 Reducto Key（进阶 · 可选）" "退出向导")"
       case "$more" in
         "重新检测") NEED_DETECT=1 ;;
+        "安装网页补读（可选）")
+          if [ -n "$PY" ]; then
+            run_step webreader "安装网页补读（约 1–3 分钟）" || ui_info "网页补读没装上，多半是网络问题。不影响建库，稍后可再试。" >/dev/null
+            NEED_DETECT=1
+          else
+            ui_info "请先装好 Python（点「一键补齐缺的」），再装网页补读。" >/dev/null
+          fi ;;
         "配置 / 更新 Reducto Key（进阶 · 可选）") bind_secret reducto ;;
         "退出向导") break ;;
       esac ;;

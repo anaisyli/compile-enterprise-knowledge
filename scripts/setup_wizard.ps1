@@ -228,7 +228,7 @@ function Update-Summary {
 
 function Start-Detect {
     Write-Log "开始检测本机环境"
-    foreach ($key in @("python", "deps", "libreoffice", "webpage", "mineru", "reducto")) { Set-Row $key "wait" "检测中…" }
+    foreach ($key in @("python", "deps", "libreoffice", "webpage", "webreader", "mineru", "reducto")) { Set-Row $key "wait" "检测中…" }
     [System.Windows.Forms.Application]::DoEvents()
     Update-ProcessPath
     $script:Py = Find-Python310Plus
@@ -251,6 +251,7 @@ function Start-Detect {
     if (-not $script:Py) {
         $script:AfterFixAll = $false
         Set-Row "deps" "idle" "先装好上面的 Python，再点「重新检测」。"
+        Set-Row "webreader" "idle" "可选。先装好 Python，再点「重新检测」。"
         $lo = Find-LibreOffice
         if ($lo) { Set-Row "libreoffice" "ok" "已安装。" }
         else { Set-Row "libreoffice" "bad" "还没装（读旧版 .xls/.doc/.ppt、做 PPT 截图要用）。" "安装 LibreOffice" { Install-LibreOffice } }
@@ -269,6 +270,7 @@ function Show-CheckResult($Report) {
     if (-not $Report) {
         Set-Row "deps" "warn" "检测没有完成，点「查看详细日志」看原因，或点「重新检测」再试。" "重新安装" { Install-Deps }
         Set-Row "libreoffice" "warn" "检测没有完成，点「重新检测」再试。"
+        Set-Row "webreader" "idle" "可选。检测没有完成，点「重新检测」再试。"
         return
     }
     $pymupdf = $Report.pymupdf
@@ -283,6 +285,15 @@ function Show-CheckResult($Report) {
         Set-Row "deps" "bad" "缺少：$($missing -join '、')（读 PDF、画册和图片要用）。" "一键安装" { Install-Deps }
     } else {
         Set-Row "deps" "ok" "PyMuPDF / pypdf / Pillow 都能正常使用。"
+    }
+
+    $reader = $Report.web_reader
+    if ($reader -and $reader.ok) {
+        Set-Row "webreader" "ok" "已就绪（用这台电脑的 $($reader.browser) 读浏览器现拼的官网）。"
+    } elseif ($reader -and $reader.installed) {
+        Set-Row "webreader" "warn" "已安装，但打不开浏览器：$($reader.fix)。不处理也能建库。" "重新安装" { Install-WebReader }
+    } else {
+        Set-Row "webreader" "warn" "可选，没装也能建库。遇到浏览器现拼的官网（如 Adobe 建的大品牌站）时用来读全；没装会提示找知识库专员。" "安装" { Install-WebReader }
     }
 
     $lo = $Report.libreoffice
@@ -388,6 +399,15 @@ function Install-Webpage {
     return $true
 }
 
+function Install-WebReader {
+    if (-not $script:Py) { Show-Message "请先安装 Python。"; return }
+    Add-Job "安装网页补读（约 1–3 分钟）" $PowerShellExe (Get-SetupEnvCommand "webreader") {
+        param($code, $out, $err)
+        if ($code -ne 0) { Write-Log "网页补读没装上（多半是网络问题）。不影响建库，稍后可点「安装」再试。" }
+    }
+    if (-not $script:AfterFixAll) { Add-Detect }
+}
+
 function Add-Detect {
     # Queue a re-detect after the running jobs; Start-Detect itself is synchronous at first.
     $script:Queue.Enqueue(@{ Title = "重新检测"; File = $PowerShellExe; Arguments = @("-NoProfile", "-Command", "exit 0"); OnDone = { param($c, $o, $e) Start-Detect } })
@@ -401,6 +421,7 @@ function Start-FixAll {
     if ($script:State["python"] -eq "bad" -or $depsFixable) { $todo += "deps" }
     if ($script:State["libreoffice"] -eq "bad") { $todo += "libreoffice" }
     if ($script:State["webpage"] -eq "warn") { $todo += "webpage" }
+    if ($script:State["webreader"] -eq "warn" -or ($script:State["python"] -eq "bad")) { $todo += "webreader" }
     if ($todo.Count -eq 0) {
         if ($script:State["deps"] -eq "bad") { Open-Url "windowsdefender://appbrowser"; Show-Message "软件都装好了，只剩 PyMuPDF 被系统拦截：在打开的窗口点「智能应用控制设置」→ 选「关闭」，再点「重新检测」。"; return }
         if ($script:State["mineru"] -ne "ok") { Show-SecretDialog "mineru"; return }
@@ -419,6 +440,12 @@ function Start-FixAll {
     }
     if ($todo -contains "libreoffice") { [void](Install-LibreOffice) }
     if ($todo -contains "webpage") { [void](Install-Webpage) }
+    if ($todo -contains "webreader") {
+        Add-Job "安装网页补读（可选，约 1–3 分钟）" $PowerShellExe (Get-SetupEnvCommand "webreader") {
+            param($code, $out, $err)
+            if ($code -ne 0) { Write-Log "网页补读没装上，不影响建库，稍后可单独重试。" }
+        }
+    }
     Add-Detect
 }
 
@@ -625,6 +652,7 @@ function New-WizardForm {
     [void](New-Row "libreoffice" "③ LibreOffice" $table)
     [void](New-Row "webpage" "④ 配套网页 Skill" $table)
     [void](New-Row "mineru" "⑤ MinerU Token" $table)
+    [void](New-Row "webreader" "⑥ 网页补读（可选）" $table)
     [void](New-Row "reducto" "进阶 · Reducto Key（可选）" $table)
     $script:Rows["reducto"].Title.ForeColor = $Gray
     $root.Controls.Add($table, 0, 2)
@@ -696,7 +724,7 @@ if ($SelfTest) {
         if (-not (Test-Path -LiteralPath $req -PathType Leaf)) { throw "缺少必要文件：$req" }
     }
     $form = New-WizardForm
-    foreach ($key in @("python", "deps", "libreoffice", "webpage", "mineru", "reducto")) {
+    foreach ($key in @("python", "deps", "libreoffice", "webpage", "webreader", "mineru", "reducto")) {
         if (-not $script:Rows.ContainsKey($key)) { throw "界面缺少一行：$key" }
     }
     $sample = ConvertFrom-JsonText "noise`n{`"ok`": false, `"failure_label`": `"测试`"}`n"

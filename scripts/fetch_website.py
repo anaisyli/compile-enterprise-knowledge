@@ -2,15 +2,21 @@
 """Read the client's own website into page-level units, as an official (T1) source.
 
 Only hosts listed in kb-config.json are visited, robots.txt is respected, links to other
-sites are never followed, and the crawl stops at a page limit. Pages built by JavaScript
-come back nearly empty; save them with a browser and import the capture instead.
+sites are never followed, and the crawl stops at a page limit. When the registered home page
+itself redirects (brand-usa.example -> brand.example/us/en), the redirect target joins the scope,
+limited to that path. Pages built by JavaScript come back nearly empty or full of block
+settings ("false", "style dark"); those settings are dropped, and such pages are read again
+with the machine's own browser (Playwright, optional) or, failing that, the public Jina
+Reader. Without either, the pages are listed for the knowledge-base specialist to re-run.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
+import os
 import re
 import sys
 import time
@@ -66,6 +72,32 @@ PICTURE_MIN_BYTES = 15_000
 MAX_PICTURES_PER_PAGE = 12
 MAX_PICTURES = 800
 DEFAULT_MAX_PAGES = 150
+# Without an explicit limit, a sitemap listing more pages raises the limit to fit, up to this.
+AUTO_MAX_PAGES = 1000
+# Block-based builders (Adobe AEM, many headless CMSs) ship each block's settings as plain
+# cells that their script reads and hides: "false", "style dark, pt-s", "id test2",
+# "title,series,awards", "/product/us/en/laser-cinema.json". People never see them.
+BOOLEAN_CELL = re.compile(r"(?i)true|false|null|undefined|none")
+SETTING_KEYS = {"style", "id", "class", "theme", "layout", "variant", "align"}
+SETTING_CELL = re.compile(
+    r"(?:style|id|class|theme|layout|variant|align)\s*[:=]?\s+[\w#.,\- ]{1,60}"
+    r"|[a-z][\w-]*(?:,[a-z][\w-]*)+"
+    r"|[a-z]+(?:-[A-Za-z0-9]+)+"
+    r"|image|video|icon|media|left|right|center|top|bottom"
+    r"|/[\w\-./]+"
+    r"|https?://\S+\.(?:json|js|css|svg|png|jpe?g|webp|gif)(?:\?\S*)?"
+)
+# Signs that the server sends a shell for a script to fill in.
+SCRIPT_BUILT = re.compile(
+    r"(?i)/scripts/aem\.js|__NEXT_DATA__|__NUXT__|data-reactroot|ng-version=|window\.__INITIAL_STATE__"
+    r"|<div id=[\"'](?:root|app|__next|__nuxt)[\"']>\s*</div>"
+)
+# A script-built page with less readable text than this is read again with a browser.
+SCRIPT_THIN_CHARS = 400
+FEW_PAGES = 10
+JINA_READER = "https://r.jina.ai/"
+# Final address of each fetch, so a redirect can widen the scope (set by fetch()).
+_FINAL_URLS: dict[str, str] = {}
 
 
 class PageParser(HTMLParser):
@@ -207,6 +239,46 @@ class PageParser(HTMLParser):
         self.current = None
 
 
+def is_script_built(raw: bytes) -> bool:
+    return bool(SCRIPT_BUILT.search(raw[:400_000].decode("utf-8", errors="replace")))
+
+
+def drop_settings(parser: PageParser, script_built: bool) -> int:
+    """Drop block settings a builder hides from people. A lone true/false is never prose, so it
+    goes everywhere; the other setting shapes only on script-built pages, where a template site's
+    own short cells (a path, a list) are not put at risk. Pictures keep pointing at their text."""
+    kept: list[tuple[str, str]] = []
+    moved: dict[int, int] = {}
+    dropped = 0
+    value_next = False
+    for index, (tag, text) in enumerate(parser.blocks):
+        moved[index] = len(kept)
+        loose = script_built and tag in {"div", "p"}
+        # A settings row split in two cells: "style" | "grey".
+        is_value = value_next and loose and len(text) <= 60 and not re.search(r"[.!?。！？]", text)
+        value_next = loose and text.casefold() in SETTING_KEYS
+        setting = tag != "table" and (BOOLEAN_CELL.fullmatch(text) or value_next or is_value
+                                      or (loose and SETTING_CELL.fullmatch(text)))
+        if setting:
+            dropped += 1
+            continue
+        kept.append((tag, text))
+    if dropped:
+        moved[len(parser.blocks)] = len(kept)
+        parser.images = [(moved.get(position, max(len(kept) - 1, 0)) if position >= 0 else position, src, alt)
+                         for position, src, alt in parser.images]
+        parser.blocks = kept
+    return dropped
+
+
+def parse_html(raw: bytes) -> tuple[PageParser, bool, int]:
+    parser = PageParser()
+    parser.feed(raw.decode("utf-8", errors="replace"))
+    parser.flush()
+    script_built = is_script_built(raw)
+    return parser, script_built, drop_settings(parser, script_built)
+
+
 def sections(blocks: list[tuple[str, str]], owners: list[int] | None = None) -> list[dict[str, str]]:
     """One unit per heading section, so a page reads in the order it was written. owners, when
     given, receives the section number of every block."""
@@ -284,7 +356,128 @@ def allowed_hosts(config: dict[str, Any]) -> set[str]:
 def fetch(url: str, timeout: int = 30) -> tuple[bytes, str]:
     with urlopen(Request(url, headers={"User-Agent": USER_AGENT}), timeout=timeout) as response:
         kind = response.headers.get("Content-Type", "")
+        _FINAL_URLS[url] = response.geturl() or url
         return response.read(5 * 1024 * 1024), kind
+
+
+def public_host(host: str) -> bool:
+    """Only public addresses may go to an outside reader; local and private ones never leave."""
+    host = host.strip("[]").casefold()
+    if not host or host == "localhost" or host.endswith((".local", ".localhost", ".internal", ".lan")):
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return "." in host
+    return address.is_global
+
+
+class PageRenderer:
+    """Read a page the way a person's browser shows it. Tries this machine's Playwright with
+    the browser already installed (Edge, Chrome, then Playwright's own Chromium), then the
+    public Jina Reader for public addresses. Starts nothing until a page needs it."""
+
+    def __init__(self, allow_jina: bool = True, delay: float = 1.0) -> None:
+        self.allow_jina = allow_jina
+        self.delay = delay
+        self.kind: str | None = None
+        self.problem = ""
+        self.started = False
+        self._playwright: Any = None
+        self._browser: Any = None
+        self._jina_failures = 0
+        self._last_jina = 0.0
+
+    def start(self) -> str | None:
+        if self.started:
+            return self.kind
+        self.started = True
+        try:
+            from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
+        except ImportError:
+            self.problem = "这台电脑没装网页补读工具（Playwright）"
+        else:
+            try:
+                self._playwright = sync_playwright().start()
+                for channel in ("msedge", "chrome", None):
+                    try:
+                        self._browser = self._playwright.chromium.launch(headless=True, **({"channel": channel} if channel else {}))
+                        break
+                    except Exception:  # Try the next installed browser.
+                        continue
+            except Exception as exc:  # Report what went wrong, whatever it was.
+                self.problem = f"网页补读工具启动失败：{type(exc).__name__}"
+            if self._browser is not None:
+                self.kind = "browser"
+                return self.kind
+            self.problem = self.problem or "网页补读工具找不到可用的浏览器（Edge / Chrome）"
+        if self.allow_jina:
+            self.kind = "jina"
+        return self.kind
+
+    def render(self, url: str) -> tuple[bytes, str] | None:
+        """(rendered HTML, final address), or None when it could not be read."""
+        if self.start() == "browser":
+            page = None
+            try:
+                page = self._browser.new_page()
+                try:
+                    page.goto(url, wait_until="networkidle", timeout=45_000)
+                except Exception:  # Busy pages never go quiet; what has loaded is still the page.
+                    page.wait_for_timeout(3_000)
+                return page.content().encode("utf-8"), page.url or url
+            except Exception:
+                return None
+            finally:
+                if page is not None:
+                    try:
+                        page.close()
+                    except Exception:
+                        pass
+        if self.kind == "jina" and public_host(urlparse(url).hostname or "") and self._jina_failures < 3:
+            key = os.environ.get("JINA_API_KEY", "").strip()
+            # Without a key Jina allows 20 pages a minute per address.
+            wait = (0.2 if key else 3.2) - (time.time() - self._last_jina)
+            if wait > 0:
+                time.sleep(wait)
+            headers = {"User-Agent": USER_AGENT, "X-Return-Format": "html"}
+            if key:
+                headers["Authorization"] = f"Bearer {key}"
+            try:
+                with urlopen(Request(JINA_READER + url, headers=headers), timeout=90) as response:
+                    data = response.read(5 * 1024 * 1024)
+                self._last_jina = time.time()
+                return data, url
+            except (HTTPError, URLError, OSError, TimeoutError) as exc:
+                self._last_jina = time.time()
+                self._jina_failures += 1
+                if self._jina_failures >= 3:
+                    self.problem = (self.problem + "；" if self.problem else "") + f"Jina Reader 连续读取失败（{str(exc)[:60]}）"
+        return None
+
+    def close(self) -> None:
+        for closer in (getattr(self._browser, "close", None), getattr(self._playwright, "stop", None)):
+            if closer:
+                try:
+                    closer()
+                except Exception:
+                    pass
+
+
+def load_aliases(store: Path) -> list[dict[str, str]]:
+    path = store / "site-aliases.json"
+    return load_json(path) if path.is_file() else []
+
+
+def in_scope(url: str, hosts: set[str], aliases: list[dict[str, str]]) -> bool:
+    """A registered host, or the path a registered home page redirected to."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").casefold()
+    if host in hosts:
+        return True
+    path = parsed.path or "/"
+    return any(host == a["host"] and (not a["prefix"] or path == a["prefix"] or path.startswith(a["prefix"] + "/"))
+               for a in aliases)
 
 
 def sitemap_urls(base: str, robots: RobotFileParser) -> list[str]:
@@ -303,15 +496,16 @@ def sitemap_urls(base: str, robots: RobotFileParser) -> list[str]:
     return found
 
 
-def page_kind(url: str, text_length: int) -> str:
+def page_kind(url: str, text_length: int, script_built: bool = False) -> str:
     if NOISE_PATH.search(url):
         return "noise"
-    if text_length < EMPTY_SHELL_CHARS:
+    if text_length < (SCRIPT_THIN_CHARS if script_built else EMPTY_SHELL_CHARS):
         return "needs_browser"
     return "case" if CASE_PATH.search(urlparse(url).path) else "page"
 
 
-def record_page(store: Path, pages: dict[str, dict[str, Any]], url: str, title: str, units: list[dict[str, str]], raw: bytes) -> dict[str, Any]:
+def record_page(store: Path, pages: dict[str, dict[str, Any]], url: str, title: str, units: list[dict[str, str]], raw: bytes,
+                script_built: bool = False, read_by: str = "") -> dict[str, Any]:
     key = canonical_snapshot_url(url)
     previous = next((p for p in pages.values() if canonical_snapshot_url(p["url"]) == key), {})
     page_id = previous.get("page_id") or f"web-{short_hash(url, 16)}"
@@ -320,10 +514,11 @@ def record_page(store: Path, pages: dict[str, dict[str, Any]], url: str, title: 
     length = sum(len(unit["text"]) for unit in units)
     page = {
         "page_id": page_id, "url": url, "title": normalize_space(title) or urlparse(url).path or url,
-        "module": module_for(url), "kind": page_kind(url, length), "html_sha256": html_sha,
+        "module": module_for(url), "kind": page_kind(url, length, script_built and not read_by), "html_sha256": html_sha,
         # Unchanged pages keep their date, so a refresh shows what really changed.
         "fetched_at": previous.get("fetched_at") if previous.get("html_sha256") == html_sha else datetime.now().astimezone().isoformat(timespec="seconds"),
         "characters": length,
+        **({"read_by": read_by} if read_by else {}),
     }
     (store / "raw").mkdir(parents=True, exist_ok=True)
     (store / "raw" / f"{html_sha[:16]}.html").write_bytes(raw)
@@ -380,9 +575,48 @@ def _suggested_next_limit(current: int) -> int:
     return current + 200
 
 
+RERUN_HINT = ("不用现在装：把这条提醒转给知识库专员，让他在装好「网页补读」的电脑上重跑官网读取"
+              "（安装向导里的「网页补读」一项，或 pip install playwright）。")
+
+
+def website_alerts(report: dict[str, Any], usable: int, needs_browser: int) -> list[str]:
+    """Plain-language problems with this website read, for people and for the AI's report."""
+    crawl_report = report.get("last_crawl", report)
+    alerts: list[str] = []
+    for moved in crawl_report.get("redirected_sites", []):
+        alerts.append(f"**登记的官网会跳到别的网址**：{moved['from']} → {moved['to']}。这次已跟着读新网址下的页面；"
+                      f"建议把 kb-config.json 的官网网址改成 {moved['to']}。")
+    if crawl_report.get("hit_page_limit"):
+        cur_max = int(crawl_report.get("max_pages") or DEFAULT_MAX_PAGES)
+        rem_cnt = int(crawl_report.get("remaining_urls") or 0)
+        alerts.append(f"**官网已抓满上限（{cur_max} 页），站内仍有约 {rem_cnt} 个未抓取链接**："
+                      f"如果产品页或核心栏目没有抓全，请直接告诉 AI“把官网抓取上限调到 {_suggested_next_limit(cur_max)} 页"
+                      "重抓官网并更新知识库”（无需操作命令行）。")
+    reader = crawl_report.get("reader", "")
+    problem = crawl_report.get("reader_problem", "")
+    if needs_browser:
+        if reader in {"browser", "jina"} and not problem:
+            alerts.append(f"**{needs_browser} 页补读后正文还是很少**：多半是纯图片页、要登录或被网站拦截。"
+                          "请知识库专员打开这几页看一眼，需要的话用浏览器保存后 --browser-capture 导入。")
+        else:
+            why = "这次关掉了网页补读" if reader == "off" else (problem or "这台电脑没装网页补读工具")
+            alerts.append(f"**{needs_browser} 页是浏览器现拼的，正文没读全**（{why}）。{RERUN_HINT}")
+    elif crawl_report.get("script_built_site") and reader != "browser":
+        how = {"jina": "只用 Jina Reader 补读了正文太少的页", "off": "这次关掉了网页补读"}.get(reader, problem or "没有补读")
+        alerts.append(f"**这是浏览器现拼的官网**（{how}）：已去掉 {crawl_report.get('settings_dropped', 0)} 个页面设置项，"
+                      f"正文能用，但参数表、菜单链接可能不全。{RERUN_HINT}")
+    if crawl_report.get("fetched") and usable < FEW_PAGES and not crawl_report.get("hit_page_limit"):
+        alerts.append(f"**只读到 {usable} 页正文**：小官网可能就这么多；如果官网明显不止这些，多半是链接靠浏览器现拼，"
+                      "或登记的网址不对。请知识库专员对照官网菜单核对。")
+    return alerts
+
+
 def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]], max_pages: int, delay: float,
-          pictures: dict[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
+          pictures: dict[str, list[dict[str, Any]]] | None = None, renderer: PageRenderer | None = None,
+          auto_limit: bool = False) -> dict[str, Any]:
     hosts = allowed_hosts(config)
+    aliases = load_aliases(store)
+    picture_hosts = hosts | {a["host"] for a in aliases}
     report: dict[str, Any] = {
         "fetched": 0,
         "max_pages": max_pages,
@@ -392,23 +626,41 @@ def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]],
         "failed": [],
         "needs_browser": [],
         "pictures": 0,
+        "settings_dropped": 0,
+        "script_built_pages": 0,
+        "rendered": {},
+        "redirected_sites": [],
+        "redirected_away": 0,
     }
     budget = {"left": MAX_PICTURES}
     remaining_keys: set[str] = set()
     sites = list(config.get("websites", []))
+    script_site = False
+
+    def wanted(candidate: str) -> bool:
+        return (in_scope(candidate, hosts, aliases) and not SKIP_EXTENSIONS.search(urlparse(candidate).path)
+                and not NOISE_PATH.search(candidate))
+
     for idx, site in enumerate(sites):
         base = site["url"]
         if report["fetched"] >= max_pages:
             remaining_keys.add(normalize_crawl_url(base, base).rstrip("/"))
             continue
         robots = read_robots(base)
-        queue = [base] + (sitemap_urls(base, robots) if robots else [])
+        listed = sitemap_urls(base, robots) if robots else []
+        queue = [base] + listed
+        if auto_limit and listed:
+            # Size the limit to what the site says it has, so large catalogues are not cut at 150.
+            wanted_listed = len({normalize_crawl_url(u, base).rstrip("/") for u in listed})
+            report["sitemap_pages"] = report.get("sitemap_pages", 0) + wanted_listed
+            max_pages = min(AUTO_MAX_PAGES, max(max_pages, report["sitemap_pages"] + 30))
+            report["max_pages"] = max_pages
         seen: set[str] = set()
+        first = True
         while queue and report["fetched"] < max_pages:
             url = normalize_crawl_url(queue.pop(0), base)
             key = url.rstrip("/")
-            host = (urlparse(url).hostname or "").casefold()
-            if key in seen or host not in hosts or SKIP_EXTENSIONS.search(urlparse(url).path) or NOISE_PATH.search(url):
+            if key in seen or not wanted(url):
                 continue
             seen.add(key)
             if robots and not robots.can_fetch(USER_AGENT, url):
@@ -418,18 +670,54 @@ def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]],
                 raw, kind = fetch(url)
             except (HTTPError, URLError, OSError, TimeoutError) as exc:
                 report["failed"].append({"url": url, "error": str(exc)[:120]})
+                first = False
                 continue
+            final = normalize_crawl_url(_FINAL_URLS.pop(url, url), base)
+            if final.rstrip("/") != key:
+                if first and not in_scope(final, hosts, aliases):
+                    # The registered home page itself moved: follow it, but only under its new path.
+                    target = urlparse(final)
+                    alias = {"host": (target.hostname or "").casefold(), "prefix": target.path.rstrip("/")}
+                    aliases.append(alias)
+                    picture_hosts.add(alias["host"])  # Its pictures are the client's own too.
+                    write_json(store / "site-aliases.json", aliases)
+                    report["redirected_sites"].append({"from": url, "to": final})
+                elif not in_scope(final, hosts, aliases):
+                    report["redirected_away"] += 1
+                    first = False
+                    continue
+                if final.rstrip("/") in seen:
+                    first = False
+                    continue
+                seen.add(final.rstrip("/"))
+                url = final
+            first = False
             if "html" not in kind.casefold():
                 continue
-            parser = PageParser()
-            parser.feed(raw.decode("utf-8", errors="replace"))
-            parser.flush()
+            parser, script_built, dropped = parse_html(raw)
+            report["settings_dropped"] += dropped
+            if script_built:
+                report["script_built_pages"] += 1
+                script_site = True
+            read_by = ""
+            plain_length = sum(len(text) for _, text in parser.blocks)
+            thin = plain_length < (SCRIPT_THIN_CHARS if script_built else EMPTY_SHELL_CHARS)
+            # A script-built site is read with the local browser throughout (menus, spec tables);
+            # the outside reader is only asked for pages that came back thin.
+            if renderer is not None and not NOISE_PATH.search(url) and (thin or (script_site and renderer.start() == "browser")):
+                rendered = renderer.render(url)
+                if rendered:
+                    shown, shown_built, shown_dropped = parse_html(rendered[0])
+                    if sum(len(text) for _, text in shown.blocks) > plain_length:
+                        parser, raw, read_by = shown, rendered[0], renderer.kind or ""
+                        report["settings_dropped"] += shown_dropped
+                        report["rendered"][read_by] = report["rendered"].get(read_by, 0) + 1
             owners: list[int] = []
-            page = record_page(store, pages, url, parser.title, sections(parser.blocks, owners), raw)
+            page = record_page(store, pages, url, parser.title, sections(parser.blocks, owners), raw, script_built, read_by)
             report["fetched"] += 1
             # Customer stories wait for consent, so their pictures are not taken either.
             if pictures is not None and page["kind"] == "page":
-                pictures[page["page_id"]] = save_pictures(url, parser.images, owners, hosts, store.parent / "assets", budget, delay)
+                pictures[page["page_id"]] = save_pictures(url, parser.images, owners, picture_hosts, store.parent / "assets", budget, delay)
                 report["pictures"] += len(pictures[page["page_id"]])
             if page["kind"] == "needs_browser":
                 report["needs_browser"].append(url)
@@ -439,21 +727,24 @@ def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]],
             for raw_next in queue:
                 cand = normalize_crawl_url(raw_next, base)
                 ckey = cand.rstrip("/")
-                chost = (urlparse(cand).hostname or "").casefold()
-                if ckey in seen or chost not in hosts or SKIP_EXTENSIONS.search(urlparse(cand).path) or NOISE_PATH.search(cand):
+                if ckey in seen or not wanted(cand):
                     continue
                 remaining_keys.add(ckey)
     if report["fetched"] >= max_pages and remaining_keys:
         report["hit_page_limit"] = True
         report["remaining_urls"] = len(remaining_keys)
+    report["script_built_site"] = script_site
+    if renderer is not None and renderer.started:
+        report["reader"] = renderer.kind or ""
+        if renderer.problem:
+            report["reader_problem"] = renderer.problem
     return report
 
 
 def import_capture(path: Path, config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """A browser capture: {"url": ..., "title": ..., "blocks": [{"tag": "h1", "text": ...}]}."""
     capture = load_json(path)
-    host = (urlparse(capture["url"]).hostname or "").casefold()
-    if host not in allowed_hosts(config):
+    if not in_scope(capture["url"], allowed_hosts(config), load_aliases(store)):
         raise SystemExit(f"{capture['url']} 不在 kb-config.json 登记的官网域名里，不导入。")
     blocks = [(entry.get("tag", "p"), normalize_space(entry.get("text", ""))) for entry in capture.get("blocks", [])]
     raw = json.dumps(capture, ensure_ascii=False, sort_keys=True).encode("utf-8")
@@ -621,6 +912,13 @@ def import_snapshot(path: Path, config: dict[str, Any], store: Path,
             previous_report = previous_report["last_crawl"]
         known_urls = {canonical_snapshot_url(page["url"]): page for page in pages.values()}
         hosts = allowed_hosts(config)
+        # A snapshot taken after a home-page redirect carries the redirect it followed.
+        supplied_aliases = reader.read("site-aliases.json", required=False)
+        aliases = load_aliases(store)
+        for alias in (json.loads(supplied_aliases.decode("utf-8-sig")) if supplied_aliases else []):
+            if (isinstance(alias, dict) and isinstance(alias.get("host"), str) and isinstance(alias.get("prefix"), str)
+                    and alias not in aliases):
+                aliases.append({"host": alias["host"].casefold(), "prefix": alias["prefix"]})
         pending = []
         seen: set[str] = set()
         seen_ids: set[str] = set()
@@ -633,7 +931,7 @@ def import_snapshot(path: Path, config: dict[str, Any], store: Path,
                 raise ValueError(f"快照里页面编号重复：{page_id}")
             seen_ids.add(page_id)
             key = canonical_snapshot_url(url)
-            if (urlparse(url).hostname or "").casefold() not in hosts:
+            if not in_scope(url, hosts, aliases):
                 raise ValueError(f"快照网址不在登记的官网域名内：{url}")
             if key in seen:
                 raise ValueError(f"快照里同一规范化网址出现两次：{url}")
@@ -649,9 +947,7 @@ def import_snapshot(path: Path, config: dict[str, Any], store: Path,
             units = record.get("units", [])
             title = source.get("title", "")
             if reparse:
-                parser = PageParser()
-                parser.feed(raw.decode("utf-8", errors="replace"))
-                parser.flush()
+                parser, _, _ = parse_html(raw)
                 units = sections(parser.blocks)
                 title = parser.title or title
             if not isinstance(units, list) or any(not isinstance(u, dict) or not isinstance(u.get("text"), str) for u in units):
@@ -676,6 +972,8 @@ def import_snapshot(path: Path, config: dict[str, Any], store: Path,
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(raw)
             pages[page["page_id"]] = page
+        if aliases:
+            write_json(store / "site-aliases.json", aliases)
         removed = deduplicate_shared_sections(store, pages) if reparse else []
         write_json(store / "parse-report.json", {"offline": True, "reparsed": reparse,
                    "imported_pages": len(pending), "shared_sections_removed": removed})
@@ -699,6 +997,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--reparse", action="store_true", help="With --import-snapshot: reparse its hash-checked original HTML")
     parser.add_argument("--vault", help="Published project: start from the website snapshot kept there")
     parser.add_argument("--no-pictures", action="store_true", help="Read the text only, without the site's photos")
+    parser.add_argument("--no-render", action="store_true",
+                        help="Never re-read script-built pages with a browser or Jina Reader (kb-config: website_render: never)")
     args = parser.parse_args()
     if args.import_snapshot and args.browser_capture:
         parser.error("--import-snapshot 和 --browser-capture 不能同时使用")
@@ -741,7 +1041,19 @@ def main() -> int:
         picture_index = store / "pictures.json"
         pictures = load_json(picture_index) if picture_index.is_file() else {}
         effective_max_pages = _resolve_max_pages(args.max_pages, config)
-        report = crawl(config, store, pages, effective_max_pages, args.delay, None if args.no_pictures else pictures)
+        explicit_limit = effective_max_pages != DEFAULT_MAX_PAGES or args.max_pages is not None \
+            or config.get("website_max_pages") not in (None, "")
+        render_off = args.no_render or str(config.get("website_render", "auto")).casefold() == "never"
+        renderer = None if render_off else PageRenderer(allow_jina=config.get("website_jina", True) is not False,
+                                                        delay=args.delay)
+        try:
+            report = crawl(config, store, pages, effective_max_pages, args.delay, None if args.no_pictures else pictures,
+                           renderer, auto_limit=not explicit_limit)
+        finally:
+            if renderer is not None:
+                renderer.close()
+        if render_off:
+            report["reader"] = "off"
         if not args.no_pictures:
             write_json(picture_index, pictures)
     usable = [p for p in pages.values() if p["kind"] in {"page", "case"}]
@@ -756,27 +1068,16 @@ def main() -> int:
     for page in pages.values():
         counts[page["kind"]] = counts.get(page["kind"], 0) + 1
     lines = ["# 官网页面", "", f"共 {len(pages)} 页：" + "，".join(f"{k} {v}" for k, v in counts.items()), ""]
-    if report.get("hit_page_limit"):
-        cur_max = int(report.get("max_pages") or DEFAULT_MAX_PAGES)
-        rem_cnt = int(report.get("remaining_urls") or 0)
-        next_limit = _suggested_next_limit(cur_max)
-        lines.extend([
-            f"> ⚠️ **官网已抓满上限（{cur_max} 页），站内仍有约 {rem_cnt} 个未抓取链接**："
-            f"如果产品页或核心栏目没有抓全，请直接告诉 AI“把官网抓取上限调到 {next_limit} 页重抓官网并更新知识库”（无需操作命令行）。",
-            "",
-        ])
+    alerts = website_alerts(report, len(usable), counts.get("needs_browser", 0))
+    lines.extend(f"> ⚠️ {alert}\n" for alert in alerts)
     lines.extend(["| 页面 | 模块 | 类型 | 字数 |", "| --- | --- | --- | --- |"])
     lines.extend(f"| [{p['title']}]({p['url']}) | {p['module']} | {p['kind']} | {p['characters']} |"
                  for p in sorted(pages.values(), key=lambda page: page["url"]))
     write_text(store / "官网页面.md", "\n".join(lines) + "\n")
     print(json.dumps({**{k: v for k, v in report.items() if k != "failed"}, "failed": len(report.get("failed", [])),
                       "pages": counts}, ensure_ascii=False))
-    if report.get("hit_page_limit"):
-        cur_max = int(report.get("max_pages") or DEFAULT_MAX_PAGES)
-        rem_cnt = int(report.get("remaining_urls") or 0)
-        next_limit = _suggested_next_limit(cur_max)
-        print(f"⚠️ 官网已抓满上限 {cur_max} 页（站内还有约 {rem_cnt} 个链接未抓）。"
-              f"如果产品页未抓全，可直接告诉 AI「把官网抓取上限调到 {next_limit} 页重抓官网并更新知识库」。")
+    for alert in alerts:
+        print("⚠️ " + alert.replace("**", ""))
     for failure in report.get("failed", [])[:5]:
         print(f"读取失败：{failure['url']}：{failure['error']}")
     if report.get("using_snapshot"):

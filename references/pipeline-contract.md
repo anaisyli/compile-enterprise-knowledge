@@ -644,7 +644,11 @@
 
 ## 官网
 
-- 只读登记的域名，遵守 robots.txt，优先读站点地图，不跟外链，默认最多 150 页、每页间隔 1 秒。
+- 只读登记的域名，遵守 robots.txt，优先读站点地图，不跟外链，默认最多 150 页、每页间隔 1 秒。没有手动设上限（`--max-pages` / `website_max_pages`）时，站点地图列了更多页，上限自动调到“站点地图页数 + 30”，最多 1000 页。
+- 登记的首页本身跳到别的网址（如 `brand-usa.example` → `brand.example/us/en`）时，跟着读跳转后网址**那个路径下**的页面，记进 `website/site-aliases.json`（随快照保存），并在 MAT“登记的官网跳到了别的网址”提醒改配置。其他页面跳出范围的不读。
+- 浏览器现拼的网站（Adobe AEM、Next.js 等，看页面里的 `aem.js`、`__NEXT_DATA__` 等记号）：服务器发来的是区块设置格子。单独一格的 `true` / `false` 任何网站都丢；`style dark`、`id xxx`、`title,series`、`/xxx.json`、`image` 这类设置只在现拼页上丢，模板站不受影响。
+- 补读（可选）：现拼页正文少于 400 字符、普通页少于 80 字符时，先用本机 Playwright 驱动电脑里的 Edge / Chrome 再读；现拼站且本机浏览器可用时整站都用浏览器读（菜单链接、参数表才全）。没装 Playwright 时，只把正文太少的**公开网址**交给 Jina Reader（`r.jina.ai`，不注册每分钟 20 页；有 `JINA_API_KEY` 环境变量时更快）；本机或内网地址永不外发。`--no-render` 或配置 `"website_render": "never"` 关掉补读，`"website_jina": false` 只关 Jina。每页记 `read_by`（browser / jina）。
+- 补读不了也不强制安装：没读全的页登记到 MAT“需要浏览器读取的官网页面”，`官网页面.md` 顶部和命令输出用大白话提醒“请知识库专员在装好「网页补读」的电脑上重跑”。只读到不到 10 页时也提醒核对。
 - 跳过菜单组件、订阅源、分类列表页和带“复制”“-2”的重复页；去掉各页重复的菜单和页脚。
 - 客户案例页按整词识别，“pillowcase”这类不算。
 - 网址第一段决定模块和大类；网址有两级时按产品页处理。
@@ -654,7 +658,8 @@
 - 每次读取都写 `website/fetch-report.json`：读取时间、网址、成功页数、每个失败网址和原因，也存进快照目录。
 - 一页可用正文都没读到时，`fetch_website.py` 退出码为 4。失败的网址和“沿用快照”都登记到 MAT“官网没有读到的页面”。
 - 配置里登记了官网、但知识库里一页官网都没有时，校验失败。
-- JS 页面用浏览器读取后保存成 `{"url", "title", "blocks": [{"tag", "text"}]}`，再导入。
+- 自动补读也读不到的页面，用浏览器读取后保存成 `{"url", "title", "blocks": [{"tag", "text"}]}`，再导入。
+- 阶段 5 的 `kb_next.py` 发现 `curation/topics.json` 里一个有正文的主题都没有时，不算完成（`blocking_reason: no_curation_topics`）：03_正式知识只会是空目录，要先把资料读全。`verify_kb.py` 在 full 阶段主题全没写时也提醒“不能算交付”。
 - 已有完整官网快照时，用 `fetch_website.py --import-snapshot <含 pages.json 的官网目录或运行记录 ZIP> --out <运行目录> --config <配置>` 离线并入；加 `--reparse` 从快照中已校验 SHA-256 的原始 HTML 重解析，两个选项都不联网、不下载图片。先从旧库恢复后导入，同一规范化网址沿用已发布的页面编号和网址写法，抓取日期及 HTML 哈希仍取原快照。归档分类页保留快照但不作为来源正文；重解析时跨三页以上完全相同的小节优先保留在首页或公司页一份，其他副本的删除定位写入 `website/parse-report.json`。原始 HTML 和解析记录随快照保存、恢复。
 
 ## 校验项

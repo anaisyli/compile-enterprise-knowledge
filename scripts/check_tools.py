@@ -87,6 +87,32 @@ def pymupdf() -> dict[str, object]:
     return report
 
 
+WEB_READER_FIX = "可选：运行安装向导里的「网页补读」，或 python -m pip install playwright（会用电脑里的 Edge / Chrome）"
+
+
+def web_reader() -> dict[str, object]:
+    """Optional: Playwright re-reads websites a script builds in the browser (Adobe AEM and similar).
+    Missing it never blocks a build; such pages are listed for the specialist instead."""
+    purpose = "读浏览器现拼的官网（可选，不装也能建库）"
+    if importlib.util.find_spec("playwright") is None:
+        return {"ok": False, "optional": True, "purpose": purpose, "fix": WEB_READER_FIX}
+    try:
+        from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
+        with sync_playwright() as playwright:
+            for channel in ("msedge", "chrome", None):
+                try:
+                    browser = playwright.chromium.launch(headless=True, **({"channel": channel} if channel else {}))
+                except Exception:  # Try the next installed browser.
+                    continue
+                browser.close()
+                return {"ok": True, "optional": True, "purpose": purpose, "browser": channel or "chromium"}
+    except Exception as exc:  # Report what went wrong, whatever it was.
+        return {"ok": False, "optional": True, "installed": True, "purpose": purpose,
+                "error": f"{type(exc).__name__}: {str(exc)[:300]}", "fix": WEB_READER_FIX}
+    return {"ok": False, "optional": True, "installed": True, "purpose": purpose,
+            "fix": "没找到可用的 Edge / Chrome：装一个 Chrome，或运行 python -m playwright install chromium"}
+
+
 def summary(report: dict[str, Any], passed: bool) -> str:
     """A plain verdict for people: failures first and loud, so nobody skims past them."""
     names = {"libreoffice": "LibreOffice（旧版 Office 文件、PPT 截图）", "pypdf": "pypdf（PDF 文字）",
@@ -95,6 +121,10 @@ def summary(report: dict[str, Any], passed: bool) -> str:
     lines = ["", "===== 环境自检结果 ====="]
     lines += [f"❌ 失败：{name}\n   怎么办：{item.get('fix', '')}" for name, item in items if not item["ok"]]
     lines += [f"✅ 成功：{name}" for name, item in items if item["ok"]]
+    reader = report.get("web_reader")
+    if reader:
+        lines.append("✅ 成功：网页补读（浏览器现拼的官网）" if reader["ok"]
+                     else f"⚠️ 可选未就绪：网页补读（浏览器现拼的官网）\n   怎么办：{reader.get('fix', '')}")
     lines.append("👉 全部通过，可以开始建库。" if passed and all(item["ok"] for _, item in items)
                  else "👉 上面有 ❌ 的项目还没好，请按“怎么办”处理后重新自检。")
     return "\n".join(lines)
@@ -102,7 +132,7 @@ def summary(report: dict[str, Any], passed: bool) -> str:
 
 def main() -> int:
     report = {"python": sys.version.split()[0], "libreoffice": libreoffice(),
-              "pypdf": module("pypdf", "读 PDF 文字层"), "pymupdf": pymupdf()}
+              "pypdf": module("pypdf", "读 PDF 文字层"), "pymupdf": pymupdf(), "web_reader": web_reader()}
     print(json.dumps(report, ensure_ascii=False, indent=2))
     # A missing PyMuPDF only costs layout reading; an installed one that cannot load is a machine problem to fix.
     blocked = bool(report["pymupdf"].get("installed")) and not report["pymupdf"]["ok"]

@@ -1026,6 +1026,30 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
     receipt_ok = bool(verify_ok and checkpoint.get("build_id") and receipt.get("build_id") == checkpoint["build_id"]
                       and receipt.get("build_stage") == "full")
 
+    # No topic at all means nothing was read worth organising (often a script-built website):
+    # 03_正式知识 would ship as empty folders, which is never a finished knowledge base.
+    # Topics skipped on purpose (skip_topics, with a reason) are a decision, not missing input.
+    nothing_to_write = topics_path.is_file() and not any(t.get("blocks") for t in topics)
+    if nothing_to_write:
+        fetch_path = build / "website" / "fetch-report.json"
+        return {
+            "schema_version": "1.1",
+            "stage": "stage5_curate_publish",
+            "stage_name": "阶段 5：整理正式知识、独立通读与发布",
+            "gate": "human_approval",
+            "blocking_reason": "no_curation_topics",
+            "curation": {"build_stage": config.get("build_stage", "full"), "topics_total": 0, "topics_written": 0,
+                         "topics_remaining": [], "verified": verify_ok, "published": receipt_ok},
+            "instruction": (
+                "03_正式知识没有一个可写的主题，现在交付只会是空目录，不能算完成。先查原因："
+                + ("官网多半没读到正文，打开 04_知识库构建/website/官网页面.md 看顶部的 ⚠️ 提醒并照做；"
+                   if fetch_path.is_file() else "")
+                + "资料读全后重跑 run_pipeline.py。这台电脑处理不了时，用大白话告诉用户问题在哪，"
+                "请知识库专员来重跑，不要发布。"
+            ),
+            "next_chat_prompt": next_prompt("阶段 5：资料没读到，先补读再整理"),
+        }
+
     if not build_full or not topics_path.is_file() or missing_topics or not verify_ok or not receipt_ok:
         return {
             "schema_version": "1.1",

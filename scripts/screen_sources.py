@@ -683,7 +683,9 @@ def scan(args: argparse.Namespace) -> int:
                 number = 1 + max([int(k[1:]) for k in roots if k[1:].isdigit()] or [0])
                 roots[f"R{number}"] = root
         if not roots:
-            raise PathProblem("要用 --source 指定原始资料目录。")
+            raise PathProblem("要用 --source 指定原始资料目录。只有官网、没有本地资料时，"
+                              "先在共享盘建一个空文件夹（如 <共享盘>\\原始资料\\<公司名>），再用 --source 指它；"
+                              "客户以后补资料，直接放进去重跑 scan。")
         for alias, root in roots.items():
             if inside(record, Path(root)) or inside(Path(root), record):
                 raise PathProblem(f"记录目录 {record} 和原始资料目录 {root} 不能互相包含：原始资料只读，记录要放在别处。")
@@ -846,6 +848,11 @@ def scan(args: argparse.Namespace) -> int:
     cache.save()
     write_summary(record)
     counts = Counter(r["decision"] for r in final if r.get("reason_code") != "source_missing")
+    if not sum(counts.values()):
+        if config.get("websites"):
+            warnings.append("资料文件夹是空的：这次只用官网建库。客户以后补资料，放进原始资料文件夹重跑 scan。")
+        else:
+            warnings.append("资料文件夹是空的：只用官网建库的话，要在 kb-config.json 的 websites 里写官网地址。")
     print(json.dumps({"files": sum(counts.values()), "A": counts["A"], "D": counts["D"], "E": counts["E"],
                       "archives": sum(1 for r in final if r["asset_kind"] == "archive" and r["root"] != SCREEN_UNPACKED
                                       and r.get("reason_code") != "source_missing"),

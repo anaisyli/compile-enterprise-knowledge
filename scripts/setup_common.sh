@@ -55,6 +55,16 @@ find_git() {
 
 webpage_dir() { echo "$SETUP_SKILLS_HOME/customer-confirmation-webpage"; }
 
+# Playwright drives the Chrome / Edge already on this Mac, so no extra browser download is needed.
+has_chromium_browser() {
+  local app
+  for app in "/Applications/Google Chrome.app" "$HOME/Applications/Google Chrome.app" \
+    "/Applications/Microsoft Edge.app" "$HOME/Applications/Microsoft Edge.app"; do
+    [ -d "$app" ] && return 0
+  done
+  return 1
+}
+
 # Fill MINERU_* / REDUCTO_API_KEY from launchctl or ~/.zshrc when the shell did not load them
 # (for example when started from Finder), without sourcing the user's shell profile.
 load_saved_env() {

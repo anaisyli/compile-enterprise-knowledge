@@ -511,11 +511,21 @@ def main() -> int:
     topics = load_json(topics_path) if topics_path.is_file() else []
     topics = [t for t in topics if t.get("blocks")]  # A topic with no source text has nothing to write.
     unwritten = [t for t in topics if not (build / "curation" / t["slug"] / "page.md").is_file() and not t.get("skipped")]
+    build_full = config.get("build_stage", "full") == "full"
     if unwritten and len(unwritten) < len(topics):
         names = "、".join(f"{t['topic']}（{t['slug']}）" for t in unwritten)
         errors.append(f"整理页没写完：缺 {names}。写好 page.md 后重跑；确实不写的，在 kb-config.json 的 skip_topics 里写明理由")
+    elif unwritten and build_full:
+        # Every topic unwritten leaves 03_正式知识 as empty folders. kb_next.py stage 5 refuses to
+        # call that finished; say so here too, so a passing run is not read as a delivery.
+        warnings.append(f"03_正式知识还是空的：{len(unwritten)} 个主题一页都没写，不能算交付。"
+                        "按主题写完 page.md（04_知识库构建/curation）后重跑")
     elif unwritten:
         warnings.append(f"还没有整理页：{len(unwritten)} 个主题已准备好，等 AI 写 page.md（04_知识库构建/curation）")
+    elif build_full and topics_path.is_file() and not topics:
+        hint = ("官网多半没读到正文，看 04_知识库构建/website/官网页面.md 顶部的提醒"
+                if (build / "website" / "fetch-report.json").is_file() else "资料里没有可整理的正文")
+        warnings.append(f"03_正式知识没有可写的主题，不能算交付：{hint}")
     usage_path = build / "curation-used.json"
     if usage_path.is_file() and load_json(usage_path):
         cited = {d for page in load_json(usage_path).values() for d in page["sources"]}

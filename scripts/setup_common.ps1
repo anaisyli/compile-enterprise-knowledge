@@ -178,6 +178,41 @@ function Install-PdfDepsStep([string]$Python) {
     return (Test-PythonImport $Python "pymupdf")
 }
 
+function Test-ChromiumBrowser {
+    # Playwright drives the Edge / Chrome already on this computer, so no extra browser download is needed.
+    $roots = @(${env:ProgramFiles(x86)}, $env:ProgramFiles, $env:LOCALAPPDATA) | Where-Object { $_ }
+    foreach ($root in $roots) {
+        foreach ($rel in @("Microsoft\Edge\Application\msedge.exe", "Google\Chrome\Application\chrome.exe")) {
+            if (Test-Path -LiteralPath "$root\$rel" -PathType Leaf) { return $true }
+        }
+    }
+    return $false
+}
+
+# Optional: reads websites a script builds in the browser. Never blocks a build when it fails.
+function Install-WebReaderStep([string]$Python) {
+    $pipOk = $false
+    try {
+        & $Python -m pip install --upgrade playwright | Out-Host
+        if ($LASTEXITCODE -eq 0) { $pipOk = $true }
+    } catch {}
+    if (-not $pipOk) {
+        Write-Host "官方源安装失败，尝试使用清华镜像重装..." -ForegroundColor Yellow
+        & $Python -m pip install --upgrade playwright -i https://pypi.tuna.tsinghua.edu.cn/simple | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "  ⚠ 网页补读（playwright）没装上，多半是网络问题。不影响建库，遇到现拼官网时会提示找知识库专员。" -ForegroundColor Yellow
+            return $false
+        }
+    }
+    if (-not (Test-ChromiumBrowser)) {
+        Write-Host "没找到 Edge / Chrome，正在下载网页补读专用浏览器（约 150 MB）..." -ForegroundColor Yellow
+        & $Python -m playwright install chromium | Out-Host
+    }
+    $ok = Test-PythonImport $Python "playwright"
+    if ($ok) { Write-Host "  ✅ 网页补读（playwright）已就绪。" -ForegroundColor Green }
+    return $ok
+}
+
 function Install-LibreOfficeStep {
     $lo = Find-LibreOffice
     if (-not $lo) {
