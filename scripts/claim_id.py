@@ -22,6 +22,7 @@ an old vault (P-xxx_<公司>知识库) of the same client keeps its number inste
 
 from __future__ import annotations
 
+from contextlib import contextmanager, nullcontext
 import argparse
 import json
 import os
@@ -48,10 +49,12 @@ def project_id(number: int) -> str:
     return f"P-{number:03d}"
 
 
-def taken_numbers(claim_root: Path) -> set[int]:
+def taken_numbers(claim_root: Path, *, missing_ok: bool = True) -> set[int]:
     try:
         return {int(m.group(1)) for name in os.listdir(claim_root) if (m := CLAIM_FILE.match(name))}
     except FileNotFoundError:
+        if not missing_ok:
+            raise
         return set()
 
 
@@ -104,17 +107,24 @@ def card_home(source: Path) -> Path:
     return source.parent if is_old_package(source) else source
 
 
-def find_card(record: Path) -> tuple[dict[str, Any], Path] | None:
+def find_card(record: Path, *, strict: bool = False) -> tuple[dict[str, Any], Path] | None:
     """The card of a record, an old 初筛包 (card one level up) or a project folder, with where it was found."""
     # A record also sees a card its project folder got earlier from an old 初筛包.
-    places = [record, card_home(record)] + ([record.parent] if record.name == "02_初筛记录" else [])
+    home = card_home(record)
+    places = [record, home, record.parent] if record.name == "02_初筛记录" else [record, home, home / "02_初筛记录"]
     for folder in dict.fromkeys(places):
         try:
             card = json.loads((folder / CARD_NAME).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except (OSError, ValueError) as exc:
+            if strict:
+                raise ClaimError(f"项目卡无法读取 {folder / CARD_NAME}：{exc}") from exc
             continue
         if isinstance(card, dict) and PROJECT_ID.match(str(card.get("project_id") or "")):
             return card, folder / CARD_NAME
+        if strict:
+            raise ClaimError(f"项目卡没有有效编号：{folder / CARD_NAME}")
     return None
 
 
@@ -146,18 +156,29 @@ VAULT_NAME = re.compile(r"^(P-\d{3})_(.+?)知识库$")
 NAME_NOISE = re.compile(r"^\s*\d+\s*[.．、_\-]\s*|客户提供知识库资料|客户提供知识库|企业知识库|知识库|资料|\(\d+\)|（\d+）|\s+")
 
 
-def existing_vault_id(vault_root: Path | None, company: str) -> str:
+def existing_vault_id(vault_root: Path | None, company: str, required_id: str = "") -> str:
     """An old project already published under vault_root keeps its number (P-xxx_<公司>知识库)."""
     if not vault_root or not company:
         return ""
     key = NAME_NOISE.sub("", company)
     try:
         names = os.listdir(vault_root)
-    except OSError:
+    except FileNotFoundError:
         return ""
-    hits = {m.group(1) for name in names if (m := VAULT_NAME.match(name)) and key and
-            (NAME_NOISE.sub("", m.group(2)) == key)}
-    return hits.pop() if len(hits) == 1 else ""
+    except OSError as exc:
+        raise ClaimError(f"无法核对已发布库 {vault_root}：{exc}") from exc
+    hits = set()
+    for name in names:
+        match = VAULT_NAME.match(name)
+        if not match:
+            continue
+        if key and NAME_NOISE.sub("", match.group(2)) == key:
+            hits.add(match.group(1))
+        elif required_id == match.group(1):
+            raise ClaimError(f"工作区旧号 {required_id} 已用于 {name}，本次为「{company}」，请核对")
+    if len(hits) > 1:
+        raise ClaimError(f"「{company}」对应多个已发布库编号，请先核对：{sorted(hits)}")
+    return next(iter(hits), "")
 
 
 def write_card(home: Path, pid: str, *, company: str, group: str = "", owner: str = "", website: str = "",
@@ -172,19 +193,67 @@ def write_card(home: Path, pid: str, *, company: str, group: str = "", owner: st
     return home / CARD_NAME
 
 
+@contextmanager
+def project_lock(record: Path):
+    # Use the same permanent lock file for the old package and the new record.
+    # Closing the handle releases the OS lock, including after a process crash.
+    folder = record.parent if record.name == "02_初筛记录" else card_home(record)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / ".project-card.lock").open("a+b") as handle:
+            handle.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX)
+            yield
+    except OSError as exc:
+        raise ClaimError(f"无法完成项目卡登记 {folder}：{exc}") from exc
+
+
+def validate_card(card, path, company, raw_dirs=None, required_id=""):
+    if company and str(card.get("company") or "").strip().casefold() != company.strip().casefold():
+        raise ClaimError(f"项目卡 {path} 属于「{card.get('company')}」，本次公司为「{company}」，请核对档案目录")
+    if required_id and card["project_id"] != required_id:
+        raise ClaimError(f"项目卡 {path} 上是 {card['project_id']}，本次项目号是 {required_id}")
+
+    def locations(paths):
+        return {os.path.normcase(os.path.realpath(p)) for p in paths if p}
+
+    if raw_dirs and card.get("raw_dirs") and locations(raw_dirs).isdisjoint(locations(card["raw_dirs"])):
+        raise ClaimError(f"项目卡 {path} 的原始资料 {card['raw_dirs']} 和本次 {raw_dirs} 不符，请核对目录")
+
+
 def claim_for_project(claim_root: Path, record: Path, *, company: str, group: str = "", owner: str = "",
                       website: str = "", raw_dirs: list[str] | None = None, wanted: str = "",
-                      progress_root: str = "", vault_root: Path | None = None) -> dict[str, Any]:
+                      progress_root: str = "", vault_root: Path | None = None, required_id: str = "") -> dict[str, Any]:
     """Reuse the number on the project's 项目卡.json, else adopt the number of an already published vault
     (old projects), else take a new one. Writes the card in both last cases."""
+    with project_lock(record):
+        return _claim_locked(claim_root, record, company, group, owner, website, raw_dirs, wanted,
+                             progress_root, vault_root, required_id)
+
+
+def _claim_locked(claim_root, record, company, group, owner, website, raw_dirs, wanted,
+                  progress_root, vault_root, required_id):
     home = card_home(record)
-    found = find_card(record)
+    found = find_card(record, strict=True)
     if found:
+        validate_card(*found, company, raw_dirs, required_id)
+        ensure_taken(claim_root, found[0]["project_id"])
         return {"project_id": found[0]["project_id"], "reused": True, "note": "", "card": str(found[1])}
-    adopted = existing_vault_id(vault_root, company)
+    adopted = existing_vault_id(vault_root, company, required_id)
+    if adopted and required_id and adopted != required_id:
+        raise ClaimError(f"{company} 已发布的库是 {adopted}，本地是 {required_id}，请核对")
     if adopted:
         ensure_taken(claim_root, adopted)
         pid, note = adopted, f"{company} 已有知识库 {adopted}，沿用老号"
+    elif required_id:
+        if not ensure_taken(claim_root, required_id):
+            raise ClaimError(f"旧号 {required_id} 已登记，缺少能证明归属「{company}」的项目卡或同名已发布库，请先核对")
+        pid, note = required_id, "已登记工作区旧号"
     else:
         pid, note = claim(claim_root, wanted)
     try:
@@ -259,33 +328,42 @@ def adopt_vaults(claim_root: Path, vault_root: Path, *, group: str = "", progres
             source = Path(packages[0])
             home = card_home(source)
             row["card"] = str(home / CARD_NAME)
-            found = find_card(source)
-            if found and found[0]["project_id"] == pid:
-                row["action"] = "已有项目卡"
-                row["card"] = str(found[1])
-                card = dict(found[0])
-                info = vault_info(vault)
-                fill = {"owner": info.get("owner", ""), "website": info.get("website", ""),
-                        "raw_dirs": record_raw_dirs([Path(p) for p in packages]),
-                        "group": group, "progress_root": progress_root}
-                missing = {k: v for k, v in fill.items() if v and not card.get(k)}
-                if card.get("adopted") and missing:  # only fill blanks of cards adopt wrote; the number never changes
-                    row["action"] = ("补全项目卡：" if apply else "将补全项目卡：") + "、".join(missing)
-                    if apply:
-                        write_json_atomic(found[1], {**card, **missing})
-            elif found:
-                row["action"] = f"跳过：项目卡上是 {found[0]['project_id']}，库是 {pid}，先查清楚"
-            elif not source.is_dir() or not home.is_dir():
+            if not source.is_dir() or not home.is_dir():
                 row["action"] = f"跳过：run-info.json 里的 {source} 不存在（可能搬走了），先用 kb_relink.py 修好路径"
-            else:
-                row["action"] = "写项目卡" if apply else "将写项目卡"
-                if apply:
-                    info = vault_info(vault)
-                    ensure_taken(claim_root, pid)
-                    write_card(home, pid, company=str(cfg.get("company") or m.group(2)), group=group,
-                               owner=info.get("owner", ""), website=info.get("website", ""),
-                               raw_dirs=record_raw_dirs([Path(p) for p in packages]),
-                               progress_root=progress_root, adopted=True)
+                rows.append(row)
+                continue
+            try:
+                with project_lock(source) if apply else nullcontext():
+                    found = find_card(source, strict=True)
+                    if found and found[0]["project_id"] == pid:
+                        row["action"] = "已有项目卡"
+                        row["card"] = str(found[1])
+                        validate_card(*found, str(cfg.get("company") or m.group(2)))
+                        if apply:
+                            ensure_taken(claim_root, pid)
+                        card = dict(found[0])
+                        info = vault_info(vault)
+                        fill = {"owner": info.get("owner", ""), "website": info.get("website", ""),
+                                "raw_dirs": record_raw_dirs([Path(p) for p in packages]),
+                                "group": group, "progress_root": progress_root}
+                        missing = {k: v for k, v in fill.items() if v and not card.get(k)}
+                        if card.get("adopted") and missing:  # only fill blanks of cards adopt wrote; the number never changes
+                            row["action"] = ("补全项目卡：" if apply else "将补全项目卡：") + "、".join(missing)
+                            if apply:
+                                write_json_atomic(found[1], {**card, **missing})
+                    elif found:
+                        row["action"] = f"跳过：项目卡上是 {found[0]['project_id']}，库是 {pid}，先查清楚"
+                    else:
+                        row["action"] = "写项目卡" if apply else "将写项目卡"
+                        if apply:
+                            info = vault_info(vault)
+                            ensure_taken(claim_root, pid)
+                            write_card(home, pid, company=str(cfg.get("company") or m.group(2)), group=group,
+                                       owner=info.get("owner", ""), website=info.get("website", ""),
+                                       raw_dirs=record_raw_dirs([Path(p) for p in packages]),
+                                       progress_root=progress_root, adopted=True)
+            except ClaimError as exc:
+                row["action"] = f"跳过：{exc}"
         rows.append(row)
     return rows
 

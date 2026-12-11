@@ -75,19 +75,23 @@ def single_build_card(project_card: dict[str, Any] | None, config: dict[str, Any
     }, source="compile")
 
 
-def load_cards(progress_root: str | Path) -> list[dict[str, Any]]:
+def load_cards(progress_root: str | Path, *, errors: list[str] | None = None) -> list[dict[str, Any]]:
     cards = []
     root = Path(progress_root)
     try:
         names = sorted(os.listdir(root))
-    except OSError:
+    except OSError as exc:
+        if errors is not None:
+            errors.append(f"进度目录无法读取（{root}）：{exc}")
         return cards
     for name in names:
         if not name.endswith(".json") or name.startswith("."):
             continue
         try:
             card = json.loads((root / name).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            if errors is not None:
+                errors.append(f"进度卡无法读取（{root / name}）：{exc}")
             continue
         if isinstance(card, dict) and card.get("schema") == CARD_SCHEMA and card.get("project_id"):
             cards.append(card)

@@ -88,27 +88,24 @@ def main() -> int:
     args = parse_args()
     vault_root = canonical_path(args.vault_root)
     source_root = canonical_path(args.source_root)
-    card = None
+    if args.project_id == "auto" and not args.claim_root:
+        raise SystemExit("--project-id auto 要同时给 --claim-root <发号机目录>。")
     if args.claim_root:
-        from claim_id import read_card
-        card = read_card(source_root)
-        if card and args.project_id != "auto" and card["project_id"] != args.project_id:
-            raise SystemExit(f"{source_root} 的项目卡上是 {card['project_id']}，和 --project-id {args.project_id} 不一致；"
-                             "项目号给了就不改，请用项目卡上的号。")
-        if card:
-            args.project_id = card["project_id"]
-    if args.project_id == "auto":
-        if not args.claim_root:
-            raise SystemExit("--project-id auto 要同时给 --claim-root <发号机目录>。")
-        if args.confirm:
-            from claim_id import ClaimError, claim_for_project
-            try:
+        from claim_id import ClaimError, claim_for_project, find_card, validate_card
+        required = "" if args.project_id == "auto" else args.project_id
+        try:
+            if args.confirm:
                 got = claim_for_project(canonical_path(args.claim_root), source_root, company=args.name, group=args.group,
                                         owner=args.owner, website=args.website, progress_root=args.progress_root,
-                                        vault_root=vault_root)
-            except ClaimError as exc:
-                raise SystemExit(f"{exc}。领不到号就不建库：请确认已连上共享盘后重跑。") from exc
-            args.project_id = got["project_id"]
+                                        vault_root=vault_root, required_id=required)
+                args.project_id = got["project_id"]
+            else:
+                found = find_card(source_root, strict=True)
+                if found:
+                    validate_card(*found, args.name, required_id=required)
+                    args.project_id = found[0]["project_id"]
+        except ClaimError as exc:
+            raise SystemExit(str(exc)) from exc
     if args.project_id != "auto" and not PROJECT_ID.match(args.project_id):
         raise SystemExit("项目ID格式应为 P-007 这样。")
     shown_id = "（确认后自动领号）" if args.project_id == "auto" else args.project_id

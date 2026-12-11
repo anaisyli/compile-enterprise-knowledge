@@ -37,6 +37,62 @@ class ClaimIdTests(unittest.TestCase):
             self.assertEqual(pid, "P-051")
             self.assertIn("P-003", note)
 
+    def test_wrong_archive_rejects_company_raw_and_id_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "claims"
+            record = Path(tmp) / "project" / "02_初筛记录"
+            claim_id.claim_for_project(root, record, company="甲", raw_dirs=["raw-a"])
+            before = (record / claim_id.CARD_NAME).read_bytes()
+            for company, raw, required in [("乙", "raw-a", ""), ("甲", "raw-b", ""), ("甲", "raw-a", "P-007")]:
+                with self.subTest(company=company, raw=raw, required=required), self.assertRaises(claim_id.ClaimError):
+                    claim_id.claim_for_project(root, record, company=company, raw_dirs=[raw], required_id=required)
+            self.assertEqual((record / claim_id.CARD_NAME).read_bytes(), before)
+            self.assertEqual(claim_id.taken_numbers(root), {1})
+
+    def test_registration_from_existing_card_and_vault_checks_legacy_number(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            record, claims, vaults = root / "record", root / "claims", root / "vaults"
+            claim_id.write_card(record, "P-007", company="甲")
+            got = claim_id.claim_for_project(claims, record, company="甲", required_id="P-007")
+            self.assertTrue(got["reused"])
+            self.assertEqual(claim_id.taken_numbers(claims), {7})
+            (vaults / "P-009_乙知识库").mkdir(parents=True)
+            with self.assertRaisesRegex(claim_id.ClaimError, "P-009"):
+                claim_id.claim_for_project(claims, root / "other", company="丙", required_id="P-009", vault_root=vaults)
+            self.assertEqual(claim_id.taken_numbers(claims), {7})
+            claim_id.ensure_taken(claims, "P-009")
+            got = claim_id.claim_for_project(claims, root / "other", company="乙", required_id="P-009", vault_root=vaults)
+            self.assertTrue(got["adopted"])
+            self.assertEqual(got["project_id"], "P-009")
+
+    def test_concurrent_first_imports_share_one_number(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "claims"
+            project = Path(tmp) / "project"
+            gate = Path(tmp) / "start"
+            # Delay card creation to force contenders into the old read-then-write gap.
+            worker = """import sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import claim_id
+original = claim_id.write_card
+def delayed(*args, **kwargs):
+    time.sleep(0.35)
+    return original(*args, **kwargs)
+claim_id.write_card = delayed
+while not Path(sys.argv[4]).exists(): time.sleep(0.01)
+print(claim_id.claim_for_project(Path(sys.argv[2]), Path(sys.argv[3]), company="test")["project_id"])
+"""
+            processes = [subprocess.Popen([sys.executable, "-B", "-c", worker, str(SCRIPTS), str(root),
+                                           str(project / name), str(gate)], stdout=subprocess.PIPE)
+                         for name in ("02_初筛记录", "02_初筛包", "02_初筛记录")]
+            gate.touch()
+            ids = [proc.communicate(timeout=30)[0].strip() for proc in processes]
+            self.assertEqual(ids, [b"P-001"] * 3)
+            self.assertEqual(claim_id.taken_numbers(root), {1})
+            self.assertEqual(len(list(project.rglob(claim_id.CARD_NAME))), 1)
+
     def test_kb_project_auto_claims_on_confirm_only(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root, record, vaults = Path(tmp) / "发号机", Path(tmp) / "rec", Path(tmp) / "知识库"

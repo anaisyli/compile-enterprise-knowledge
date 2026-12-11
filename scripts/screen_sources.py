@@ -690,19 +690,26 @@ def scan(args: argparse.Namespace) -> int:
         project_id = args.project_id or settings.get("project_id")
         company = args.company or settings.get("company")
         # ADR-0004: the number on 项目卡.json wins (numbers never change); --project-id auto claims one.
-        from claim_id import ClaimError, claim_for_project, read_card
-        card = read_card(record)
+        from claim_id import ClaimError, claim_for_project, find_card, validate_card
+        try:
+            found = find_card(record, strict=True)
+            if found:
+                validate_card(*found, company, list(roots.values()))
+        except ClaimError as exc:
+            raise PathProblem(str(exc)) from exc
+        card = found[0] if found else None
         if card:
             if args.project_id and args.project_id not in ("auto", card["project_id"]):
                 raise PathProblem(f"{record} 的项目卡上是 {card['project_id']}，和 --project-id {args.project_id} 不一致；项目号给了就不改。")
             project_id = card["project_id"]
-        elif project_id == "auto":
+        if project_id == "auto" or (card and args.claim_root):
             if not args.claim_root or not company:
                 raise PathProblem("--project-id auto 要同时给 --claim-root <发号机目录> 和 --company。")
             try:
                 project_id = claim_for_project(
                     shared_path(args.claim_root, mappings, warnings, "发号机目录"), record, company=company,
                     group=args.group, owner=args.owner, raw_dirs=list(roots.values()), progress_root=args.progress_root,
+                    required_id=card["project_id"] if card else "",
                     vault_root=shared_path(args.vault_root, mappings, warnings, "知识库分组目录") if args.vault_root else None,
                 )["project_id"]
             except ClaimError as exc:
