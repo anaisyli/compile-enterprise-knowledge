@@ -64,7 +64,7 @@ description: 编译并维护两层企业 Obsidian 知识库（内置客户授权
    - 运行 `python scripts/kb_next.py plan --package <初筛包> --out <运行目录> --config <kb-config.json>`。脚本快速扫描所有 PDF/PPT 的页数与版面（PPT、产品画册、横版/图文设计密集 PDF 在本机已配 `REDUCTO_API_KEY` 时默认推荐 **Reducto**，**若本机未配 Reducto API Key，则自动默认改由 AI 自己处理 `ai`**——本地按版面分栏提取 + 无字页 `ai_read.py` AI 看图 + 完整版阶段 3 看图核对，不调用 MinerU/Reducto 云端识别、0 付费页（注意：AI 看图时页面图片会发给当前使用的 AI 服务，只有 `agent_cmd` 配置为本地模型时才算完全本机处理，对客户不要说成“资料不出本机”），如用户明确想改免费 MinerU 可加 `--fallback-mineru`；Word 转的规整 PDF、规格书默认推荐 **MinerU** 免费额度；Word/Excel/TXT 本地直读），并输出《未处理 / 特殊文件清点》（压缩包、图纸、音视频、异常文件）。
    - **D 类前置捞回与页数预演**：若 `stage1-plan.json` 列出未决定的 D 类文件（表格附带 `[打开原件]` 链接与初筛 `ask_client_hint`），AI 必须先按文件名、目录和初筛说明（必要时抽看首页/前几行，不做全量提取）完成全量初判并写进 `d-decisions.jsonl`——**初筛已明确标 `ask_client_hint` 的外部科普/来源存疑文件应保持 `ask_client`（交由客户确认），禁止按过时快照擅自改回 `keep`**；再运行 `kb_next.py apply-plan --out <运行目录> --config <kb-config.json> --d-decisions d-decisions.jsonl --dry-run`（预演无需 `--approved-by` 和 `--evidence`）得到含捞回 D 类页数的 `effective_pages` 和 `d_still_undecided`（正式 `apply-plan` 会拦截未全判或同文件冲突决定）。
    - **向用户展示预检报告（禁止把明细压缩成几句话摘要）**：必须附上 `04_知识库构建/stage1-plan.md` 的完整路径，并在回复里直接展示：① **5 项建库基础信息（首次）**；② **MinerU（免费）/ Reducto（按页计费，附计费与余额链接）/ 本地直读汇总与 `effective_pages`**（若 `mineru_unknown_pages` 或 `reducto_unknown_pages` 大于 0，必须明确写“已知 X 页 + 另有 Y 份页数未知，实际页数与费用在阶段 2 转换后确定”，不得把已知页数说成准确总页数）及**逐文件分流明细表**（文件名、页数、推荐引擎与分流依据；若改动了 `stage1-plan.md` 默认引擎，例如把 MinerU 改为本地处理，必须逐行写明理由；文件超 30 份时仍须列出全部云端与改判文件，并说明完整表见 `stage1-plan.md`）；③ **D 类全量初判明细表（如有）**；④ **未处理 / 特殊文件清点明细**（异常、压缩包、待识别单图、音视频/设计稿、同名 PDF 副本、初筛已排除）；⑤ **建议执行节奏**（合并哪几步、全合并直通或逐段推进，及理由），一次给用户确认（不再强制让用户逐份对照看样例）。
-   - **一次确认的明确授权范围**：用户回复“同意，按推荐开跑”即同时授权：① 5 项建库基础信息与首次写入知识库目录；② 本批 MinerU / Reducto 外发页数；③ 本批 D 类去向；④ 整理层生成（`apply-plan` 自动写入含用户原话 `evidence` 的 `stage_authorization`）；⑤ 商定的执行节奏。之后运行 `python scripts/kb_next.py apply-plan --out <运行目录> --config <kb-config.json> --approved-by "<用户>" --evidence "<用户回复原话>" [--d-decisions <jsonl>] [--override item_id=method] [--fallback-mineru] [--fast]` 一次性落盘（若用户急着写文章要**快车道极简版 MVP**，加 `--fast` 暂缓重画册/PPT、`page-check` 与阶段 4 待办双网页，先用官网+Word/Excel+规整 PDF 快速发布速查卡与核心页；仅在 `--fast` 明确把未判 D 类一并留到二期时才可附 `--allow-undecided-d`；后续补全时运行 `kb_next.py resume-full` 恢复暂缓文件与完整核对/治理即可；若要**极速版**，加 `--express`（批量建库默认）：画册/PPT 和捞回的 D 类照常全部提取整理，只跳过阶段 3 看图核对，阶段 4 照常消化待办但不生成双网页，写作按 writer-guide“写具体，但交付前核对”处理，以后同样用 `resume-full` 补全）。确认后按商定的节奏继续执行。
+   - **一次确认的明确授权范围**：用户回复“同意，按推荐开跑”即同时授权：① 5 项建库基础信息与首次写入知识库目录；② 本批 MinerU / Reducto 外发页数；③ 本批 D 类去向；④ 整理层生成（`apply-plan` 自动写入含用户原话 `evidence` 的 `stage_authorization`）；⑤ 商定的执行节奏。之后运行 `python scripts/kb_next.py apply-plan --out <运行目录> --config <kb-config.json> --approved-by "<用户>" --evidence "<用户回复原话>" [--d-decisions <jsonl>] [--override item_id=method] [--fallback-mineru] [--express]` 一次性落盘（原快车道极简版 `--fast` 已于 2026-12-11 删除，急着写文章一律用极速版；若要**极速版**，加 `--express`（批量建库默认）：画册/PPT 和捞回的 D 类照常全部提取整理，只跳过阶段 3 看图核对，阶段 4 照常消化待办但不生成双网页，写作按 writer-guide“写具体，但交付前核对”处理，以后同样用 `resume-full` 补全）。确认后按商定的节奏继续执行。
 3. **阶段 2（批量云端提取 + 抽块）**：
    - OCR 只处理本批确认的文件版本。若 Reducto 页数原先未知或超出已确认范围，先用 `reducto_ocr.py plan` 核对转换后的实际页数。用户同意后，在 `reducto.approved_page_counts` 写入各文件的批准页数再执行。
    - 抓官网（如有）→ **先跑一遍 `run_pipeline.py <共用参数> --images all`**（常规路径已由 `apply-plan` 自动设为 `build_stage: sources_only`，这一遍生成 OCR 所需的 `routes.json` 和 `page-triage.json`）→ 再按已批准的分流方案跑 `mineru_ocr.py run` / `reducto_ocr.py run` → **最后重跑一遍 `run_pipeline.py <共用参数> --images all`** 把 OCR 结果合入来源层并生成最终 `page-check/todo.jsonl`。完成后按阶段 1 商定节奏继续下一阶段，或在此停下给出下一段新对话 Prompt。
@@ -84,6 +84,7 @@ description: 编译并维护两层企业 Obsidian 知识库（内置客户授权
 *(下面的分步细则仍是各阶段底层执行的详细规范，需要单独手动执行某一步时照常适用。)*
 
 1. **读官网**（配置里登记了官网时）：运行 `fetch_website.py --out <运行目录> --config <kb-config.json>`，已发布过的项目加 `--vault <项目目录>`，先接上库里的官网快照。只读登记的域名，JS 页面用浏览器读取后用 `--browser-capture` 导入。
+   - **页面上限与大官网提醒**：默认抓取上限 `150` 页（可在 `kb-config.json` 写 `"website_max_pages": 300` 或传 `--max-pages 300` 调高）。若 `website/fetch-report.json` 返回 `"hit_page_limit": true`，说明官网页面超过上限且还有未抓取的站内链接——**建库汇报时必须主动用大白话提醒用户**“官网已抓满 X 页上限，站内还有约 N 个链接未抓”，并附一句可直接发给 AI 的话（如“把官网抓取上限调到 300 页重抓官网并更新知识库”），不要让用户去猜命令行参数。
    - 一页可用正文都没读到时，脚本退出码为 4，原因写在 `website/fetch-report.json`。不要接着建库：先查网址和网络，或者用浏览器保存页面后导入；确定不要官网，就从配置的 `websites` 里删掉。
    - 这次没读到、但以前存过快照时，沿用快照，并在 MAT 台账里登记。
 
@@ -175,7 +176,12 @@ description: 编译并维护两层企业 Obsidian 知识库（内置客户授权
 13. **独立通读：** 让一个独立子 Agent 对照原件核对 `04_知识库构建/抽样核对.md`，并通读整理页和至少 15 份来源文档。只给它清单和初筛包路径，不告诉它规则。发现错误先修规则再重跑。
 
 14. **建库和发布：**
-    - 第一次发布前运行 `kb_project.py`，`--source-root` 填初筛包路径。若阶段 1 确认卡里用户**已经核对并同意过五项基础信息**，可直接带 `--confirm` 初始化，不再二次停下打断；否则先列出五项基础信息等用户回复“确认建库”后再加 `--confirm`。
+    - 第一次发布前运行 `kb_project.py`，`--source-root` 填初筛包路径。共享盘已有发号机时（ADR-0004），用 `--project-id auto --claim-root <共享盘>\_发号机`：预览不领号，`--confirm` 时才领全公司唯一号；以后重跑读项目卡沿用原号，手填的号和项目卡不一致会直接报错（项目号给了就不改）。
+- **项目号、进度卡与单库摘要（ADR-0004，单库和批量一样被治理看板监控）**：
+  - **领号时机**：新项目在第一次 `screen_sources.py scan` 就领号：`--project-id auto --claim-root <共享盘>\_发号机 --progress-root <共享盘>\<组>\_进度 --group <组> --owner <负责优化师> --vault-root <知识库分组目录>`。号写进 `02_初筛记录\项目卡.json`，之后所有脚本都用卡上的号。
+  - **项目卡放哪**：新项目在 `02_初筛记录\项目卡.json`；**旧初筛包只读且按清单校验，项目卡绝不写进初筛包**，放在上一级项目文件夹 `SEO-Runs\<项目>\项目卡.json`。同客户在 `--vault-root` 下已有 `P-xxx_<公司>知识库` 时沿用老号，不领新号。已发布的老库统一补卡：`claim_id.py adopt --claim-root <发号机> --vault-root <分组目录> [--group <组>] [--progress-root <组>\_进度]`（先预览，加 `--apply` 才写）。
+  - **进度卡**：项目卡上有 `progress_root`（或 kb-config.json 写了 `governance.progress_root`）时，每次 `kb_next.py status` 和每次发布都会在 `<组>\_进度\<项目号>__<主机名>.json` 留进度卡；由 batch-kb 启动的运行不写，batch-kb 自己写。写卡失败只提示。
+  - **单库摘要**：每次发布（`publish_vault.py` 收尾调 `kb_status.py`）和每次体检（`--vault` / `--vault-root`）都会写 `05_数据与审核\70_构建状态\kb-summary.json`（项目号、版本、没看图页数、断链、待办、确认页与回传、初筛 A/D/E 计数等），治理看板直接读它。若阶段 1 确认卡里用户**已经核对并同意过五项基础信息**，可直接带 `--confirm` 初始化，不再二次停下打断；否则先列出五项基础信息等用户回复“确认建库”后再加 `--confirm`。
     - 用户确认后运行 `publish_vault.py --out <运行目录> --vault <项目目录>`。想先看会撤下、改名、新增什么，加 `--dry-run`。明确只发布来源层时加 `--sources-only`，保留库中已有的整理页；来源资料发生变化时，旧整理页会标记待重整并暂停供写作取料，完整构建后恢复。
     - 一次要让很多资料变成“已失效”时（超过 5 份且超过两成），发布会停下。这通常是官网没读到或少给了初筛包，先查清楚；用户确认确实要撤下，才加 `--allow-withdraw`。
 

@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""One small per-vault summary for the specialist's dashboard (ADR-0004): 70_构建状态/kb-summary.json.
+
+kb_status.py writes it after every publish (publish_vault.py calls kb_status) and every health check
+(--vault, --vault-root), for single-project and batch builds alike. The dashboard reads this file
+instead of re-reading the whole vault over the share, and re-reads the vault only when its state
+files are newer than the summary. Writing it never fails a publish or a check: errors only warn.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import os
+import sys
+import threading
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+SUMMARY = Path("05_数据与审核/70_构建状态/kb-summary.json")
+SCHEMA = "kb-summary.v1"
+STATE = Path("05_数据与审核/70_构建状态")
+FEEDBACK = Path("05_数据与审核/10_确认网页与反馈/交付客户")
+REPLY_SUFFIXES = {".json", ".csv", ".xlsx"}
+
+
+def _json(path: Path, default: Any) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def build_mode(config: dict[str, Any], unread: int | None) -> str:
+    skip = str((config.get("page_check") or {}).get("skip") or "")
+    if config.get("express_mode") or skip.startswith("极速版"):
+        return "完整版" if unread == 0 else "极速版"
+    return "完整版（部分核对）" if skip else "完整版"
+
+
+def _screen_counts(record: Path) -> dict[str, int]:
+    try:
+        with (record / "初筛清单.csv").open(encoding="utf-8-sig", newline="") as fh:
+            return dict(Counter((row.get("类别") or "?") for row in csv.DictReader(fh)))
+    except OSError:
+        return {}
+
+
+def gather(vault: Path, vstate: dict[str, Any], level: str = "", reasons: list[str] | None = None) -> dict[str, Any]:
+    """vstate is kb_status.gather_vault(); this adds what the dashboard needs on top of it."""
+    from claim_id import read_card
+    state = vault / STATE
+    config = _json(state / "kb-config.json", {}) or {}
+    todo = state / "page-check" / "todo.jsonl"
+    unread = None
+    if todo.is_file():
+        unread = sum(1 for line in todo.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip())
+    records = list((_json(state / "run-info.json", {}) or {}).get("packages") or [])
+    card = next((c for r in records if (c := read_card(Path(r)))), None) or {}
+    raw_dirs: list[str] = []
+    screen: Counter = Counter()
+    for rec in records:
+        roots = (_json(Path(rec) / "初筛设置.json", {}) or {}).get("roots") or {}
+        raw_dirs += [str(v) for v in (roots.values() if isinstance(roots, dict) else roots) if v]
+        screen.update(_screen_counts(Path(rec)))
+    folder = vault / FEEDBACK
+    pages = sorted(p.name for p in folder.iterdir() if p.suffix.lower() == ".html") if folder.is_dir() else []
+    replies = sorted(p.name for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in REPLY_SUFFIXES) \
+        if folder.is_dir() else []
+    info = vstate.get("info") or {}
+    receipt = _json(vault / "05_数据与审核/50_运行记录/compile-enterprise-knowledge-receipt.json", {}) or {}
+    links = vstate.get("links") or {}
+    return {
+        "schema": SCHEMA,
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "project_id": config.get("project_id") or card.get("project_id", ""),
+        "company": config.get("company") or info.get("项目名称", ""),
+        "group": card.get("group", ""),
+        "owner": info.get("内容运营负责人") or card.get("owner", ""),
+        "website": info.get("官网", ""),
+        "mode": build_mode(config, unread),
+        "page_check_skip": str((config.get("page_check") or {}).get("skip") or ""),
+        "unread_pages": unread,  # None: no page-check todo list in the vault
+        "published_at": vstate.get("last_publish") or receipt.get("published_at") or "",
+        "build_id": receipt.get("build_id") or "",
+        "records": records,
+        "raw_dirs": list(dict.fromkeys(raw_dirs)),
+        "screen_counts": dict(screen),
+        "ledgers": {k: (vstate.get("ledger_counts") or {}).get(k, {}) for k in ("CUS", "MAT", "ANM")},
+        "broken_links": int(links.get("broken") or 0),
+        "wiki_broken": int(links.get("wiki_broken") or 0),
+        "articles": (vstate.get("articles") or {}).get("total", 0),
+        "avg_fact_rate": (vstate.get("articles") or {}).get("avg_fact_rate"),
+        "website_pages": vstate.get("website_pages", 0),
+        "website_oldest": vstate.get("website_oldest") or "",
+        "website_stale": bool(vstate.get("website_stale")),
+        "unhandled_segments": (vstate.get("coverage") or {}).get("unhandled_segments", 0),
+        "uncited_docs": (vstate.get("coverage") or {}).get("uncited_docs", 0),
+        "index_exists": bool(vstate.get("index_exists")),
+        "confirm_pages": pages,
+        "confirm_replies": replies,
+        "health": level,
+        "reasons": list(reasons or []),
+    }
+
+
+def write_summary(vault: Path, vstate: dict[str, Any], level: str = "", reasons: list[str] | None = None) -> dict[str, Any] | None:
+    try:
+        data = gather(vault, vstate, level, reasons)
+        path = vault / SUMMARY
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+        return data
+    except Exception as exc:  # noqa: BLE001 - a dashboard side channel never fails a publish or check
+        print(f"提示：写单库摘要失败（{exc}），不影响发布和体检。", file=sys.stderr)
+        return None

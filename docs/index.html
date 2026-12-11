@@ -961,7 +961,7 @@
                 <td><strong>3. 轻量初筛 + 全量建库</strong></td>
                 <td><code>compile-enterprise-knowledge</code></td>
                 <td><strong>优化师</strong>（常规项目自建/维护）<br /><strong>知识库专员</strong>（复杂项目建库交付）</td>
-                <td><strong>内置原位轻量初筛</strong>（不复制原件，只出登记表+说明，自动分流压缩包）+ <code>kb_next.py</code> 断点建库（完整版 / 极速版 / 极简版）+ 叠加邮箱初筛包 + 月度维护</td>
+                <td><strong>内置原位轻量初筛</strong>（不复制原件，只出登记表+说明，自动分流压缩包）+ <code>kb_next.py</code> 断点建库（完整版 / 极速版）+ 叠加邮箱初筛包 + 月度维护</td>
                 <td><code>SEO-Runs/&lt;项目&gt;/02_初筛记录</code> + Obsidian 知识库</td>
                 <td><a href="https://github.com/anaisyli/compile-enterprise-knowledge" target="_blank" rel="noopener">查看仓库</a></td>
               </tr>
@@ -1452,7 +1452,6 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
             <button type="button" class="tab-btn active" data-tab="build-full">开工建库（1 个路径）</button>
             <button type="button" class="tab-btn" data-tab="build-express">极速版（--express）</button>
             <button type="button" class="tab-btn" data-tab="build-mail">叠加邮箱初筛包</button>
-            <button type="button" class="tab-btn" data-tab="build-fast">快车道极简版（MVP）</button>
             <button type="button" class="tab-btn" data-tab="build-resume">万能续跑 Prompt</button>
             <button type="button" class="tab-btn" data-tab="build-site">开启/更新建站视图</button>
           </div>
@@ -1491,16 +1490,6 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
 - 业务员带回的邮箱初筛包：K:\原始资料\&lt;项目名&gt;\02_邮箱初筛包-日期（由轻量初筛自动识别并纳入建库）
 官网：https://www.example.com （没有可不写）</pre>
             </div>
-          </div>
-
-          <div class="tab-panel" id="build-fast">
-            <div class="prompt-box">
-              <div class="prompt-bar"><span>Prompt · 急着写文章？快车道极简版（--fast）</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="用 compile-enterprise-knowledge 先出极简可用版（--fast），给 &lt;原始资料路径&gt; 快速建库（官网：https://www.example.com ，没有可不写）。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的深度治理与双网页暂缓到二期补全。
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。">用 compile-enterprise-knowledge 先出极简可用版（--fast），给 &lt;原始资料路径&gt; 快速建库（官网：https://www.example.com ，没有可不写）。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的深度治理与双网页暂缓到二期补全。
-开始前先检查本机 compile-enterprise-knowledge 是否为 https://github.com/anaisyli/compile-enterprise-knowledge 最新版：若是 git 仓库就 git pull --ff-only，否则从该仓库拉取最新版覆盖更新；有更新就重读 SKILL.md 再执行；若因网络失败，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）；重试后仍连不上 GitHub，再提醒我一声后按当前版本继续。</pre>
-            </div>
-            <p class="callout ok" style="margin-top:0">以后有空补全时说：“把 <code>&lt;知识库路径&gt;</code> 里快车道暂缓的重画册、看图核对和待办治理补全（<code>kb_next.py resume-full</code>）”，旧文件冻结不重提。</p>
           </div>
 
           <div class="tab-panel" id="build-resume">

@@ -65,6 +65,7 @@ PICTURE_EXTENSIONS = re.compile(r"(?i)\.(?:jpe?g|png|webp)$")
 PICTURE_MIN_BYTES = 15_000
 MAX_PICTURES_PER_PAGE = 12
 MAX_PICTURES = 800
+DEFAULT_MAX_PAGES = 150
 
 
 class PageParser(HTMLParser):
@@ -356,13 +357,50 @@ def normalize_crawl_url(raw: str, base: str) -> str:
     return url if parsed.path else url + "/"
 
 
+def _resolve_max_pages(cli_value: int | None, config: dict[str, Any]) -> int:
+    if cli_value is not None and cli_value > 0:
+        return cli_value
+    cfg_val = config.get("website_max_pages")
+    if isinstance(cfg_val, int) and cfg_val > 0:
+        return cfg_val
+    try:
+        parsed = int(str(cfg_val or "").strip())
+        if parsed > 0:
+            return parsed
+    except (ValueError, TypeError):
+        pass
+    return DEFAULT_MAX_PAGES
+
+
+def _suggested_next_limit(current: int) -> int:
+    if current < 300:
+        return 300
+    if current < 500:
+        return 500
+    return current + 200
+
+
 def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]], max_pages: int, delay: float,
           pictures: dict[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
     hosts = allowed_hosts(config)
-    report: dict[str, Any] = {"fetched": 0, "blocked_by_robots": 0, "failed": [], "needs_browser": [], "pictures": 0}
+    report: dict[str, Any] = {
+        "fetched": 0,
+        "max_pages": max_pages,
+        "hit_page_limit": False,
+        "remaining_urls": 0,
+        "blocked_by_robots": 0,
+        "failed": [],
+        "needs_browser": [],
+        "pictures": 0,
+    }
     budget = {"left": MAX_PICTURES}
-    for site in config.get("websites", []):
+    remaining_keys: set[str] = set()
+    sites = list(config.get("websites", []))
+    for idx, site in enumerate(sites):
         base = site["url"]
+        if report["fetched"] >= max_pages:
+            remaining_keys.add(normalize_crawl_url(base, base).rstrip("/"))
+            continue
         robots = read_robots(base)
         queue = [base] + (sitemap_urls(base, robots) if robots else [])
         seen: set[str] = set()
@@ -397,6 +435,17 @@ def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]],
                 report["needs_browser"].append(url)
             queue.extend(urljoin(url, link) for link in parser.links)
             time.sleep(delay)
+        if report["fetched"] >= max_pages and queue:
+            for raw_next in queue:
+                cand = normalize_crawl_url(raw_next, base)
+                ckey = cand.rstrip("/")
+                chost = (urlparse(cand).hostname or "").casefold()
+                if ckey in seen or chost not in hosts or SKIP_EXTENSIONS.search(urlparse(cand).path) or NOISE_PATH.search(cand):
+                    continue
+                remaining_keys.add(ckey)
+    if report["fetched"] >= max_pages and remaining_keys:
+        report["hit_page_limit"] = True
+        report["remaining_urls"] = len(remaining_keys)
     return report
 
 
@@ -643,7 +692,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Read the client's own website into the build.")
     parser.add_argument("--out", required=True, help="Run directory")
     parser.add_argument("--config", required=True, help="kb-config.json with a websites list")
-    parser.add_argument("--max-pages", type=int, default=150)
+    parser.add_argument("--max-pages", type=int, default=None, help=f"Max HTML pages to crawl (default: kb-config website_max_pages or {DEFAULT_MAX_PAGES})")
     parser.add_argument("--delay", type=float, default=1.0, help="Seconds between requests")
     parser.add_argument("--browser-capture", action="append", default=[], help="Saved browser capture JSON; repeat")
     parser.add_argument("--import-snapshot", help="Offline: website folder or run-record ZIP; never crawl or download")
@@ -691,7 +740,8 @@ def main() -> int:
     else:
         picture_index = store / "pictures.json"
         pictures = load_json(picture_index) if picture_index.is_file() else {}
-        report = crawl(config, store, pages, args.max_pages, args.delay, None if args.no_pictures else pictures)
+        effective_max_pages = _resolve_max_pages(args.max_pages, config)
+        report = crawl(config, store, pages, effective_max_pages, args.delay, None if args.no_pictures else pictures)
         if not args.no_pictures:
             write_json(picture_index, pictures)
     usable = [p for p in pages.values() if p["kind"] in {"page", "case"}]
@@ -705,13 +755,28 @@ def main() -> int:
     counts: dict[str, int] = {}
     for page in pages.values():
         counts[page["kind"]] = counts.get(page["kind"], 0) + 1
-    lines = ["# 官网页面", "", f"共 {len(pages)} 页：" + "，".join(f"{k} {v}" for k, v in counts.items()), "",
-             "| 页面 | 模块 | 类型 | 字数 |", "| --- | --- | --- | --- |"]
+    lines = ["# 官网页面", "", f"共 {len(pages)} 页：" + "，".join(f"{k} {v}" for k, v in counts.items()), ""]
+    if report.get("hit_page_limit"):
+        cur_max = int(report.get("max_pages") or DEFAULT_MAX_PAGES)
+        rem_cnt = int(report.get("remaining_urls") or 0)
+        next_limit = _suggested_next_limit(cur_max)
+        lines.extend([
+            f"> ⚠️ **官网已抓满上限（{cur_max} 页），站内仍有约 {rem_cnt} 个未抓取链接**："
+            f"如果产品页或核心栏目没有抓全，请直接告诉 AI“把官网抓取上限调到 {next_limit} 页重抓官网并更新知识库”（无需操作命令行）。",
+            "",
+        ])
+    lines.extend(["| 页面 | 模块 | 类型 | 字数 |", "| --- | --- | --- | --- |"])
     lines.extend(f"| [{p['title']}]({p['url']}) | {p['module']} | {p['kind']} | {p['characters']} |"
                  for p in sorted(pages.values(), key=lambda page: page["url"]))
     write_text(store / "官网页面.md", "\n".join(lines) + "\n")
     print(json.dumps({**{k: v for k, v in report.items() if k != "failed"}, "failed": len(report.get("failed", [])),
                       "pages": counts}, ensure_ascii=False))
+    if report.get("hit_page_limit"):
+        cur_max = int(report.get("max_pages") or DEFAULT_MAX_PAGES)
+        rem_cnt = int(report.get("remaining_urls") or 0)
+        next_limit = _suggested_next_limit(cur_max)
+        print(f"⚠️ 官网已抓满上限 {cur_max} 页（站内还有约 {rem_cnt} 个链接未抓）。"
+              f"如果产品页未抓全，可直接告诉 AI「把官网抓取上限调到 {next_limit} 页重抓官网并更新知识库」。")
     for failure in report.get("failed", [])[:5]:
         print(f"读取失败：{failure['url']}：{failure['error']}")
     if report.get("using_snapshot"):

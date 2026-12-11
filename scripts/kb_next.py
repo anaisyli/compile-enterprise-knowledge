@@ -37,7 +37,7 @@ from build_progress import (PIPELINE_CHECKPOINT, RECEIPT_PATH, VERIFY_REPORT, ba
 from extract_blocks import (AUDIO_FILES, DESIGN_FILES, DRAWING_MAX_PAGES, DRAWING_NAME, NOT_DRAWING,
                             PICTURE_FILES, VIDEO_FILES, configured_route, format_pairs, is_catalog)
 from kb_common import (BUILD_DIRECTORY, MANIFEST_NAME, TRIAGE_NAME, asset_file, canonical_path, expand_packages,
-                       file_extension, is_package, is_screen_record, load_config, load_json, load_jsonl, load_package,
+                       file_extension, is_screen_record, load_config, load_json, load_jsonl, load_package,
                        long_path, path_uri, remaining_ocr_pages, run_lock, unapproved_d, write_json, write_text)
 from mineru_client import probe as probe_mineru
 from reducto_client import KEY_PAGE as REDUCTO_KEY_PAGE, PRICING_PAGE as REDUCTO_PRICING_PAGE, probe as probe_reducto
@@ -487,19 +487,14 @@ def render_stage1_plan_md(plan: dict[str, Any]) -> str:
 
 def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
                       overrides: dict[str, str], d_decisions_path: Path | None,
-                      fallback_mineru: bool, fast_mvp: bool = False,
-                      evidence: str = "", dry_run: bool = False,
-                      allow_undecided_d: bool = False,
+                      fallback_mineru: bool, evidence: str = "", dry_run: bool = False,
                       express_mode: bool = False) -> dict[str, Any]:
     """One-shot apply: D-class decisions + sample-decisions.json + MinerU/Reducto approvals.
 
-    With fast_mvp=True (快车道极简版), heavy Reducto-routed catalogs/PPTs are temporarily deferred
-    into config["deferred_items"] + excluded_items, and page_check is temporarily skipped so a usable
-    MVP (website + Word/Excel + regular MinerU PDFs + brief card) can publish in ~15 minutes.
     With express_mode=True (极速版), ALL usable materials including heavy Reducto catalogs/PPTs and
     rescued D-class files are extracted and curated; Stage 3 (page-check) is temporarily skipped and
     Stage 4 still digests the ledgers but skips the internal/customer confirmation webpages.
-    Run `kb_next.py resume-full` later to bring back deferred/skipped review steps.
+    Run `kb_next.py resume-full` later to bring back the skipped review steps.
     """
     build = out / BUILD_DIRECTORY
     plan_path = build / PLAN_JSON
@@ -511,10 +506,6 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
     if plan.get("package_digests") != packages:
         raise SystemExit("初筛包与预检计划不一致，请重新运行 kb_next.py plan 并确认本批范围。")
 
-    if fast_mvp and express_mode:
-        raise SystemExit("--fast 和 --express 不能同时使用。")
-    if allow_undecided_d and not fast_mvp:
-        raise SystemExit("--allow-undecided-d 仅限 --fast 快车道模式使用；常规和极速模式必须先完成全部 D 类初判。")
     if not dry_run and not approved_by.strip():
         raise SystemExit("正式执行 apply-plan 必须提供 --approved-by \"<确认人>\"。")
     if not dry_run and not evidence.strip():
@@ -590,8 +581,6 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
     kinds_present: set[str] = set()
     cloud_files: dict[str, list[dict]] = {"mineru": [], "reducto": []}
     item_kinds: dict[str, str] = {}
-    deferred: dict[str, dict[str, Any]] = {}
-    excluded = dict(config.get("excluded_items") or {})
 
     effective_files = list(plan.get("routed_files", []))
     drawing_items = list(config.get("drawing_items") or [])
@@ -620,12 +609,6 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
         kind = entry["kind"]
         raw_method = overrides.get(iid, entry["method"])
         is_heavy_design = (raw_method == "reducto") or (entry.get("original_method") == "reducto")
-        # Check --fast deferral BEFORE --fallback-mineru so heavy catalogs/PPTs are never pulled into Phase 1.
-        if fast_mvp and is_heavy_design:
-            deferred[iid] = {"name": entry["name"], "kind": kind, "method": "reducto" if reducto_ok else "ai",
-                             "pages": entry.get("pages"), "source_hash": plan.get("source_hashes", {}).get(iid, "")}
-            excluded[iid] = "快车道极简版暂缓，二期补全"
-            continue
         if fallback_mineru and is_heavy_design:
             method = "mineru"
         elif raw_method == "reducto" and not reducto_ok:
@@ -687,37 +670,25 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
         "scope": "阶段1一次确认：建库5项基础信息与写入目标目录、本批云端分流页数、D类去向、整理层生成与首次发布",
     }
 
-    if fast_mvp:
-        config["excluded_items"] = excluded
-        config["deferred_items"] = deferred
-        config["page_check"] = {"skip": "快车道极简版暂跳过，二期补全"}
-        config["build_stage"] = "full"
-        config["fast_mvp"] = True
-        config.pop("express_mode", None)
-    elif express_mode:
-        config.pop("fast_mvp", None)
+    if express_mode:
         config["express_mode"] = True
         config["page_check"] = {"skip": "极速版暂跳过看图核对，二期可补全"}
         config["build_stage"] = "sources_only"
     else:
-        config.pop("fast_mvp", None)
         config.pop("express_mode", None)
         # Standard path runs Stage 2-4 in sources_only so run_pipeline.py does not curate prematurely.
         config["build_stage"] = "sources_only"
 
-    if d_still_undecided and not allow_undecided_d and not dry_run:
+    if d_still_undecided and not dry_run:
         raise SystemExit(
             f"尚有 {len(d_still_undecided)} 份 D 类文件未初判：{', '.join(d_still_undecided[:10])}。"
-            "请先补齐 --d-decisions 再执行 apply-plan（确需暂缓时加 --allow-undecided-d）。"
+            "请先补齐 --d-decisions 再执行 apply-plan。"
         )
 
     if not dry_run:
         write_json(build / DECISIONS, decisions)
         sync_reducto_primary(build, item_kinds, decisions)
-        if fast_mvp:
-            write_json(build / STAGE4_MARKER, {"batch_id": batch_id(config), "fast_mvp": True})
-        else:
-            (build / STAGE4_MARKER).unlink(missing_ok=True)
+        (build / STAGE4_MARKER).unlink(missing_ok=True)
         if drawing_items:
             config["drawing_items"] = drawing_items
         write_json(config_path, config)
@@ -725,7 +696,6 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
     return {
         "applied": not dry_run,
         "dry_run": dry_run,
-        "fast_mvp": fast_mvp,
         "express_mode": express_mode,
         "approved_by": approved_by,
         "build_stage": config["build_stage"],
@@ -742,17 +712,14 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
             "ai_pages": sum(e.get("pages") or 0 for e in ai_files_applied),
             "ai_unknown_pages": sum(1 for e in ai_files_applied if e.get("pages") is None),
         },
-        "deferred_count": len(deferred),
-        "deferred_items": list(deferred),
         "d_applied": d_applied,
         "d_still_undecided": d_still_undecided,
         "next_stage": "stage2_extract",
     }
 
 
-def resume_full_from_fast(out: Path, config_path: Path, approved_by: str,
-                          fallback_mineru: bool = False, vault: Path | None = None) -> dict[str, Any]:
-    """Upgrade a fast-MVP vault to full build: restore deferred catalogs/PPTs, re-enable page-check & Stage 4."""
+def resume_full(out: Path, config_path: Path, approved_by: str, vault: Path | None = None) -> dict[str, Any]:
+    """Upgrade an express (极速版) build to full: re-enable page-check and the Stage 4 dual webpages."""
     build = out / BUILD_DIRECTORY
     if vault and vault.is_dir():
         from run_pipeline import sync_config
@@ -762,115 +729,26 @@ def resume_full_from_fast(out: Path, config_path: Path, approved_by: str,
         if not config_path.is_file() and restored_config.is_file():
             write_json(config_path, load_json(restored_config))
     config = load_config(config_path) if config_path.is_file() else {}
-    deferred: dict[str, dict[str, Any]] = dict(config.get("deferred_items") or {})
     marker = build / STAGE4_MARKER
     marker_data = load_json(marker) if marker.is_file() else {}
-    is_fast_marker = bool(marker_data.get("fast_mvp"))
     is_express_marker = bool(marker_data.get("express_mode") or config.get("express_mode"))
     skip = (config.get("page_check") or {}).get("skip") or ""
-    if not (config.get("fast_mvp") or config.get("express_mode") or deferred or is_fast_marker or is_express_marker
-            or skip.startswith(("快车道", "极速版"))):
-        raise SystemExit("当前项目不是快车道极简版或极速版（没有 deferred_items、fast_mvp 或 express_mode 标记），不能运行 resume-full。")
+    if not (config.get("express_mode") or is_express_marker or skip.startswith("极速版")):
+        raise SystemExit("当前项目不是极速版（没有 express_mode 标记），不能运行 resume-full。")
     authorization = dict(config.get("stage_authorization") or {})
-    plan_path = build / PLAN_JSON
-    if any(not item.get("source_hash") for item in deferred.values()):
-        paths = authorization.get("packages")
-        if not paths:
-            record_path = build / "run-info.json"
-            if not record_path.is_file():
-                record_path = plan_path
-            paths = load_json(record_path).get("packages", []) if record_path.is_file() else []
-        for raw in paths:
-            if is_package(Path(raw)):
-                for asset in load_package(Path(raw))["assets"]:
-                    item = deferred.get(asset["item_id"])
-                    if item is not None and not item.get("source_hash"):
-                        item["source_hash"] = asset.get("source_hash", "")
-        if paths and not authorization.get("packages"):
-            authorization["packages"] = package_digests([Path(raw) for raw in paths])
-            authorization["plan_digest"] = file_digest(plan_path)
 
-    excluded = dict(config.get("excluded_items") or {})
-    decisions = load_decisions(build)
-    item_kinds: dict[str, str] = {}
-    used_methods: set[str] = set()
-    restored_by_method: dict[str, set[str]] = {"mineru": set(), "reducto": set()}
-
-    reducto_ok = bool(probe_reducto().get("ok"))
-    for iid, info in deferred.items():
-        excluded.pop(iid, None)
-        kind = info.get("kind", "catalog_pdf")
-        base_method = info.get("method", "reducto")
-        if fallback_mineru:
-            method = "mineru"
-        elif base_method == "reducto" and not reducto_ok:
-            method = "ai"
-        else:
-            method = base_method
-        decisions[f"{FILE_PREFIX}{iid}"] = {"method": method}
-        existing = dict(decisions.get(kind) or {})
-        existing["status"] = CONFIRMED
-        existing.setdefault("method", method)
-        decisions[kind] = existing
-        item_kinds[iid] = kind
-        used_methods.add(method)
-        if method in restored_by_method:
-            restored_by_method[method].add(iid)
-
-    config["excluded_items"] = excluded
-    config.pop("deferred_items", None)
-    config.pop("fast_mvp", None)
     config.pop("express_mode", None)
-    if skip.startswith(("快车道", "极速版")):
+    if skip.startswith("极速版"):
         config.pop("page_check", None)
     config["build_stage"] = "sources_only"
-    config["stage_authorization"] = {**authorization, "batch_id": uuid4().hex}
+    config["stage_authorization"] = {**authorization, "batch_id": uuid4().hex,
+                                     "resumed_full_by": approved_by, "resumed_full_at": date.today().isoformat()}
 
-    today = date.today().isoformat()
-    if "reducto" in used_methods:
-        reducto_cfg = dict(config.get("reducto") or {})
-        prev_ids = set(reducto_cfg.get("approved_item_ids") or [])
-        reducto_cfg.update({
-            "approved": True, "approved_by": approved_by, "approved_at": today,
-            "scope": "二期补全暂缓文件", "batch_scoped": True,
-            "approved_item_ids": sorted(prev_ids | restored_by_method["reducto"]),
-            "approved_source_hashes": {
-                **(reducto_cfg.get("approved_source_hashes") or {}),
-                **{iid: deferred[iid].get("source_hash", "") for iid in restored_by_method["reducto"]},
-            },
-            "approved_page_counts": {
-                **(reducto_cfg.get("approved_page_counts") or {}),
-                **{iid: deferred[iid].get("pages") for iid in restored_by_method["reducto"]},
-            },
-        })
-        config["reducto"] = reducto_cfg
-    if "mineru" in used_methods:
-        mineru_cfg = dict(config.get("mineru") or {})
-        prev_ids = set(mineru_cfg.get("approved_item_ids") or [])
-        mineru_cfg.update({
-            "approved": True, "approved_by": approved_by, "approved_at": today,
-            "scope": "二期补全暂缓文件", "batch_scoped": True,
-            "approved_item_ids": sorted(prev_ids | restored_by_method["mineru"]),
-            "approved_source_hashes": {
-                **(mineru_cfg.get("approved_source_hashes") or {}),
-                **{iid: deferred[iid].get("source_hash", "") for iid in restored_by_method["mineru"]},
-            },
-        })
-        config["mineru"] = mineru_cfg
-
-    write_json(build / DECISIONS, decisions)
-    sync_reducto_primary(build, item_kinds, decisions)
     write_json(config_path, config)
-    if (is_fast_marker or is_express_marker) and marker.is_file():
+    if is_express_marker and marker.is_file():
         marker.unlink()
 
-    return {
-        "resumed_full": True,
-        "restored_count": len(deferred),
-        "restored_items": list(deferred),
-        "cloud_approvals": sorted(used_methods),
-        "next_stage": "stage2_extract" if deferred else "stage3_page_check",
-    }
+    return {"resumed_full": True, "next_stage": "stage3_page_check"}
 
 
 def missing_ocr(build: Path, config: dict, decisions: dict, routes: dict,
@@ -1099,7 +977,7 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
     # Stage 4: Governance auto-digestion + generate BOTH internal & customer HTML webpages
     marker_path = build / STAGE4_MARKER
     marker = load_json(marker_path) if marker_path.is_file() else {}
-    stage4_done = bool(config.get("fast_mvp") or (marker and marker.get("batch_id") == current_batch))
+    stage4_done = bool(marker and marker.get("batch_id") == current_batch)
     express = bool(config.get("express_mode"))
     gov_summary = load_json(build / "governance-decisions-summary.json") if (build / "governance-decisions-summary.json").is_file() else {}
     rev_dec = load_json(build / "review-decisions.json") if (build / "review-decisions.json").is_file() else {}
@@ -1198,18 +1076,15 @@ def main() -> int:
     p_apply.add_argument("--override", action="append", default=[], help="Override one file: <item_id>=<mineru|reducto|text|ai>")
     p_apply.add_argument("--d-decisions", help="Optional JSON/JSONL file with D-class keep/drop/ask_client decisions")
     p_apply.add_argument("--fallback-mineru", action="store_true", help="Downgrade all Reducto-recommended files to MinerU")
-    p_apply.add_argument("--fast", action="store_true", help="Fast MVP mode: defer heavy Reducto catalogs/PPTs and skip page-check for quick first publish")
     p_apply.add_argument("--express", action="store_true", help="Express mode: extract all files including catalogs/PPTs, skip Stage 3 page-check; Stage 4 digests ledgers without the dual webpages")
     p_apply.add_argument("--evidence", default="", help="Verbatim user confirmation message stored in stage_authorization.evidence")
     p_apply.add_argument("--dry-run", action="store_true", help="Preview effective_pages and d_still_undecided without writing any files")
-    p_apply.add_argument("--allow-undecided-d", action="store_true", help="Allow apply-plan even when some D-class items are not decided yet")
 
-    p_resume = sub.add_parser("resume-full", help="Upgrade a --fast (MVP) or --express build to full: --fast restores deferred catalogs/PPTs; both re-enable page-check and the dual webpages")
+    p_resume = sub.add_parser("resume-full", help="Upgrade an --express build to full: re-enable page-check and the dual webpages")
     p_resume.add_argument("--out", required=True, help="Run directory")
     p_resume.add_argument("--config", required=True, help="kb-config.json")
     p_resume.add_argument("--approved-by", required=True, help="Person approving phase-2 full build")
     p_resume.add_argument("--vault", help="Published vault path to restore config/state when run dir was deleted")
-    p_resume.add_argument("--fallback-mineru", action="store_true", help="Use MinerU instead of Reducto for restored files")
 
     p_status = sub.add_parser("status", help="Detect exact current stage and remaining progress from disk")
     p_status.add_argument("--out", required=True, help="Run directory")
@@ -1248,9 +1123,8 @@ def main() -> int:
         d_path = Path(args.d_decisions).resolve() if args.d_decisions else None
         result = apply_stage1_plan(
             out, Path(args.config).resolve(), args.approved_by, overrides, d_path,
-            args.fallback_mineru, fast_mvp=args.fast, evidence=args.evidence,
-            dry_run=args.dry_run, allow_undecided_d=args.allow_undecided_d,
-            express_mode=args.express,
+            args.fallback_mineru, evidence=args.evidence,
+            dry_run=args.dry_run, express_mode=args.express,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
@@ -1259,7 +1133,7 @@ def main() -> int:
         cfg_path = Path(args.config).resolve()
         dm = load_config(cfg_path).get("drive_mappings") if cfg_path.is_file() else None
         vault_path = canonical_path(args.vault, dm) if args.vault else None
-        result = resume_full_from_fast(out, cfg_path, args.approved_by, args.fallback_mineru, vault=vault_path)
+        result = resume_full(out, cfg_path, args.approved_by, vault=vault_path)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
@@ -1282,8 +1156,31 @@ def main() -> int:
     packages = [canonical_path(p, dm) for p in args.package]
     vault = canonical_path(args.vault, dm) if args.vault else None
     st = detect_status(out, packages, cfg, vault)
+    report_progress(out, packages, cfg, st)
     print(json.dumps(st, ensure_ascii=False, indent=2))
     return 0
+
+
+def report_progress(out: Path, packages: list[Path], config_path: Path | None, status: dict[str, Any]) -> None:
+    """ADR-0004: single-project builds also leave a progress card for the specialist's dashboard.
+    Every `status` call refreshes it; a failure only warns and never changes the answer."""
+    try:
+        from claim_id import read_card
+        from progress_card import single_build_card
+        build = out / BUILD_DIRECTORY
+        if config_path is None or not config_path.is_file():
+            config_path = next((p for p in (out / "kb-config.json", build / "kb-config.json") if p.is_file()), None)
+        config = load_config(config_path) if config_path else {}
+        pkgs = list(packages) or [Path(p) for p in ((config.get("stage_authorization") or {}).get("packages") or {})]
+        card = next((c for p in pkgs if (c := read_card(Path(p)))), None)
+        stage = status.get("stage", "")
+        single_build_card(card, config, {
+            "status": "已发布" if stage == "done" else "建库中",
+            "stage": status.get("stage_name") or stage,
+            "record": str(pkgs[0]) if pkgs else "", "run": str(out),
+        })
+    except Exception as exc:  # noqa: BLE001 - the dashboard side channel never breaks a build
+        print(f"提示：写进度卡失败（{exc}），不影响建库。", file=sys.stderr)
 
 
 if __name__ == "__main__":

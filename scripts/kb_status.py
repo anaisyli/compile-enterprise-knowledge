@@ -699,6 +699,8 @@ def run_batch_monthly(vault_root: Path, month: str, project_filters: list[str] |
             level, reasons = classify_health(vstate)
             report_path = child / f"05_数据与审核/40_月度与交接/知识库体检_{month}.md"
             write_text(report_path, render_vault_monthly(vstate))
+            from kb_summary import write_summary
+            write_summary(child, vstate, level, reasons)
             results.append({
                 "vault_name": child.name,
                 "project_name": vstate["info"].get("项目名称") or child.name,
@@ -813,6 +815,8 @@ def main() -> int:
         level, reasons = classify_health(vstate)
         report_path = vault / f"05_数据与审核/40_月度与交接/知识库体检_{month}.md"
         write_text(report_path, render_vault_monthly(vstate))
+        from kb_summary import write_summary
+        write_summary(vault, vstate, level, reasons)
         out = {
             "vault": str(vault), "month": month, "level": level, "reasons": reasons,
             "report": str(report_path), "articles": vstate["articles"],
@@ -853,6 +857,27 @@ def main() -> int:
         if args.monthly:
             vstate = gather_vault(vault, month)
             write_text(vault / f"05_数据与审核/40_月度与交接/知识库体检_{month}.md", render_vault_monthly(vstate))
+        # ADR-0004: after a publish (publish_vault.py runs this) leave the dashboard summary and a progress card.
+        # This side channel must never fail the publish: any error only warns.
+        summary_data = None
+        try:
+            from kb_summary import write_summary
+            if not args.monthly:
+                vstate = gather_vault(vault, month, token_info={"ok": False, "message": "未检查"})
+            level, reasons = classify_health(vstate)
+            summary_data = write_summary(vault, vstate, level, reasons)
+        except Exception as exc:  # noqa: BLE001
+            print(f"提示：写单库摘要失败（{exc}），不影响发布。", file=sys.stderr)
+        try:
+            from claim_id import read_card
+            from progress_card import single_build_card
+            run_config = read(run / BUILD_DIRECTORY / "kb-config.json", {})
+            records = (summary_data or {}).get("records") or []
+            project_card = next((c for r in records if (c := read_card(Path(r)))), None)
+            single_build_card(project_card, run_config, {"status": "已发布", "stage": "已发布", "vault": str(vault),
+                                                         "record": records[0] if records else "", "run": str(run)})
+        except Exception as exc:  # noqa: BLE001
+            print(f"提示：写进度卡失败（{exc}），不影响发布。", file=sys.stderr)
     summary = {key: state[key] for key in ("verified", "ledgers", "terms_to_review", "cells", "t3", "token", "last_publish")}
     print(json.dumps({**summary, "knowledge_pages": len(state["knowledge"]), "source_docs": len(state["published"])}, ensure_ascii=False, indent=2))
     return 0

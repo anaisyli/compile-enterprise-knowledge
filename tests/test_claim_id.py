@@ -1,0 +1,142 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import claim_id  # noqa: E402
+import progress_card  # noqa: E402
+
+
+class ClaimIdTests(unittest.TestCase):
+    def test_parallel_claims_never_repeat(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "发号机"
+            with ThreadPoolExecutor(16) as pool:
+                got = list(pool.map(lambda _: claim_id.claim(root)[0], range(80)))
+            self.assertEqual(len(set(got)), 80)
+            self.assertEqual(len(list(root.glob("P-*.claim"))), 80)
+
+    def test_card_is_reused_and_wanted_number_kept_when_free(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, record = Path(tmp) / "发号机", Path(tmp) / "SEO-Runs" / "示例科技" / "02_初筛记录"
+            self.assertEqual(claim_id.seed(root, "P-011"), [f"P-{n:03d}" for n in range(1, 12)])
+            first = claim_id.claim_for_project(root, record, company="示例科技", group="测试组", owner="优化师A", raw_dirs=["r"])
+            self.assertEqual(first["project_id"], "P-012")
+            self.assertFalse(first["reused"])
+            again = claim_id.claim_for_project(root, record, company="示例科技")
+            self.assertEqual((again["project_id"], again["reused"]), ("P-012", True))
+            self.assertEqual(json.loads((record / "项目卡.json").read_text(encoding="utf-8"))["owner"], "优化师A")
+            self.assertEqual(claim_id.claim(root, "P-050"), ("P-050", ""))
+            pid, note = claim_id.claim(root, "P-003")
+            self.assertEqual(pid, "P-051")
+            self.assertIn("P-003", note)
+
+    def test_kb_project_auto_claims_on_confirm_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, record, vaults = Path(tmp) / "发号机", Path(tmp) / "rec", Path(tmp) / "知识库"
+            record.mkdir()
+            base = [sys.executable, str(SCRIPTS / "kb_project.py"), "--vault-root", str(vaults), "--project-id", "auto",
+                    "--claim-root", str(root), "--name", "甲公司", "--owner", "优化师A", "--source-root", str(record)]
+            preview = subprocess.run(base, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(preview.returncode, 3, preview.stderr)
+            self.assertFalse(root.exists())
+            done = subprocess.run(base + ["--confirm"], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertTrue((vaults / "P-001_甲公司知识库").is_dir())
+            again = subprocess.run(base[:5] + ["P-009"] + base[6:] + ["--confirm"], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(again.returncode, 0)
+            self.assertIn("P-001", again.stderr)
+
+    def test_old_package_card_goes_beside_it_and_old_vault_keeps_its_number(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, claims = Path(tmp), Path(tmp) / "发号机"
+            pkg = root / "SEO-Runs" / "丙公司" / "02_初筛包"
+            (pkg / "审计记录").mkdir(parents=True)
+            (pkg / "审计记录" / "package-manifest.json").write_text("{}", encoding="utf-8")
+            vaults = root / "知识库" / "测试组"
+            state = vaults / "P-003_丙公司知识库" / "05_数据与审核" / "70_构建状态"
+            state.mkdir(parents=True)
+            (state / "kb-config.json").write_text(json.dumps({"project_id": "P-003", "company": "丙公司"}), encoding="utf-8")
+            (state / "run-info.json").write_text(json.dumps({"packages": [str(pkg)]}), encoding="utf-8")
+            self.assertEqual(claim_id.card_home(pkg), pkg.parent)
+            preview = claim_id.adopt_vaults(claims, vaults)
+            self.assertEqual(preview[0]["action"], "将写项目卡")
+            self.assertFalse((pkg.parent / "项目卡.json").exists())
+            done = claim_id.adopt_vaults(claims, vaults, group="测试组", apply=True)
+            self.assertEqual(done[0]["action"], "写项目卡")
+            self.assertFalse((pkg / "项目卡.json").exists())  # the read-only package is untouched
+            self.assertEqual(claim_id.read_card(pkg)["project_id"], "P-003")
+            self.assertTrue((claims / "P-003.claim").is_file())
+            # The new in-place record of the same project sees the card in its project folder
+            record = pkg.parent / "02_初筛记录"
+            record.mkdir()
+            self.assertEqual(claim_id.claim_for_project(claims, record, company="丙公司")["project_id"], "P-003")
+            # A record without any card, for a client whose vault exists, adopts that vault's number
+            other = root / "SEO-Runs" / "丙公司二号" / "02_初筛记录"
+            got = claim_id.claim_for_project(claims, other, company="丙公司", vault_root=vaults)
+            self.assertEqual((got["project_id"], got["adopted"]), ("P-003", True))
+
+    def test_single_build_progress_card_and_summary(self) -> None:
+        import kb_summary
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            progress = root / "测试组" / "_进度"
+            record = root / "SEO-Runs" / "甲" / "02_初筛记录"
+            claim_id.claim_for_project(root / "发号机", record, company="甲公司", group="测试组", owner="优化师A",
+                                       progress_root=str(progress))
+            card = claim_id.read_card(record)
+            path = progress_card.single_build_card(card, {"company": "甲公司"}, {"status": "建库中", "stage": "阶段2"})
+            self.assertTrue(path and path.name.startswith("P-001__"))
+            saved = progress_card.load_cards(progress)[0]
+            self.assertEqual((saved["owner"], saved["group"], saved["source"]), ("优化师A", "测试组", "compile"))
+            import os
+            os.environ["KB_PROGRESS_BY"] = "batch-kb"
+            try:
+                self.assertIsNone(progress_card.single_build_card(card, {}, {"status": "x"}))
+            finally:
+                del os.environ["KB_PROGRESS_BY"]
+            vault = root / "知识库" / "P-001_甲公司知识库"
+            state = vault / "05_数据与审核" / "70_构建状态"
+            state.mkdir(parents=True)
+            (state / "kb-config.json").write_text(json.dumps({"project_id": "P-001", "company": "甲公司", "express_mode": True}), encoding="utf-8")
+            (state / "run-info.json").write_text(json.dumps({"packages": [str(record)]}), encoding="utf-8")
+            (state / "page-check").mkdir()
+            (state / "page-check" / "todo.jsonl").write_text("{}\n{}\n", encoding="utf-8")
+            data = kb_summary.write_summary(vault, {"links": {"broken": 2, "wiki_broken": 0}, "info": {}}, "🔴 需处理", ["断链"])
+            self.assertEqual((data["mode"], data["unread_pages"], data["broken_links"], data["group"]), ("极速版", 2, 2, "测试组"))
+            self.assertTrue((state / "kb-summary.json").is_file())
+
+    def test_screen_scan_auto_claims_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw, record = root / "原始资料" / "甲", root / "SEO-Runs" / "甲" / "02_初筛记录"
+            raw.mkdir(parents=True)
+            (raw / "公司介绍.txt").write_text("甲公司介绍 " * 20, encoding="utf-8")
+            cmd = [sys.executable, str(SCRIPTS / "screen_sources.py"), "scan", "--source", str(raw), "--record", str(record),
+                   "--project-id", "auto", "--company", "甲公司", "--claim-root", str(root / "发号机"),
+                   "--progress-root", str(root / "_进度"), "--owner", "优化师A"]
+            for _ in range(2):
+                res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertEqual(json.loads((record / "初筛设置.json").read_text(encoding="utf-8"))["project_id"], "P-001")
+            self.assertEqual(len(list((root / "发号机").glob("*.claim"))), 1)
+            self.assertEqual(claim_id.read_card(record)["progress_root"], str(root / "_进度"))
+
+    def test_progress_card_failure_only_warns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = progress_card.write_card(Path(tmp) / "_进度", "P-012", {"status": "建库中"})
+            self.assertTrue(path and path.is_file())
+            self.assertEqual(progress_card.load_cards(Path(tmp) / "_进度")[0]["status"], "建库中")
+            blocker = Path(tmp) / "file"
+            blocker.write_text("x", encoding="utf-8")
+            self.assertIsNone(progress_card.write_card(blocker / "_进度", "P-012", {}))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -70,7 +70,12 @@ def project_info(args: argparse.Namespace, project: Path) -> str:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Create a knowledge-base project vault after the user confirms.")
     parser.add_argument("--vault-root", required=True, help="Folder that holds all project vaults")
-    parser.add_argument("--project-id", required=True, help="Like P-007")
+    parser.add_argument("--project-id", required=True, help="Like P-007, or auto to take one from --claim-root")
+    parser.add_argument("--claim-root", default="",
+                        help="ADR-0004 发号机 folder; with --project-id auto the number is claimed on --confirm "
+                             "and written to <source-root>/项目卡.json, which later runs reuse")
+    parser.add_argument("--group", default="", help="Group name for the project card (optional)")
+    parser.add_argument("--progress-root", default="", help="The group's _进度 folder, kept on the project card")
     parser.add_argument("--name", required=True, help="Company Chinese name, used in the folder name")
     parser.add_argument("--website", default="", help="Company website URL (optional)")
     parser.add_argument("--owner", required=True, help="Content operations owner")
@@ -81,11 +86,33 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    if not PROJECT_ID.match(args.project_id):
-        raise SystemExit("项目ID格式应为 P-007 这样。")
     vault_root = canonical_path(args.vault_root)
     source_root = canonical_path(args.source_root)
-    project = vault_root / f"{args.project_id}_{safe_name(args.name)}知识库"
+    card = None
+    if args.claim_root:
+        from claim_id import read_card
+        card = read_card(source_root)
+        if card and args.project_id != "auto" and card["project_id"] != args.project_id:
+            raise SystemExit(f"{source_root} 的项目卡上是 {card['project_id']}，和 --project-id {args.project_id} 不一致；"
+                             "项目号给了就不改，请用项目卡上的号。")
+        if card:
+            args.project_id = card["project_id"]
+    if args.project_id == "auto":
+        if not args.claim_root:
+            raise SystemExit("--project-id auto 要同时给 --claim-root <发号机目录>。")
+        if args.confirm:
+            from claim_id import ClaimError, claim_for_project
+            try:
+                got = claim_for_project(canonical_path(args.claim_root), source_root, company=args.name, group=args.group,
+                                        owner=args.owner, website=args.website, progress_root=args.progress_root,
+                                        vault_root=vault_root)
+            except ClaimError as exc:
+                raise SystemExit(f"{exc}。领不到号就不建库：请确认已连上共享盘后重跑。") from exc
+            args.project_id = got["project_id"]
+    if args.project_id != "auto" and not PROJECT_ID.match(args.project_id):
+        raise SystemExit("项目ID格式应为 P-007 这样。")
+    shown_id = "（确认后自动领号）" if args.project_id == "auto" else args.project_id
+    project = vault_root / f"{shown_id}_{safe_name(args.name)}知识库"
     website = (args.website or "").strip() or "无"
     summary = {"项目名称": args.name, "官网": website, "客户原始资料路径": str(source_root),
                "Obsidian知识库统一根目录": str(vault_root), "内容运营负责人": args.owner,

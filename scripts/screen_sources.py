@@ -689,6 +689,24 @@ def scan(args: argparse.Namespace) -> int:
                 raise PathProblem(f"记录目录 {record} 和原始资料目录 {root} 不能互相包含：原始资料只读，记录要放在别处。")
         project_id = args.project_id or settings.get("project_id")
         company = args.company or settings.get("company")
+        # ADR-0004: the number on 项目卡.json wins (numbers never change); --project-id auto claims one.
+        from claim_id import ClaimError, claim_for_project, read_card
+        card = read_card(record)
+        if card:
+            if args.project_id and args.project_id not in ("auto", card["project_id"]):
+                raise PathProblem(f"{record} 的项目卡上是 {card['project_id']}，和 --project-id {args.project_id} 不一致；项目号给了就不改。")
+            project_id = card["project_id"]
+        elif project_id == "auto":
+            if not args.claim_root or not company:
+                raise PathProblem("--project-id auto 要同时给 --claim-root <发号机目录> 和 --company。")
+            try:
+                project_id = claim_for_project(
+                    shared_path(args.claim_root, mappings, warnings, "发号机目录"), record, company=company,
+                    group=args.group, owner=args.owner, raw_dirs=list(roots.values()), progress_root=args.progress_root,
+                    vault_root=shared_path(args.vault_root, mappings, warnings, "知识库分组目录") if args.vault_root else None,
+                )["project_id"]
+            except ClaimError as exc:
+                raise PathProblem(f"{exc}。领不到号就不开工：请确认已连上共享盘后重跑。") from exc
         if not project_id or not company:
             raise PathProblem("第一次 scan 要给 --project-id 和 --company。")
         legacy_paths = list(dict.fromkeys(settings.get("legacy_packages", [])
@@ -1437,8 +1455,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     one = commands.add_parser("scan", help="登记原始资料、按规则初筛、处理压缩包")
     one.add_argument("--source", action="append", default=[], help="原始资料目录；可重复")
     one.add_argument("--record", required=True, help="初筛记录目录，如 \\\\服务器\\共享\\SEO-Runs\\<项目>\\02_初筛记录")
-    one.add_argument("--project-id", default="")
+    one.add_argument("--project-id", default="", help="P-xxx；共享盘有发号机时写 auto 自动领全公司唯一号（ADR-0004）")
     one.add_argument("--company", default="")
+    one.add_argument("--claim-root", default="", help="发号机目录，如 \\\\服务器\\共享\\_发号机")
+    one.add_argument("--progress-root", default="", help="本组进度卡目录 <组>\\_进度，记进项目卡，单库建库也写进度卡")
+    one.add_argument("--group", default="", help="组名，记进项目卡")
+    one.add_argument("--owner", default="", help="负责优化师，记进项目卡")
+    one.add_argument("--vault-root", default="", help="知识库分组目录：同客户已有老库时沿用老号")
     one.add_argument("--legacy-package", action="append", default=[], help="旧初筛包，沿用它的编号；可重复")
     one.add_argument("--max-zip-gb", type=float, default=5.0, help="单个压缩包最多解出多少 GB")
     one.add_argument("--config", help="kb-config.json，读 drive_mappings")

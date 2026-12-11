@@ -286,11 +286,6 @@ class KbNextTests(unittest.TestCase):
             self.assertEqual(self.run_cli("plan", "--package", str(pkg), "--out", str(out), "--config", str(cfg),
                                           extra_env={"REDUCTO_API_KEY": "test-reducto-key"}).returncode, 0)
 
-            # --allow-undecided-d is rejected in standard (non-fast) mode
-            bad_allow = self.run_cli("apply-plan", "--out", str(out), "--config", str(cfg), "--approved-by", "测试员", "--evidence", "同意", "--allow-undecided-d")
-            self.assertNotEqual(bad_allow.returncode, 0)
-            self.assertIn("仅限 --fast", bad_allow.stderr)
-
             # Without --evidence, formal apply-plan refuses to fabricate verbatim approval text
             no_ev = self.run_cli("apply-plan", "--out", str(out), "--config", str(cfg), "--approved-by", "测试员")
             self.assertNotEqual(no_ev.returncode, 0)
@@ -353,10 +348,10 @@ class KbNextTests(unittest.TestCase):
             self.assertEqual(updated_cfg["mineru"]["approved_item_ids"], ["item-d-doc", "item-spec"])
             self.assertEqual(updated_cfg["reducto"]["approved_item_ids"], ["item-cat", "item-ppt"])
 
-            # resume-full is rejected on a standard (non-fast) project
+            # resume-full is rejected on a standard (non-express) project
             bad_resume = self.run_cli("resume-full", "--out", str(out), "--config", str(cfg), "--approved-by", "测试员")
             self.assertNotEqual(bad_resume.returncode, 0)
-            self.assertIn("不是快车道极简版", bad_resume.stderr)
+            self.assertIn("不是极速版", bad_resume.stderr)
             self.assertTrue(updated_cfg["reducto"]["approved"])
             self.assertIn("item-d-doc", updated_cfg["d_keep"])
             self.assertIn("item-zip", updated_cfg["d_drop"])
@@ -461,56 +456,35 @@ class KbNextTests(unittest.TestCase):
             self.assertEqual(pending["stage"], "stage1_plan")
             self.assertTrue(pending["plan_generated"])
 
-    def test_fast_mvp_and_resume_full(self) -> None:
+    def test_fast_flag_removed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            pkg = make_package(root / "pkg")
             out = root / "run"
             cfg = root / "kb-config.json"
-            cfg.write_text(json.dumps({"project_id": "P-001", "company": "甲公司"}, ensure_ascii=False), encoding="utf-8")
+            write_json(cfg, {"project_id": "P-001", "company": "甲公司"})
+            for flag in ("--fast", "--allow-undecided-d"):
+                res = self.run_cli("apply-plan", "--out", str(out), "--config", str(cfg), "--dry-run", flag)
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn("unrecognized arguments", res.stderr)
 
-            self.assertEqual(self.run_cli("plan", "--package", str(pkg), "--out", str(out), "--config", str(cfg)).returncode, 0)
-            # Even with --fallback-mineru, --fast must defer heavy Reducto catalogs/PPTs first
-            ap = json.loads(self.run_cli("apply-plan", "--out", str(out), "--config", str(cfg), "--approved-by", "测试员", "--evidence", "先出极简版", "--fast", "--fallback-mineru", "--allow-undecided-d").stdout)
-            self.assertTrue(ap["fast_mvp"])
-            self.assertEqual(ap["cloud_approvals"], ["mineru"])
-            self.assertEqual(sorted(ap["deferred_items"]), ["item-cat", "item-ppt"])
-
-            # Simulate MinerU + pipeline done -> jumps straight to Stage 5 (skips page-check & Stage 4)
-            build = out / "04_知识库构建"
-            write_json(build / "routes.json", {"item-spec": {"route": "kb", "source_hash": "spec"}})
-            (build / "page-triage.json").write_text("{}", encoding="utf-8")
-            (build / "mineru-units").mkdir(parents=True, exist_ok=True)
-            write_json(build / "mineru-units/item-spec.json",
-                       {"source": "mineru", "source_hash": "spec", "units": [{"locator": "page 1 ocr", "text": "data"}]})
-            (build / "docs.jsonl").write_text("{}\n", encoding="utf-8")
-            record_pipeline(build, cfg, pkg)
-            st_mvp = json.loads(self.run_cli("status", "--out", str(out), "--package", str(pkg), "--config", str(cfg)).stdout)
-            self.assertEqual(st_mvp["stage"], "stage5_curate_publish")
-
-            # Later: resume-full restores deferred catalogs/PPTs and returns cleanly to Stage 2 for Reducto
-            res = json.loads(self.run_cli("resume-full", "--out", str(out), "--config", str(cfg), "--approved-by", "测试员").stdout)
-            self.assertEqual(res["restored_count"], 2)
-            self.assertEqual(res["cloud_approvals"], ["reducto"])
-            st_back = json.loads(self.run_cli("status", "--out", str(out), "--package", str(pkg), "--config", str(cfg)).stdout)
-            self.assertEqual(st_back["stage"], "stage2_extract")
-            self.assertEqual(sorted(st_back["ocr_pending"]["reducto_missing"]), ["item-cat", "item-ppt"])
-
-    def test_resume_fast_vault_that_only_skipped_review(self) -> None:
+    def test_resume_express_vault(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             vault = root / "vault"
             out = root / "fresh-run"
             cfg = out / "kb-config.json"
             write_json(vault / "05_数据与审核/70_构建状态/kb-config.json",
-                       {"build_stage": "full", "deferred_items": {},
-                        "page_check": {"skip": "快车道极简版暂跳过，二期补全"}})
+                       {"build_stage": "full", "express_mode": True,
+                        "page_check": {"skip": "极速版暂跳过看图核对，二期可补全"}})
             result = self.run_cli("resume-full", "--out", str(out), "--config", str(cfg),
                                   "--approved-by", "测试员", "--vault", str(vault))
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(json.loads(result.stdout)["restored_count"], 0)
-            self.assertEqual(load_json(cfg)["build_stage"], "sources_only")
-            self.assertNotIn("page_check", load_json(cfg))
+            self.assertEqual(json.loads(result.stdout)["next_stage"], "stage3_page_check")
+            saved = load_json(cfg)
+            self.assertEqual(saved["build_stage"], "sources_only")
+            self.assertNotIn("page_check", saved)
+            self.assertNotIn("express_mode", saved)
+            self.assertEqual(saved["stage_authorization"]["resumed_full_by"], "测试员")
 
     def test_reducto_cached_record_passes_when_triage_entry_absent_without_libreoffice(self) -> None:
         import kb_next
@@ -611,8 +585,7 @@ class KbNextTests(unittest.TestCase):
                                          "--d-decisions", str(d_file), "--express",
                                          extra_env={"REDUCTO_API_KEY": "test-reducto-key"}).stdout)
             self.assertTrue(ap["express_mode"])
-            self.assertFalse(ap["fast_mvp"])
-            self.assertEqual(ap["deferred_count"], 0)
+            self.assertNotIn("fast_mvp", ap)
             self.assertEqual(ap["cloud_approvals"], ["mineru", "reducto"])
             self.assertEqual(ap["effective_pages"]["mineru_pages"], 5)
             self.assertEqual(ap["effective_pages"]["reducto_pages"], 9)
@@ -651,7 +624,6 @@ class KbNextTests(unittest.TestCase):
             res = json.loads(self.run_cli("resume-full", "--out", str(out), "--config", str(cfg), "--approved-by", "测试员").stdout)
             self.assertTrue(res["resumed_full"])
             self.assertFalse((build / "stage4-done.json").exists())
-            self.assertEqual(res["restored_count"], 0)
             self.assertEqual(res["next_stage"], "stage3_page_check")
             restored_cfg = load_json(cfg)
             self.assertNotIn("express_mode", restored_cfg)

@@ -579,6 +579,15 @@ def build(
         unread_site.insert(0, f"这次没读到新页面，沿用 {fetch['using_snapshot']} 起保存的官网快照")
     mat("website", "官网没有读到的页面", unread_site, "条", "等待材料或工具",
         "检查网址和网络后重跑 fetch_website.py；网站拦截时用浏览器保存页面，再 --browser-capture 导入", "官网恢复访问或改版时")
+    if crawl.get("hit_page_limit"):
+        max_p = int(crawl.get("max_pages") or 150)
+        rem_u = int(crawl.get("remaining_urls") or 0)
+        next_p = 300 if max_p < 300 else (500 if max_p < 500 else max_p + 200)
+        site_names = "、".join(fetch.get("sites", [])) or "客户官网"
+        mat("website_page_limit", "官网达到抓取页数上限，可能有未抓取页面",
+            [f"{site_names} 已抓满 {max_p} 页上限，站内仍有约 {rem_u} 个未抓取链接"], "条", "待知识库专员判断",
+            f"核对《官网页面.md》是否已覆盖全部核心产品与栏目；若未抓全，直接告诉 AI「把官网抓取上限调到 {next_p} 页重抓官网并更新知识库」（或在 kb-config.json 设置 website_max_pages）",
+            "官网产品页较多或改版时")
     # Screening's cleanup marks are advice: where the build kept something they named, a person looks.
     named = {doc["item_id"]: doc for doc in docs.values()}
     lost = []

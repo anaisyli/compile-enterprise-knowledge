@@ -40,13 +40,9 @@
 用 compile-enterprise-knowledge 按极速模式（--express）给 <原始资料路径> 建知识库（官网：https://www.example.com ，没有可不写）。阶段 1 给我确认一次范围、页数和基础信息后，自动一口气跑完并发布进 Obsidian。
 ```
 
-**3. 急着写文章？快车道极简版（`--fast` MVP）Prompt：**
-```text
-用 compile-enterprise-knowledge 先出极简可用版（--fast），给 <原始资料路径> 建库（官网：https://www.example.com ，没有可不写）。先用官网、Word/Excel 和规整 PDF 快速上线速查卡与核心页；重画册/PPT、看图核对以及阶段 4 的 CUS/MAT/ANM 深度治理与双网页暂缓到二期补全。
-```
-> 以后有空补全时，只需说一句：“把 `<知识库路径>` 里快车道暂缓的重画册、看图核对和待办治理补全（`kb_next.py resume-full`）”，旧文件冻结不重提。
+> 急着写文章也用极速版。以后要补看图核对和双网页，只需说一句：“把 `<知识库路径>` 补全成完整版（`kb_next.py resume-full`）”，旧文件冻结不重提。
 
-**4. 每段完成后 / 中途中断后的万能续跑 Prompt（直接复制上一轮 AI 给你的续跑句，或新开对话发下面这句）：**
+**3. 每段完成后 / 中途中断后的万能续跑 Prompt（直接复制上一轮 AI 给你的续跑句，或新开对话发下面这句）：**
 ```text
 用 compile-enterprise-knowledge 继续推进这个项目：
 - 初筛记录（或旧初筛包）：<初筛记录路径，如 K:\SEO-Runs\项目\02_初筛记录>

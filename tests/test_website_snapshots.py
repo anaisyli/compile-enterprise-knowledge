@@ -227,6 +227,41 @@ class OfflineSnapshotTests(unittest.TestCase):
         merged = json.loads(target.read_text(encoding="utf-8"))
         self.assertEqual([p["page_id"] for p in merged], ["web-1111111111111111"])
 
+    def test_crawl_reports_hit_page_limit_and_config_max_pages(self) -> None:
+        from unittest import mock
+
+        site_pages = {
+            "https://www.example.com/": b"<html><body><h1>Home</h1><p>Welcome text here.</p>"
+            b"<a href='/p1'>P1</a><a href='/p2'>P2</a><a href='/p3'>P3</a>"
+            b"<a href='/tag/noise'>Noise</a><a href='https://other.com/x'>Ext</a></body></html>",
+            "https://www.example.com/p1": b"<html><body><h1>P1</h1><p>Product 1 details.</p></body></html>",
+            "https://www.example.com/p2": b"<html><body><h1>P2</h1><p>Product 2 details.</p></body></html>",
+            "https://www.example.com/p3": b"<html><body><h1>P3</h1><p>Product 3 details.</p></body></html>",
+        }
+
+        def fake_fetch(url: str):
+            if url in site_pages:
+                return site_pages[url], "text/html; charset=utf-8"
+            raise OSError("404")
+
+        self.assertEqual(website._resolve_max_pages(None, {"website_max_pages": 300}), 300)
+        self.assertEqual(website._resolve_max_pages(500, {"website_max_pages": 300}), 500)
+        self.assertEqual(website._resolve_max_pages(None, {}), website.DEFAULT_MAX_PAGES)
+
+        with mock.patch.object(website, "read_robots", return_value=None), \
+             mock.patch.object(website, "fetch", side_effect=fake_fetch):
+            pages: dict = {}
+            rep_hit = website.crawl(self.config, self.store, pages, max_pages=2, delay=0)
+            self.assertEqual(rep_hit["fetched"], 2)
+            self.assertTrue(rep_hit["hit_page_limit"])
+            self.assertEqual(rep_hit["remaining_urls"], 2)
+
+            pages_full: dict = {}
+            rep_ok = website.crawl(self.config, self.store, pages_full, max_pages=10, delay=0)
+            self.assertEqual(rep_ok["fetched"], 4)
+            self.assertFalse(rep_ok["hit_page_limit"])
+            self.assertEqual(rep_ok["remaining_urls"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
