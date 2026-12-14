@@ -194,23 +194,42 @@ def merged_sheet_table(text: str, layout: dict) -> str:
             for i, line in enumerate(lines) if i != 1]
     if any(len(row) != len(layout['columns']) for row in rows):
         return literal_dimensions(text)
+    def _col(letters: str) -> int:
+        n = 0
+        for letter in letters:
+            n = n * 26 + ord(letter) - 64
+        return n
+
     coordinates = {(r, c): rows[ri][ci] for ri, r in enumerate(layout['rows']) for ci, c in enumerate(layout['columns'])}
     spans, covered = {}, set()
     for merge in layout['merges']:
-        a, b = merge.split(':')
-        ca, ra = re.fullmatch(r'([A-Z]+)(\d+)', a).groups()
-        cb, rb = re.fullmatch(r'([A-Z]+)(\d+)', b).groups()
-        def col(s):
-            n = 0
-            for letter in s:
-                n = n * 26 + ord(letter) - 64
-            return n
-        members = {(r, c) for r in range(int(ra), int(rb) + 1) for c in range(col(ca), col(cb) + 1)}
-        anchor = (int(ra), col(ca))
-        if not members <= coordinates.keys() or any(coordinates[m] for m in members - {anchor}):
+        if ':' not in merge:
+            continue
+        a, b = merge.split(':', 1)
+        ma, mb = re.fullmatch(r'([A-Z]+)(\d+)', a), re.fullmatch(r'([A-Z]+)(\d+)', b)
+        if not ma or not mb:
             return literal_dimensions(text)
-        spans[anchor] = (int(rb) - int(ra) + 1, col(cb) - col(ca) + 1)
-        covered.update(members - {anchor})
+        ca, ra = ma.groups()
+        cb, rb = mb.groups()
+        r1, r2 = int(ra), int(rb)
+        c1, c2 = _col(ca), _col(cb)
+        kept_rows = [r for r in layout['rows'] if r1 <= r <= r2]
+        kept_cols = [c for c in layout['columns'] if c1 <= c <= c2]
+        if not kept_rows or not kept_cols:
+            continue  # Merge lies entirely in skipped empty rows/columns.
+        anchor = (r1, c1)
+        if anchor not in coordinates:
+            return literal_dimensions(text)
+        members = {(r, c) for r in kept_rows for c in kept_cols}
+        if anchor in covered or (members - {anchor}) & covered:
+            return literal_dimensions(text)
+        if any(coordinates[m] for m in members - {anchor}):
+            return literal_dimensions(text)
+        if len(kept_rows) > 1 or len(kept_cols) > 1:
+            spans[anchor] = (len(kept_rows), len(kept_cols))
+            covered.update(members - {anchor})
+    if not spans and layout.get('header_rows', 1) != 0:
+        return literal_dimensions(text)
     output = ['<table>']
     for ri, r in enumerate(layout['rows']):
         cells = []

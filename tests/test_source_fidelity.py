@@ -321,6 +321,31 @@ class SourceFidelityTests(unittest.TestCase):
         self.assertIn("590*550*1750MM", result)
         self.assertNotIn(r"590\*550\*1750MM", result)
 
+    def test_merged_sheet_keeps_html_spans_when_empty_continuation_rows_are_skipped(self) -> None:
+        source = "\n".join([
+            "| 一级分类 | 产品名称 |",
+            "| --- | --- |",
+            "| 两相卧螺离心机 LW系列 | LW150 |",
+            "|  | LW250 |",
+            "|  | LW300 |",
+            "| 三相卧螺离心机 LWS系列 |  |",
+            "| 油田专用离心机 | / |",
+        ])
+        layout = {
+            "rows": [1, 2, 3, 4, 5, 7],  # row 6 (A5:A6) and row 8 (A7:A8) were blank and skipped
+            "columns": [1, 2],
+            "merges": ["A2:A4", "A5:A6", "A7:A8", "B7:B8"],
+            "header_rows": 1,
+        }
+
+        result = merged_sheet_table(source, layout)
+
+        self.assertTrue(result.startswith("<table>"))
+        self.assertIn('<td rowspan="3">两相卧螺离心机 LW系列</td>', result)
+        self.assertIn("<td>LW250</td>", result)
+        self.assertIn("<td>三相卧螺离心机 LWS系列</td>", result)
+        self.assertIn("<td>油田专用离心机</td>", result)
+
 
 if __name__ == "__main__":
     unittest.main()
