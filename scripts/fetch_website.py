@@ -129,8 +129,8 @@ class PageParser(HTMLParser):
         if semantic_skip:
             self.skip += 1
         if tag == "img" and not self.skip:
-            # Lazy-loading themes keep the real address in data-src.
-            src = values.get("data-src") or values.get("data-lazy-src") or values.get("src") or ""
+            # Lazy-loading themes keep the real address in data-src / data-lazy-src / data-original.
+            src = values.get("data-src") or values.get("data-lazy-src") or values.get("data-original") or values.get("src") or ""
             if src and not src.startswith("data:"):
                 # Inside an open paragraph or table the picture belongs to it; otherwise to the text before it.
                 position = len(self.blocks) if (self.current is not None or self.table_depth) else len(self.blocks) - 1

@@ -377,6 +377,50 @@ class ScriptBuiltSiteTests(unittest.TestCase):
         self.assertFalse(website.public_host("192.168.1.8"))
         self.assertTrue(website.public_host("www.example.com"))
 
+    def test_parse_html_reads_data_original_for_lazy_images(self) -> None:
+        html_bytes = (
+            b'<html><body><p>Product</p>'
+            b'<img src="data:image/svg+xml,%3Csvg%3E%3C/svg%3E" data-original="https://example.com/a.webp" alt="A">'
+            b'</body></html>'
+        )
+        parser, _, _ = website.parse_html(html_bytes)
+        self.assertEqual(len(parser.images), 1)
+        self.assertEqual(parser.images[0][1], "https://example.com/a.webp")
+
+    def test_kb_state_saves_restores_and_self_heals_website_picture_assets(self) -> None:
+        import kb_state
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run1, vault, run2 = root / "run1", root / "vault", root / "run2"
+            b1 = run1 / "04_知识库构建"
+            (b1 / "website").mkdir(parents=True)
+            (b1 / "assets").mkdir(parents=True)
+            (b1 / "assets" / "img-web01.webp").write_bytes(b"WEBP1")
+            (b1 / "website" / "pictures.json").write_text(
+                json.dumps({"web-1": [{"id": "img-web01.webp", "alt": "A", "section": 1}]}),
+                encoding="utf-8",
+            )
+            kb_state.save(run1, vault)
+            self.assertTrue((vault / kb_state.STATE / "extracted-assets" / "img-web01.webp").is_file())
+
+            # Normal restore into a fresh run recovers website asset from extracted-assets.
+            kb_state.restore(run2, vault)
+            self.assertTrue((run2 / "04_知识库构建" / "assets" / "img-web01.webp").is_file())
+
+            # Legacy vault self-heal: extracted-assets lacks the file, but 90_素材 + picture-names.json has it.
+            (vault / kb_state.STATE / "extracted-assets" / "img-web01.webp").unlink()
+            media_file = vault / "03_正式知识" / "90_素材" / "官网图片" / "首页" / "官网-图1.webp"
+            media_file.parent.mkdir(parents=True, exist_ok=True)
+            media_file.write_bytes(b"WEBP1")
+            (vault / kb_state.STATE / "picture-names.json").write_text(
+                json.dumps({"img-web01.webp": {"file": "官网图片/首页/官网-图1.webp", "named_by": "rule"}}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            run3 = root / "run3"
+            kb_state.restore(run3, vault)
+            self.assertTrue((run3 / "04_知识库构建" / "assets" / "img-web01.webp").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

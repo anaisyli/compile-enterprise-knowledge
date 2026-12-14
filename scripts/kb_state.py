@@ -83,6 +83,23 @@ def referenced_assets(text_dir: Path) -> set[str]:
     return names
 
 
+def referenced_website_assets(pictures_json: Path) -> set[str]:
+    """Image filenames in 04_知识库构建/assets/ referenced by website/pictures.json."""
+    names: set[str] = set()
+    if not pictures_json.is_file():
+        return names
+    data = json_object(pictures_json)
+    if not data:
+        return names
+    for entries in data.values():
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if isinstance(entry, dict) and entry.get("id"):
+                names.add(str(entry["id"]))
+    return names
+
+
 def pairs(build: Path, vault: Path) -> list[tuple[Path, Path]]:
     """(file in the run folder, file in the vault) for every piece of state that exists on either side."""
     found = [(build / name, vault / STATE / name) for name in FILES]
@@ -91,8 +108,13 @@ def pairs(build: Path, vault: Path) -> list[tuple[Path, Path]]:
         for item in root.glob("*.json") if root.is_dir() else []:
             if item.name != "extract-status.json":
                 found.append((build / "package-text" / item.name, vault / STATE / "package-text" / item.name))
-    # Frozen PPT slide screenshots, PDF thumbnails and embedded images referenced by package-text.
-    asset_names = referenced_assets(build / "package-text") | referenced_assets(vault / STATE / "package-text")
+    # Frozen PPT slide screenshots, PDF thumbnails, embedded doc images, and downloaded website images.
+    asset_names = (
+        referenced_assets(build / "package-text")
+        | referenced_assets(vault / STATE / "package-text")
+        | referenced_website_assets(build / "website" / "pictures.json")
+        | referenced_website_assets(vault / WEBSITE / "pictures.json")
+    )
     vault_assets = vault / STATE / "extracted-assets"
     if vault_assets.is_dir():
         asset_names |= {p.name for p in vault_assets.iterdir() if p.is_file()}
@@ -448,6 +470,23 @@ def restore(run: Path, vault: Path) -> dict[str, Any]:
             print(f"[kb_state] 恢复 {stage}：检查 {len(items)} 项，更新 {stage_copied} 项", flush=True)
     copied += merge_pages(vault / WEBSITE / "pages.json", build / "website" / "pages.json")
     copied += merge_extract_status(vault / STATE / "package-text" / "extract-status.json", build / "package-text" / "extract-status.json")
+    # Self-heal legacy vaults whose website images were published into 90_素材 before extracted-assets tracked them.
+    web_assets = referenced_website_assets(build / "website" / "pictures.json") | referenced_website_assets(vault / WEBSITE / "pictures.json")
+    if web_assets:
+        pic_names = json_object(vault / STATE / "picture-names.json") or {}
+        media_root = vault / "03_正式知识" / "90_素材"
+        for name in sorted(web_assets):
+            target_asset = build / "assets" / name
+            if target_asset.is_file():
+                continue
+            entry = pic_names.get(name)
+            rel_file = entry.get("file") if isinstance(entry, dict) else ""
+            if rel_file:
+                src_media = media_root / rel_file
+                if src_media.is_file():
+                    target_asset.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src_media, target_asset)
+                    copied += 1
     todo_path = build / "page-check/todo.jsonl"
     if todo_path.is_file():
         entries = load_jsonl(todo_path)
