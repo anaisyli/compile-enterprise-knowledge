@@ -11,6 +11,7 @@ import ntpath
 import os
 import re
 import sys
+import urllib.parse
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from typing import Any, Iterable
@@ -655,6 +656,38 @@ def normalize_file_decisions(config: dict[str, Any]) -> dict[str, Any]:
     return config
 
 
+def _extract_root_domain(url: str) -> str:
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    parsed = urllib.parse.urlparse(raw if "://" in raw else f"https://{raw}")
+    host = (parsed.hostname or "").strip().lower().removeprefix("www.")
+    return host if "." in host else ""
+
+
+def _derive_own_identity(config: dict[str, Any]) -> None:
+    """Ensure company name and configured website domains are always present in own_terms/own_domains."""
+    company = (config.get("company") or "").strip()
+    if company:
+        existing_terms = {str(t).strip().casefold() for t in config["own_terms"] if str(t).strip()}
+        if company.casefold() not in existing_terms:
+            config["own_terms"].append(company)
+    urls: list[str] = []
+    if isinstance(config.get("website"), str) and config["website"].strip():
+        urls.append(config["website"])
+    for entry in config.get("websites") or []:
+        if isinstance(entry, dict) and isinstance(entry.get("url"), str) and entry["url"].strip():
+            urls.append(entry["url"])
+        elif isinstance(entry, str) and entry.strip():
+            urls.append(entry)
+    existing_domains = {str(d).strip().casefold().removeprefix("www.") for d in config["own_domains"] if str(d).strip()}
+    for url in urls:
+        host = _extract_root_domain(url)
+        if host and host not in existing_domains:
+            config["own_domains"].append(host)
+            existing_domains.add(host)
+
+
 def load_config(path: Path | None) -> dict[str, Any]:
     config = load_json(path) if path else {}
     if not isinstance(config, dict):
@@ -666,6 +699,7 @@ def load_config(path: Path | None) -> dict[str, Any]:
     config.setdefault("client_answers", {})
     config.setdefault("company", "")
     config.setdefault("drive_mappings", {})
+    _derive_own_identity(config)
     return normalize_file_decisions(config)
 
 

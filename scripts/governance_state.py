@@ -213,7 +213,7 @@ def overlay(build: Path, records: dict[str, list[dict[str, Any]]], state: dict[s
             for key in [k for k in known if k not in {k for k, _ in current}]:
                 del known[key]
             if fresh and item["status"] in {"closed", "risk_retained", "answered"} and item.get("decided_members"):
-                trigger_sample = known[fresh[0]]["text"][:60] if fresh[0] in known else fresh[0]
+                trigger_sample = _plain_snippet(known[fresh[0]]["text"] if fresh[0] in known else fresh[0], 60)
                 # Rule-aware reopen: a project-wide risk-retained rule absorbs same-class additions without reopening.
                 if item["status"] == "risk_retained" and (item.get("rule_scope") == "project" or kind_of(record) in RETAINED_BY_DEFAULT):
                     for key in fresh:
@@ -891,6 +891,37 @@ def close_resolved_members(
         if (build / "governance.json").is_file():
             rewrite(build, state)
     return {"closed_members": closed_members, "closed_groups": closed_groups}
+
+
+def _plain_snippet(text: str, limit: int = 60) -> str:
+    """Strip Obsidian wikilink brackets before truncating so audit notes never leave unclosed [[...]."""
+    def _unwrap(match: re.Match[str]) -> str:
+        inner = match.group(1)
+        parts = re.split(r"\\?\|", inner, maxsplit=1)
+        if len(parts) == 2 and parts[1].strip():
+            return parts[1].strip()
+        return parts[0].split("#", 1)[0].split("/")[-1].strip()
+
+    cleaned = re.sub(r"!?\[\[([^\]]+)\]\]", _unwrap, text or "")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned if len(cleaned) <= limit else cleaned[:limit] + "…"
+
+
+def _require_not_express(build: Path, action: str) -> None:
+    """Block customer/internal webpage export commands while express_mode is active."""
+    for cfg_path in (build / "kb-config.json", build.parent / "kb-config.json"):
+        if not cfg_path.is_file():
+            continue
+        try:
+            cfg = load_json(cfg_path)
+        except Exception:
+            continue
+        if isinstance(cfg, dict) and cfg.get("express_mode"):
+            raise SystemExit(
+                f"当前项目为极速版（express_mode: true），禁止执行 {action}；"
+                "极速版一律不生成确认网页、不将 CUS 标为已导出。如需生成确认页，请先运行 kb_next.py resume-full 切回完整版。"
+            )
+        break
 
 
 def sync(build: Path, vault: Path) -> dict[str, Any]:
@@ -2116,6 +2147,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "apply-terms":
         result = apply_terms(build, load_json(Path(args.decisions)))
     elif args.command == "review":
+        if args.webpage_json:
+            _require_not_express(build, "review --webpage-json")
         result = {"review": str(review(build)), "template": str(build / "governance-decisions-template.json")}
         if args.webpage_json:
             target = None if args.webpage_json == "__DEFAULT__" else Path(args.webpage_json).resolve()
@@ -2131,6 +2164,7 @@ def main(argv: list[str] | None = None) -> int:
         result = flag_value(build, args.page, args.section, args.value, args.question, args.row, args.column,
                             Path(args.vault).resolve() if args.vault else None)
     elif args.command == "cus-export":
+        _require_not_express(build, "cus-export")
         if args.batch:
             state = load_state(build)
             if args.batch not in state["cus_batches"]:
@@ -2152,6 +2186,7 @@ def main(argv: list[str] | None = None) -> int:
         w_path = Path(args.withdrawals).resolve() if args.withdrawals else None
         result = sync_review(build, q_path, w_path, dry_run=args.dry_run)
     else:
+        _require_not_express(build, "cus-sent")
         result = cus_sent(build, args.batch)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 1 if isinstance(result, dict) and result.get("problems") else 0

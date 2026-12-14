@@ -987,6 +987,28 @@ class StateTests(unittest.TestCase):
         self.assertIn("media:企业素材", keys)
         self.assertEqual(keys["media:企业素材"]["row"][1], "1 个")
 
+    def test_express_mode_blocks_webpage_and_cus_export(self) -> None:
+        run_dir = self.build / "express_run"
+        bdir = run_dir / "04_知识库构建"
+        bdir.mkdir(parents=True)
+        write_json(bdir / "kb-config.json", {"project_id": "P-999", "express_mode": True})
+        write_json(bdir / "governance.json", {"CUS": [], "MAT": [], "ANM": []})
+        with self.assertRaisesRegex(SystemExit, "极速版"):
+            gs.main(["cus-export", "--out", str(run_dir)])
+        with self.assertRaisesRegex(SystemExit, "极速版"):
+            gs.main(["cus-sent", "--out", str(run_dir), "--batch", "B-1"])
+        with self.assertRaisesRegex(SystemExit, "极速版"):
+            gs.main(["review", "--out", str(run_dir), "--webpage-json"])
+        # Plain review (minimal checklist without webpage export) remains allowed.
+        self.assertEqual(gs.main(["review", "--out", str(run_dir)]), 0)
+
+    def test_plain_snippet_strips_wikilinks_before_truncation(self) -> None:
+        raw = "[[02_源资料/10_净化原文/官网页面/新闻/新闻-How Can African Cities Reduce Water Loss Caused by Aging Pipeline Networks|新闻-How Can African Cities Reduce Water Loss Caused by Aging Pipeline Networks]]"
+        out = gs._plain_snippet(raw, 60)
+        self.assertNotIn("[[", out)
+        self.assertNotIn("]]", out)
+        self.assertTrue(out.endswith("…"))
+
 
 if __name__ == "__main__":
     unittest.main()

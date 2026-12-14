@@ -151,6 +151,41 @@ class TestCanonicalPath(unittest.TestCase):
             "file:///%5C%5Cfileserver/share/%E4%B8%AD%E6%96%87%20%E8%B5%84%E6%96%99/a.pdf",
         )
 
+    def test_check_links_flags_missing_original_links(self) -> None:
+        from kb_relink import check_links
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "P-001_测试知识库"
+            local_ok = vault / "02_源资料" / "10_净化原文" / "公司介绍" / "公司介绍-正常.md"
+            local_miss = vault / "02_源资料" / "10_净化原文" / "公司介绍" / "公司介绍-缺链.md"
+            web_page = vault / "02_源资料" / "10_净化原文" / "官网页面" / "公司与服务" / "官网-首页.md"
+            dummy_orig = Path(tmp) / "orig.docx"
+            dummy_orig.write_text("x", encoding="utf-8")
+            for p in (local_ok, local_miss, web_page):
+                p.parent.mkdir(parents=True, exist_ok=True)
+            local_ok.write_text(f"> - 原文件：[打开原件]({dummy_orig.as_uri()})；在初筛包里\n", encoding="utf-8")
+            local_miss.write_text("> - 原文件：在初筛包 `02_初筛记录` 里\n", encoding="utf-8")
+            web_page.write_text("> **来源**：官网页面\n", encoding="utf-8")
+
+            report = check_links(vault)
+            self.assertEqual(report["broken"], 0)
+            self.assertEqual(report["missing_originals"], 1)
+            self.assertTrue(any("公司介绍-缺链.md" in e for e in report["examples"]))
+
+    def test_load_config_derives_own_terms_and_domains(self) -> None:
+        from kb_common import load_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "kb-config.json"
+            cfg_path.write_text(json.dumps({
+                "company": "旺实",
+                "website": "https://www.wanshistone.net/",
+                "websites": [{"url": "https://wanshistone.net/en", "role": "primary"}],
+            }, ensure_ascii=False), encoding="utf-8")
+            cfg = load_config(cfg_path)
+            self.assertIn("旺实", cfg["own_terms"])
+            self.assertEqual(cfg["own_domains"], ["wanshistone.net"])
+
 
 if __name__ == "__main__":
     unittest.main()

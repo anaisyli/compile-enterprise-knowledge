@@ -280,7 +280,7 @@ def main() -> int:
     if args.check:
         report = check_links(vault)
         print(json.dumps(report, ensure_ascii=False, indent=2))
-        return 1 if report["broken"] or report["wiki_broken"] else 0
+        return 1 if report["broken"] or report["wiki_broken"] or report.get("missing_originals") else 0
     if not args.package:
         parser.error("要指定 --package（初筛包现在的位置），只检查链接时用 --check")
     packages = expand_packages(args.package)
@@ -326,10 +326,16 @@ def check_links(vault: Path) -> dict[str, Any]:
     exists_cache: dict[str, bool] = {}
     wiki_path_cache: dict[str, bool] = {}
     vault_prefix = f"{vault.name}/"
-    files = broken = wiki = wiki_broken = 0
+    files = broken = wiki = wiki_broken = missing_originals = 0
     examples: list[str] = []
     for key, page in md_pages:
         text = page.read_text(encoding="utf-8", errors="replace")
+        if key.startswith("02_源资料/10_净化原文/") and "/官网页面/" not in key:
+            orig_match = re.search(r"(?m)^> - 原文件：(.+)$", text)
+            if orig_match and "[打开原件](file://" not in orig_match.group(1):
+                missing_originals += 1
+                if len(examples) < 10:
+                    examples.append(f"{key} → 缺少[打开原件]链接")
         for match in FILE_LINK.finditer(text):
             files += 1
             target_path = link_path(match.group(0))
@@ -357,7 +363,8 @@ def check_links(vault: Path) -> dict[str, Any]:
                     wiki_broken += 1
                     if len(examples) < 10:
                         examples.append(f"{key} → [[{target}]]")
-    return {"file_links": files, "broken": broken, "wiki_links": wiki, "wiki_broken": wiki_broken, "examples": examples}
+    return {"file_links": files, "broken": broken, "missing_originals": missing_originals,
+            "wiki_links": wiki, "wiki_broken": wiki_broken, "examples": examples}
 
 
 if __name__ == "__main__":

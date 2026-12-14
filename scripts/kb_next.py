@@ -996,7 +996,9 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
             },
             "instruction": (
                 "按 SKILL.md 消化待办。资料去向或抽块结构变化时完整重跑，只改筛查或审核状态时用 --from guard。"
-                + ("极速版不生成内部决策网页和客户确认网页；消化完后用 governance_state.py review 生成极简清单，"
+                + ("极速版不生成内部决策网页和客户确认网页，但照常把已发现、能处理的 MAT/ANM 全部处理掉"
+                   "（①–⑨ 都要做，包括 ⑥ 规则删得多的资料）；真处理不了的留在台账里，不挡发布。"
+                   "消化完后用 governance_state.py review 生成极简清单，"
                    "再运行 kb_next.py mark-stage4 --out <运行目录>，按阶段 1 商定节奏继续阶段 5。"
                    if express else
                    "然后同时导出并生成两份离线 HTML 网页（有对应事项才生成，知识库 `<知识库>/05_数据与审核/10_确认网页与反馈/` 里只存两份网页和回传反馈；输入 JSON、验收截图、构建报告、旧版本都放本机运行目录的 `webpage-work/`）："
@@ -1167,6 +1169,18 @@ def main() -> int:
                 raise SystemExit(f"找不到 {label} 指向的网页文件：{raw_p}，请先生成后再标记阶段 4 完成。")
         build = out / BUILD_DIRECTORY
         build.mkdir(parents=True, exist_ok=True)
+        m4_ckpt = build / PIPELINE_CHECKPOINT
+        m4_prev = (load_json(m4_ckpt).get("config_path") or "") if m4_ckpt.is_file() else ""
+        m4_cfg_path = next((p for p in (build / "kb-config.json", out / "kb-config.json",
+                                        *( [Path(m4_prev)] if m4_prev else [] )) if p.is_file()), None)
+        m4_express = bool(m4_cfg_path and load_json(m4_cfg_path).get("express_mode"))
+        state_file, review_file = build / "governance-state.json", build / "governance-review.md"
+        # Express skips the webpages, not the digestion: prove the ledger was worked before Stage 5.
+        if m4_express and state_file.is_file() and (
+                not review_file.is_file() or review_file.stat().st_mtime < state_file.stat().st_mtime):
+            raise SystemExit("极速版也要先按 SKILL.md「处理这个项目的待办」把能处理的 MAT/ANM 处理掉，"
+                             "再运行 governance_state.py review --out <运行目录> 生成极简清单，然后才能标记阶段 4 完成。"
+                             "处理不了的留在台账里即可，不挡发布。")
         checkpoint = build / PIPELINE_CHECKPOINT
         payload = {"completed_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
                    "batch_id": load_json(checkpoint).get("batch_id") if checkpoint.is_file() else None,
