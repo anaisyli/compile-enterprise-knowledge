@@ -36,6 +36,19 @@ def read(path: Path, default: Any) -> Any:
     return load_json(path) if path.is_file() else default
 
 
+NOT_A_TASK = {"风险保留", "risk_retained", "已转 CUS"}  # used as is with ⚠, or moved to a CUS: not pending here
+
+
+def count_stages(header: list[str], rows: dict[str, list[str]]) -> dict[str, int]:
+    """governance_state.py writes stages with a batch suffix (已关闭（批次 B-20261201-4））: compare the base label."""
+    stage = header.index("当前阶段") if "当前阶段" in header else None
+    bases = [row[stage].split("（")[0].split(" → ")[0].strip() if stage is not None and stage < len(row) else ""
+             for row in rows.values()]
+    closed = sum(b in (CLOSED_STAGES - {SOLVED_STAGE}) | NOT_A_TASK for b in bases)
+    solved = sum(b == SOLVED_STAGE for b in bases)
+    return {"pending": len(rows) - closed - solved, "resolved": closed, "system_solved": solved}
+
+
 def token_fields(token: dict[str, Any]) -> tuple[str, int | None]:
     """(message, days_remaining). Callers that skip the probe pass {"ok": False, "message": "未检查"} without expiry."""
     expiry = token.get("expiry") or {}
@@ -88,10 +101,7 @@ def gather(run: Path, vault: Path | None) -> dict[str, Any]:
         ledger = vault / names[kind] if vault else build / "vault" / names[kind]
         if ledger.is_file():
             header, rows, _ = parse_ledger(ledger.read_text(encoding="utf-8"))
-            stage = header.index("当前阶段") if "当前阶段" in header else None
-            closed = sum(stage is not None and row[stage] in CLOSED_STAGES - {SOLVED_STAGE} for row in rows.values())
-            solved = sum(stage is not None and row[stage] == SOLVED_STAGE for row in rows.values())
-            ledger_counts[kind] = {"pending": len(rows) - closed - solved, "resolved": closed, "system_solved": solved}
+            ledger_counts[kind] = count_stages(header, rows)
     pictures = read(build / "pictures.json", {})
     media = read(build / "media.json", [])
     flagged_terms = {term.casefold() for block in load_jsonl(build / "blocks.jsonl")
@@ -395,10 +405,7 @@ def gather_ledgers_vault(vault: Path) -> tuple[dict[str, str], dict[str, dict[st
         ledger = vault / names[kind]
         if ledger.is_file():
             header, rows, _ = parse_ledger(ledger.read_text(encoding="utf-8", errors="replace"))
-            stage = header.index("当前阶段") if "当前阶段" in header else None
-            closed = sum(stage is not None and row[stage] in CLOSED_STAGES - {SOLVED_STAGE} for row in rows.values())
-            solved = sum(stage is not None and row[stage] == SOLVED_STAGE for row in rows.values())
-            ledger_counts[kind] = {"pending": len(rows) - closed - solved, "resolved": closed, "system_solved": solved}
+            ledger_counts[kind] = count_stages(header, rows)
         else:
             ledger_counts[kind] = {"pending": 0, "resolved": 0, "system_solved": 0}
     return names, ledger_counts

@@ -180,6 +180,14 @@ print(claim_id.claim_for_project(Path(sys.argv[2]), Path(sys.argv[3]), company="
             self.assertEqual(kb_status.token_fields({"ok": True, "expiry": {"message": "剩 30 天", "days_remaining": 30}}),
                              ("剩 30 天", 30))
 
+    def test_ledger_stages_with_batch_suffix_count_as_closed(self) -> None:
+        import kb_status
+        header = ["CUS ID", "要问客户什么", "涉及", "当前阶段"]
+        rows = {"1": ["1", "", "", "已关闭（批次 B-20261201-4）"], "2": ["2", "", "", "已发待答（批次 B-20261201-1）"],
+                "3": ["3", "", "", "risk_retained"], "4": ["4", "", "", "风险保留"], "5": ["5", "", "", "系统已解决，待确认"],
+                "6": ["6", "", "", "已答待核验（批次 B-20261201-1）"], "7": ["7", "", "", "已完成"]}
+        self.assertEqual(kb_status.count_stages(header, rows), {"pending": 2, "resolved": 4, "system_solved": 1})
+
     def test_screen_scan_auto_claims_once(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
