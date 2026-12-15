@@ -37,6 +37,9 @@ def read(path: Path, default: Any) -> Any:
 
 
 NOT_A_TASK = {"风险保留", "risk_retained", "已转 CUS"}  # used as is with ⚠, or moved to a CUS: not pending here
+CUS_AWAITING_STAGES = {"已发待答"}
+CUS_VERIFY_STAGES = {"已答待核验"}
+CUS_UNSENT_STAGES = {"待汇总", "已导出待发"}
 
 
 def count_stages(header: list[str], rows: dict[str, list[str]]) -> dict[str, int]:
@@ -44,9 +47,18 @@ def count_stages(header: list[str], rows: dict[str, list[str]]) -> dict[str, int
     stage = header.index("当前阶段") if "当前阶段" in header else None
     bases = [row[stage].split("（")[0].split(" → ")[0].strip() if stage is not None and stage < len(row) else ""
              for row in rows.values()]
-    closed = sum(b in (CLOSED_STAGES - {SOLVED_STAGE}) | NOT_A_TASK for b in bases)
+    closed_set = (CLOSED_STAGES - {SOLVED_STAGE}) | NOT_A_TASK
+    closed = sum(b in closed_set for b in bases)
     solved = sum(b == SOLVED_STAGE for b in bases)
-    return {"pending": len(rows) - closed - solved, "resolved": closed, "system_solved": solved}
+    open_bases = [b for b in bases if b not in closed_set and b != SOLVED_STAGE]
+    return {
+        "pending": len(open_bases),
+        "resolved": closed,
+        "system_solved": solved,
+        "awaiting_reply": sum(b in CUS_AWAITING_STAGES for b in open_bases),
+        "to_verify": sum(b in CUS_VERIFY_STAGES for b in open_bases),
+        "unsent": sum(b in CUS_UNSENT_STAGES for b in open_bases),
+    }
 
 
 def token_fields(token: dict[str, Any]) -> tuple[str, int | None]:

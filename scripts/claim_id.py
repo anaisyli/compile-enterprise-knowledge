@@ -181,6 +181,18 @@ def existing_vault_id(vault_root: Path | None, company: str, required_id: str = 
     return next(iter(hits), "")
 
 
+PROGRESS_DIR = "_进度"
+
+
+def default_progress_root(claim_root: str | Path | None, group: str = "") -> str:
+    """ADR-0004: _发号机 sits in the share root, so progress cards go to <共享盘>\\_进度\\<组> unless a run says
+    otherwise. batch-kb, single compile runs and the dashboard all use this one rule, so a new workspace
+    needs no extra setting and its cards are never written nowhere."""
+    if not claim_root:
+        return ""
+    return str(Path(claim_root).parent / PROGRESS_DIR / (str(group or "").strip() or "未分组"))
+
+
 def write_card(home: Path, pid: str, *, company: str, group: str = "", owner: str = "", website: str = "",
                raw_dirs: list[str] | None = None, progress_root: str = "", adopted: bool = False) -> Path:
     card = {
@@ -258,7 +270,7 @@ def _claim_locked(claim_root, record, company, group, owner, website, raw_dirs, 
         pid, note = claim(claim_root, wanted)
     try:
         write_card(home, pid, company=company, group=group, owner=owner, website=website, raw_dirs=raw_dirs,
-                   progress_root=progress_root, adopted=bool(adopted))
+                   progress_root=progress_root or default_progress_root(claim_root, group), adopted=bool(adopted))
     except OSError as exc:  # the number is spent; say which one so nobody reuses it by hand
         raise ClaimError(f"已领到 {pid}，但写不进项目卡 {home / CARD_NAME}：{exc}") from exc
     return {"project_id": pid, "reused": False, "adopted": bool(adopted), "note": note, "card": str(home / CARD_NAME)}
@@ -303,6 +315,7 @@ def adopt_vaults(claim_root: Path, vault_root: Path, *, group: str = "", progres
 
     The card goes beside the vault's screening input (run-info.json packages): inside a 02_初筛记录,
     or in the project folder for old 初筛包. Nothing is written without apply=True."""
+    progress_root = progress_root or default_progress_root(claim_root, group)
     rows = []
     for name in sorted(os.listdir(vault_root)):
         m = VAULT_NAME.match(name)

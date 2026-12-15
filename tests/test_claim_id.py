@@ -180,13 +180,25 @@ print(claim_id.claim_for_project(Path(sys.argv[2]), Path(sys.argv[3]), company="
             self.assertEqual(kb_status.token_fields({"ok": True, "expiry": {"message": "剩 30 天", "days_remaining": 30}}),
                              ("剩 30 天", 30))
 
+    def test_card_gets_default_progress_root_next_to_claim_machine(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            share = Path(tmp)
+            record = share / "SEO-Runs" / "甲" / "02_初筛记录"
+            claim_id.claim_for_project(share / "_发号机", record, company="甲", group="三组")
+            self.assertEqual(claim_id.read_card(record)["progress_root"], str(share / "_进度" / "三组"))
+            self.assertEqual(claim_id.default_progress_root("", "三组"), "")
+
     def test_ledger_stages_with_batch_suffix_count_as_closed(self) -> None:
         import kb_status
         header = ["CUS ID", "要问客户什么", "涉及", "当前阶段"]
         rows = {"1": ["1", "", "", "已关闭（批次 B-20261201-4）"], "2": ["2", "", "", "已发待答（批次 B-20261201-1）"],
                 "3": ["3", "", "", "risk_retained"], "4": ["4", "", "", "风险保留"], "5": ["5", "", "", "系统已解决，待确认"],
-                "6": ["6", "", "", "已答待核验（批次 B-20261201-1）"], "7": ["7", "", "", "已完成"]}
-        self.assertEqual(kb_status.count_stages(header, rows), {"pending": 2, "resolved": 4, "system_solved": 1})
+                "6": ["6", "", "", "已答待核验（批次 B-20261201-1）"], "7": ["7", "", "", "已完成"],
+                "8": ["8", "", "", "待汇总"]}
+        self.assertEqual(
+            kb_status.count_stages(header, rows),
+            {"pending": 3, "resolved": 4, "system_solved": 1, "awaiting_reply": 1, "to_verify": 1, "unsent": 1},
+        )
 
     def test_screen_scan_auto_claims_once(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
