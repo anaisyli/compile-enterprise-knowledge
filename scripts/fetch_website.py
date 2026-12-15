@@ -66,6 +66,62 @@ NOISE_PATH = re.compile(
     r"|(?:^|[/_\-])(?:privacy(?:[-_]?policy)?|statement|legal|disclaimer|terms(?:[-_]?of[-_]?(?:use|service))?|cookies?(?:[-_]?policy)?|sitemap|search)(?:$|[/_\-.])"
     r"|隐私|法律声明|免责声明|隐私声明|服务条款|全局搜索"
 )
+# Common language/locale first-segment path prefixes on multilingual sites (WPML, Polylang, Weglot, Shopify, AEM).
+LANG_CODES = {
+    "en", "zh", "cn", "tw", "hk", "fr", "es", "de", "ru", "ar", "pt", "it", "ja", "jp",
+    "ko", "kr", "vi", "vn", "th", "tr", "pl", "nl", "id", "ms", "hi", "bn", "ta", "te",
+    "ur", "sv", "da", "fi", "no", "nb", "cs", "hu", "ro", "uk", "el", "he", "fa", "bg",
+    "sk", "sr", "hr", "sl", "et", "lv", "lt", "ca", "eu", "gl", "ka", "kk", "uz", "az",
+    "hy", "mn", "my", "km", "lo", "ne", "si", "sw", "tl", "af", "sq", "be", "bs", "mk",
+}
+LANG_ALIASES = {"cn": "zh", "tw": "zh", "hk": "zh", "jp": "ja", "kr": "ko", "vn": "vi", "nb": "no"}
+LANG_LOCALE_RE = re.compile(r"^([a-z]{2})(?:[-_]([a-z]{2,4}))?$", re.I)
+# "it" and "id" can collide with numeric item IDs like /id/12345; only treat as language when not purely numeric next.
+AMBIGUOUS_LANG_CODES = {"it", "id", "no"}
+
+
+def url_lang_prefix(url: str) -> tuple[str, str] | None:
+    """Return (raw_prefix_lower, base_lang) when the URL's first path segment is a language/locale prefix."""
+    segs = [s for s in urlparse(url).path.split("/") if s]
+    if not segs:
+        return None
+    head = segs[0].casefold()
+    m = LANG_LOCALE_RE.fullmatch(head)
+    if not m:
+        return None
+    code = m.group(1).casefold()
+    if code not in LANG_CODES:
+        return None
+    if head in AMBIGUOUS_LANG_CODES and len(segs) >= 2 and segs[1].isdigit():
+        return None
+    return head, LANG_ALIASES.get(code, code)
+
+
+def base_lang_from_html(html_lang: str, blocks: list[tuple[str, str]]) -> str | None:
+    """Infer the site's primary language code (e.g. 'en', 'zh') from <html lang> or homepage text."""
+    tag = (html_lang or "").strip().casefold()
+    if tag:
+        m = LANG_LOCALE_RE.match(tag.split(",")[0].strip())
+        if m and m.group(1).casefold() in LANG_CODES:
+            return LANG_ALIASES.get(m.group(1).casefold(), m.group(1).casefold())
+    sample = " ".join(text for _, text in blocks)[:4000]
+    if not sample:
+        return None
+    cjk = sum(1 for ch in sample if "\u4e00" <= ch <= "\u9fff")
+    return "zh" if cjk / max(len(sample), 1) > 0.12 else "en"
+
+
+def is_other_language(url: str, primary_lang: str | None) -> bool:
+    """True when URL is under a different language prefix than the site's primary language."""
+    if not primary_lang:
+        return False
+    found = url_lang_prefix(url)
+    if not found:
+        return False
+    _, lang = found
+    return lang != primary_lang
+
+
 # Product and company photos for the material folder; icons and sprites are too small to matter.
 PICTURE_EXTENSIONS = re.compile(r"(?i)\.(?:jpe?g|png|webp)$")
 PICTURE_MIN_BYTES = 15_000
@@ -109,6 +165,7 @@ class PageParser(HTMLParser):
         self.blocks: list[tuple[str, str]] = []
         self.links: list[str] = []
         self.title = ""
+        self.html_lang = ""
         self.in_title = False
         self.stack: list[tuple[str, bool]] = []
         self.table_depth = 0
@@ -119,6 +176,8 @@ class PageParser(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
+        if tag == "html" and not self.html_lang:
+            self.html_lang = (values.get("lang") or values.get("xml:lang") or "").strip()
         # Navigation is often a div rather than a semantic <nav>. Do not interpret its labels
         # as product/company prose. Track the opening element, so a nested div cannot end a skip.
         semantic_skip = (tag in SKIP_TAGS or values.get("role") in {"navigation", "search"}
@@ -613,7 +672,7 @@ def website_alerts(report: dict[str, Any], usable: int, needs_browser: int) -> l
 
 def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]], max_pages: int, delay: float,
           pictures: dict[str, list[dict[str, Any]]] | None = None, renderer: PageRenderer | None = None,
-          auto_limit: bool = False) -> dict[str, Any]:
+          auto_limit: bool = False, primary_lang_only: bool = True) -> dict[str, Any]:
     hosts = allowed_hosts(config)
     aliases = load_aliases(store)
     picture_hosts = hosts | {a["host"] for a in aliases}
@@ -623,6 +682,7 @@ def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]],
         "hit_page_limit": False,
         "remaining_urls": 0,
         "blocked_by_robots": 0,
+        "skipped_other_lang": 0,
         "failed": [],
         "needs_browser": [],
         "pictures": 0,
@@ -637,10 +697,6 @@ def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]],
     sites = list(config.get("websites", []))
     script_site = False
 
-    def wanted(candidate: str) -> bool:
-        return (in_scope(candidate, hosts, aliases) and not SKIP_EXTENSIONS.search(urlparse(candidate).path)
-                and not NOISE_PATH.search(candidate))
-
     for idx, site in enumerate(sites):
         base = site["url"]
         if report["fetched"] >= max_pages:
@@ -648,19 +704,39 @@ def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]],
             continue
         robots = read_robots(base)
         listed = sitemap_urls(base, robots) if robots else []
+        primary_lang = (url_lang_prefix(base) or (None, None))[1] if primary_lang_only else None
+        skipped_lang_keys: set[str] = set()
+
+        def wanted(candidate: str, count_skip: bool = False) -> bool:
+            if not (in_scope(candidate, hosts, aliases) and not SKIP_EXTENSIONS.search(urlparse(candidate).path)
+                    and not NOISE_PATH.search(candidate)):
+                return False
+            if primary_lang_only and is_other_language(candidate, primary_lang):
+                if count_skip:
+                    ckey = normalize_crawl_url(candidate, base).rstrip("/")
+                    if ckey not in skipped_lang_keys:
+                        skipped_lang_keys.add(ckey)
+                        report["skipped_other_lang"] += 1
+                return False
+            return True
+
+        def apply_auto_limit() -> None:
+            nonlocal max_pages
+            if auto_limit and listed:
+                # Size the limit to primary-language, non-noise sitemap pages so large catalogues are not cut at 150.
+                wanted_listed = len({normalize_crawl_url(u, base).rstrip("/") for u in listed if wanted(u, count_skip=True)})
+                report["sitemap_pages"] = report.get("sitemap_pages", 0) + wanted_listed
+                max_pages = min(AUTO_MAX_PAGES, max(max_pages, report["sitemap_pages"] + 30))
+                report["max_pages"] = max_pages
+
+        auto_limit_applied = False
         queue = [base] + listed
-        if auto_limit and listed:
-            # Size the limit to what the site says it has, so large catalogues are not cut at 150.
-            wanted_listed = len({normalize_crawl_url(u, base).rstrip("/") for u in listed})
-            report["sitemap_pages"] = report.get("sitemap_pages", 0) + wanted_listed
-            max_pages = min(AUTO_MAX_PAGES, max(max_pages, report["sitemap_pages"] + 30))
-            report["max_pages"] = max_pages
         seen: set[str] = set()
         first = True
         while queue and report["fetched"] < max_pages:
             url = normalize_crawl_url(queue.pop(0), base)
             key = url.rstrip("/")
-            if key in seen or not wanted(url):
+            if key in seen or not wanted(url, count_skip=not first):
                 continue
             seen.add(key)
             if robots and not robots.can_fetch(USER_AGENT, url):
@@ -670,6 +746,9 @@ def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]],
                 raw, kind = fetch(url)
             except (HTTPError, URLError, OSError, TimeoutError) as exc:
                 report["failed"].append({"url": url, "error": str(exc)[:120]})
+                if first and not auto_limit_applied:
+                    apply_auto_limit()
+                    auto_limit_applied = True
                 first = False
                 continue
             final = normalize_crawl_url(_FINAL_URLS.pop(url, url), base)
@@ -691,10 +770,19 @@ def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]],
                     continue
                 seen.add(final.rstrip("/"))
                 url = final
+            was_first = first
             first = False
             if "html" not in kind.casefold():
+                if was_first and not auto_limit_applied:
+                    apply_auto_limit()
+                    auto_limit_applied = True
                 continue
             parser, script_built, dropped = parse_html(raw)
+            if was_first and primary_lang_only and not primary_lang:
+                primary_lang = (url_lang_prefix(url) or (None, None))[1] or base_lang_from_html(parser.html_lang, parser.blocks)
+            if was_first and not auto_limit_applied:
+                apply_auto_limit()
+                auto_limit_applied = True
             report["settings_dropped"] += dropped
             if script_built:
                 report["script_built_pages"] += 1
@@ -999,6 +1087,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-pictures", action="store_true", help="Read the text only, without the site's photos")
     parser.add_argument("--no-render", action="store_true",
                         help="Never re-read script-built pages with a browser or Jina Reader (kb-config: website_render: never)")
+    parser.add_argument("--all-languages", action="store_true",
+                        help="Crawl all language copies instead of only the website's primary language (kb-config: website_all_languages: true)")
     args = parser.parse_args()
     if args.import_snapshot and args.browser_capture:
         parser.error("--import-snapshot 和 --browser-capture 不能同时使用")
@@ -1042,13 +1132,14 @@ def main() -> int:
         pictures = load_json(picture_index) if picture_index.is_file() else {}
         effective_max_pages = _resolve_max_pages(args.max_pages, config)
         explicit_limit = effective_max_pages != DEFAULT_MAX_PAGES or args.max_pages is not None \
-            or config.get("website_max_pages") not in (None, "")
+            or config.get("website_max_pages") not in (None, "", 0)
+        all_languages = bool(args.all_languages or config.get("website_all_languages"))
         render_off = args.no_render or str(config.get("website_render", "auto")).casefold() == "never"
         renderer = None if render_off else PageRenderer(allow_jina=config.get("website_jina", True) is not False,
                                                         delay=args.delay)
         try:
             report = crawl(config, store, pages, effective_max_pages, args.delay, None if args.no_pictures else pictures,
-                           renderer, auto_limit=not explicit_limit)
+                           renderer, auto_limit=not explicit_limit, primary_lang_only=not all_languages)
         finally:
             if renderer is not None:
                 renderer.close()

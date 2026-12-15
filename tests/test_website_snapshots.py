@@ -371,6 +371,44 @@ class ScriptBuiltSiteTests(unittest.TestCase):
         self.assertEqual(report["sitemap_pages"], 200)
         self.assertEqual(report["max_pages"], 230)
 
+    def test_primary_language_only_skips_other_languages_and_sizes_auto_limit(self) -> None:
+        from unittest import mock
+
+        home_html = (
+            b'<html lang="en-US"><body><h1>Industrial Valves</h1>'
+            b'<a href="/products/gate">Gate</a>'
+            b'<a href="/fr/products/gate">FR</a>'
+            b'<a href="/zh-cn/products/gate">ZH</a>'
+            b'<a href="/id/12345">Numeric ID</a>'
+            b'<a href="/id/products/gate">Indonesian</a>'
+            b'</body></html>'
+        )
+        page_html = b'<html lang="en-US"><body><p>Valve technical specifications and pressure ratings.</p></body></html>'
+        listed = [
+            "https://old.example.com/products/gate",
+            "https://old.example.com/es/products/gate",
+            "https://old.example.com/de/products/gate",
+            "https://old.example.com/ru/products/gate",
+        ]
+
+        def fake_fetch(url: str) -> tuple[bytes, str]:
+            return (home_html if url.rstrip("/") == "https://old.example.com" else page_html), "text/html"
+
+        pages: dict = {}
+        with mock.patch.object(website, "read_robots", return_value=mock.Mock(can_fetch=lambda *a: True)), \
+             mock.patch.object(website, "sitemap_urls", return_value=listed), \
+             mock.patch.object(website, "fetch", side_effect=fake_fetch):
+            report = website.crawl(self.config, self.store, pages, max_pages=150, delay=0, auto_limit=True)
+        fetched_urls = {p["url"] for p in pages.values()}
+        self.assertIn("https://old.example.com/products/gate", fetched_urls)
+        self.assertIn("https://old.example.com/id/12345", fetched_urls)
+        for bad in ("/fr/", "/zh-cn/", "/es/", "/de/", "/ru/", "/id/products/"):
+            self.assertFalse(any(bad in u for u in fetched_urls), f"should skip {bad}: {fetched_urls}")
+        self.assertEqual(report["sitemap_pages"], 1)
+        self.assertEqual(report["skipped_other_lang"], 6)
+        self.assertTrue(website.is_other_language("https://old.example.com/en/about", "zh"))
+        self.assertFalse(website.is_other_language("https://old.example.com/zh-cn/about", "zh"))
+
     def test_outside_reader_never_gets_local_addresses(self) -> None:
         self.assertFalse(website.public_host("127.0.0.1"))
         self.assertFalse(website.public_host("localhost"))
