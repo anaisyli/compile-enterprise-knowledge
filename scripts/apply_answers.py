@@ -373,6 +373,24 @@ def cleanup_denied_caches(build: Path, denied_items: set[str], *, dry_run: bool 
     return {"items": sorted(denied_items), "removed_files": removed_files, "removed_page_checks": removed_page_checks}
 
 
+APPLIED_FEEDBACK = "applied-feedback.jsonl"
+
+
+def record_applied_feedback(build: Path, answers_path: Path) -> None:
+    """ADR-0004: remember which reply files were applied (by sha256), so the dashboard can tell a new
+    client reply from one already applied. Only real runs write it; kb_state carries it into the vault."""
+    try:
+        digest = sha256_file(answers_path)
+        kept = load_jsonl(build / APPLIED_FEEDBACK)
+        if any(row.get("sha256") == digest for row in kept):
+            return
+        kept.append({"file": answers_path.name, "sha256": digest, "path": str(answers_path),
+                     "applied_at": datetime.now().isoformat(timespec="seconds")})
+        write_jsonl(build / APPLIED_FEEDBACK, kept)
+    except OSError as exc:
+        print(f"提示：已回填清单写不进去（{exc}），不影响回填；看板会继续把这份回传当成未处理。", file=sys.stderr)
+
+
 def main() -> int:
     args = parse_args()
     if not run_lock(Path(args.out).resolve(), "apply_answers.py"):
@@ -698,6 +716,7 @@ def main() -> int:
             fresh = [n for n in notes if (n.get("id"), n.get("answer"), n.get("note")) not in seen]
             if fresh:
                 write_jsonl(build / "client-notes.jsonl", kept + fresh)
+        record_applied_feedback(build, answers_path)
     print(json.dumps({
         "dry_run": bool(args.dry_run),
         "applied": len(applied),

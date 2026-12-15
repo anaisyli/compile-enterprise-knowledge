@@ -692,8 +692,17 @@ def main() -> int:
     write_json(receipt_path, {"generated_by": f"compile-enterprise-knowledge {SKILL_VERSION}", "published_at": stamp,
                               "build_stage": build_stage, "build_id": checkpoint.get("build_id"),
                               "hash_mode": HASH_MODE, "files": written})
-    subprocess.run([sys.executable, str(Path(__file__).with_name("kb_status.py")), "--out", str(run), "--vault", str(vault)],
-                   capture_output=True, env={**os.environ, LOCK_HOLDER: str(os.getpid())})
+    status_run = subprocess.run([sys.executable, str(Path(__file__).with_name("kb_status.py")), "--out", str(run), "--vault", str(vault)],
+                                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                env={**os.environ, LOCK_HOLDER: str(os.getpid())})
+    # The overview, kb-summary.json and the progress card come from this step; never fail the publish, but say so.
+    status_notes = [line.strip() for line in (status_run.stderr or "").splitlines() if line.strip().startswith("提示：")]
+    if status_run.returncode:
+        tail = (status_run.stderr or status_run.stdout or "").strip().splitlines()[-1:] or [f"退出码 {status_run.returncode}"]
+        status_notes.append(f"提示：发布后刷新总览/摘要/进度卡失败（{tail[0]}），知识库已发布，治理看板可能看不到这次发布。")
+    for note in status_notes:
+        print(note, file=sys.stderr)
+    warnings += status_notes
     from kb_relink import attach_csv_open_links, keep_receipt
     csv_changed = attach_csv_open_links(vault, False)
     if csv_changed:

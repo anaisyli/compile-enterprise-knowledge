@@ -168,6 +168,18 @@ print(claim_id.claim_for_project(Path(sys.argv[2]), Path(sys.argv[3]), company="
             self.assertEqual((data["mode"], data["unread_pages"], data["broken_links"], data["group"]), ("极速版", 2, 2, "测试组"))
             self.assertTrue((state / "kb-summary.json").is_file())
 
+    def test_post_publish_status_without_token_probe(self) -> None:
+        """publish_vault -> kb_status passes {"ok": False, "message": "未检查"} (no expiry); that used to
+        raise KeyError, so kb-summary.json and the 已发布 progress card were never written."""
+        import kb_status
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "P-001_甲公司知识库"
+            (vault / "05_数据与审核" / "70_构建状态").mkdir(parents=True)
+            vstate = kb_status.gather_vault(vault, "2026-12", token_info={"ok": False, "message": "未检查"})
+            self.assertEqual((vstate["token"], vstate["token_days"]), ("未检查", None))
+            self.assertEqual(kb_status.token_fields({"ok": True, "expiry": {"message": "剩 30 天", "days_remaining": 30}}),
+                             ("剩 30 天", 30))
+
     def test_screen_scan_auto_claims_once(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

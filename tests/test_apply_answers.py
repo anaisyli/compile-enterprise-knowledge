@@ -105,7 +105,15 @@ class FeedbackJsonTests(unittest.TestCase):
             output = json.loads(result.stdout)
             updated_config = json.loads(config.read_text(encoding="utf-8"))
             notes = [json.loads(line) for line in (build / "client-notes.jsonl").read_text(encoding="utf-8").splitlines()]
+            applied = [json.loads(line) for line in (build / "applied-feedback.jsonl").read_text(encoding="utf-8").splitlines()]
+            subprocess.run([
+                sys.executable, str(ROOT / "scripts" / "apply_answers.py"),
+                "--out", str(run), "--config", str(config), "--answers", str(feedback),
+            ], capture_output=True, text=True, encoding="utf-8", check=False)
+            applied_again = (build / "applied-feedback.jsonl").read_text(encoding="utf-8").splitlines()
 
+        self.assertEqual((applied[0]["file"], len(applied[0]["sha256"])), ("feedback.json", 64))
+        self.assertEqual(len(applied_again), 1)  # the same reply applied twice is listed once
         self.assertEqual(output["applied"], 1)
         self.assertEqual(updated_config["client_answers"]["doc1"], "drop")
         self.assertEqual(output["unclear"][0]["id"], "legacy-question-7")

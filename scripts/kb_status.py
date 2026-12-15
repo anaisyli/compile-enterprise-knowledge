@@ -36,6 +36,13 @@ def read(path: Path, default: Any) -> Any:
     return load_json(path) if path.is_file() else default
 
 
+def token_fields(token: dict[str, Any]) -> tuple[str, int | None]:
+    """(message, days_remaining). Callers that skip the probe pass {"ok": False, "message": "未检查"} without expiry."""
+    expiry = token.get("expiry") or {}
+    message = expiry.get("message") if token.get("ok") and expiry.get("message") else token.get("message", "")
+    return message, expiry.get("days_remaining")
+
+
 def external_summary(vault: Path | None) -> dict[str, Any] | None:
     if not vault:
         return None
@@ -114,8 +121,7 @@ def gather(run: Path, vault: Path | None) -> dict[str, Any]:
         "ledgers": read(build / "governance-summary.json", {}),
         "terms_to_review": len(load_jsonl(build / "review-queue.jsonl")),
         "cells": progress_of(run), "t3": "可发布" if passed else reason, "ocr": ocr, "reading": reading,
-        "token": token["expiry"]["message"] if token["ok"] else token["message"],
-        "token_days": token["expiry"].get("days_remaining"),
+        "token": token_fields(token)[0], "token_days": token_fields(token)[1],
         "website_pages": len(pages), "website_oldest": oldest,
         "website_stale": bool(oldest) and (date.today() - date.fromisoformat(oldest)).days > WEBSITE_STALE_DAYS,
         "last_publish": read(receipt, {}).get("published_at") if receipt else None,
@@ -522,8 +528,8 @@ def gather_vault(vault: Path, month: str, token_info: dict[str, Any] | None = No
         "links": check_links(vault),
         "index_exists": index_exists,
         "index_updated": index_updated,
-        "token": token["expiry"]["message"] if token["ok"] else token["message"],
-        "token_days": token["expiry"].get("days_remaining"),
+        "token": token_fields(token)[0],
+        "token_days": token_fields(token)[1],
     }
 
 
@@ -725,7 +731,7 @@ def run_batch_monthly(vault_root: Path, month: str, project_filters: list[str] |
 
     unmatched = [f for f in filters if f not in matched_filters]
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
-    token_msg = token_info["expiry"]["message"] if token_info["ok"] else token_info["message"]
+    token_msg = token_fields(token_info)[0]
     red_n = sum(1 for r in results if r["level"].startswith("🔴"))
     yellow_n = sum(1 for r in results if r["level"].startswith("🟡"))
     green_n = sum(1 for r in results if r["level"].startswith("🟢"))
@@ -872,7 +878,8 @@ def main() -> int:
             from claim_id import read_card
             from progress_card import single_build_card
             run_config = read(run / BUILD_DIRECTORY / "kb-config.json", {})
-            records = (summary_data or {}).get("records") or []
+            records = (summary_data or {}).get("records") or \
+                list((read(vault / "05_数据与审核/70_构建状态/run-info.json", {}) or {}).get("packages") or [])
             project_card = next((c for r in records if (c := read_card(Path(r)))), None)
             single_build_card(project_card, run_config, {"status": "已发布", "stage": "已发布", "vault": str(vault),
                                                          "record": records[0] if records else "", "run": str(run)})

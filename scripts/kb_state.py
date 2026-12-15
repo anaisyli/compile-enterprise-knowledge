@@ -31,6 +31,7 @@ LEGACY = {"02_源资料/20_MinerU按需提取": MINERU, "02_源资料/21_Reducto
 WEBSITE = "02_源资料/30_官网快照"
 FILES = [
     "kb-config.json", "run-info.json", "review-decisions.json", "governance-ids.json", "client-notes.jsonl",
+    "applied-feedback.jsonl",
     "cell-review/decisions.jsonl", "cell-review/sheet-columns.json", "cell-review/t3-audit.json",
     "page-check/plan.json", "page-check/todo.jsonl", "page-check/results.json", "page-check/sampling.json",
     "sample-decisions.json", "reviewed-pages.json",
