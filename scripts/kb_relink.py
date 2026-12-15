@@ -197,6 +197,31 @@ def record_place(vault: Path, pairs: dict[str, Path], dry_run: bool) -> None:
         project.write_text(text, encoding="utf-8", newline="\n")
 
 
+CSV_REL = "03_正式知识/90_素材/00_素材清单.csv"
+CSV_LINK_PAGES = ("03_正式知识/90_素材/00_素材索引.md", "01_工作台/00_知识库总览.md")
+CSV_WIKI_RE = re.compile(r"(\[\[[^\]\n]*00_素材清单\.csv[^\]\n]*\]\])(?:\s*（\[用表格软件打开\]\([^)]+\)）)?")
+
+
+def attach_csv_open_links(vault: Path, dry_run: bool = False) -> list[str]:
+    """Attach an idempotent file:// open link next to [[...00_素材清单.csv]] so Excel/WPS opens it with one click."""
+    csv_path = canonical_path(vault / CSV_REL)
+    if not csv_path.is_file():
+        return []
+    csv_uri = path_uri(csv_path)
+    changed: list[str] = []
+    for rel in CSV_LINK_PAGES:
+        page = vault / rel
+        if not page.is_file():
+            continue
+        text = page.read_text(encoding="utf-8")
+        new_text = CSV_WIKI_RE.sub(lambda m: f"{m.group(1)}（[用表格软件打开]({csv_uri})）", text)
+        if new_text != text:
+            changed.append(rel)
+            if not dry_run:
+                page.write_text(new_text, encoding="utf-8", newline="\n")
+    return changed
+
+
 def keep_receipt(vault: Path, changed: list[str], dry_run: bool) -> None:
     """Relinked pages are still this skill's own; the receipt follows so the next publish goes ahead."""
     path = vault / RECEIPT
@@ -299,6 +324,7 @@ def main() -> int:
         raise SystemExit(f"知识库里没有记录上次用的初筛包（{STATE_RUN_INFO}），不知道旧路径。")
     pairs = pair_packages(old, packages)
     changed = relink_pages(vault, pairs, args.dry_run)
+    changed.extend(k for k in attach_csv_open_links(vault, args.dry_run) if k not in changed)
     aliases, problems = 0, []
     for package in packages:
         made, issues = remake_aliases(package, args.dry_run)

@@ -694,6 +694,10 @@ def main() -> int:
                               "hash_mode": HASH_MODE, "files": written})
     subprocess.run([sys.executable, str(Path(__file__).with_name("kb_status.py")), "--out", str(run), "--vault", str(vault)],
                    capture_output=True, env={**os.environ, LOCK_HOLDER: str(os.getpid())})
+    from kb_relink import attach_csv_open_links, keep_receipt
+    csv_changed = attach_csv_open_links(vault, False)
+    if csv_changed:
+        keep_receipt(vault, csv_changed, False)
     manage = run_manage(Path(args.manage_skill).resolve() / "scripts", vault) if args.manage_skill else {}
     print(json.dumps({**entry, "index_chunks": index["chunks"], "manage": manage, "warnings": warnings}, ensure_ascii=False))
     return 1 if any(manage.values()) else 0

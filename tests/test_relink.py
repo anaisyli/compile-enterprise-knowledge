@@ -186,6 +186,26 @@ class TestCanonicalPath(unittest.TestCase):
             self.assertIn("旺实", cfg["own_terms"])
             self.assertEqual(cfg["own_domains"], ["wanshistone.net"])
 
+    def test_attach_csv_open_links_is_idempotent(self) -> None:
+        from kb_relink import attach_csv_open_links
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "P-001_测试知识库"
+            csv_file = vault / "03_正式知识" / "90_素材" / "00_素材清单.csv"
+            idx_file = vault / "03_正式知识" / "90_素材" / "00_素材索引.md"
+            ov_file = vault / "01_工作台" / "00_知识库总览.md"
+            for p in (csv_file, idx_file, ov_file):
+                p.parent.mkdir(parents=True, exist_ok=True)
+            csv_file.write_text("col\n1\n", encoding="utf-8")
+            idx_file.write_text("请打开 [[03_正式知识/90_素材/00_素材清单.csv|00_素材清单.csv]]。\n", encoding="utf-8")
+            ov_file.write_text("- 建站用表格：[[03_正式知识/90_素材/00_素材清单.csv|素材清单]]\n", encoding="utf-8")
+
+            changed = attach_csv_open_links(vault, False)
+            self.assertEqual(len(changed), 2)
+            txt = idx_file.read_text(encoding="utf-8")
+            self.assertIn("（[用表格软件打开](file:///", txt)
+            self.assertEqual(attach_csv_open_links(vault, False), [])
+
 
 if __name__ == "__main__":
     unittest.main()
