@@ -1392,12 +1392,42 @@ def write_summary(record: Path) -> None:
     for decision, label in (("A", "A 纳入"), ("D", "D 待定"), ("E", "E 排除")):
         lines.append(f"| {label} | {counts[decision]} | {kinds[(decision, 'document')]} | {kinds[(decision, 'image')]} | "
                      f"{kinds[(decision, 'video')] + kinds[(decision, 'audio')]} | {kinds[(decision, 'archive')]} | {kinds[(decision, 'other')]} |")
-    excluded = Counter(r["reason_code"] for r in live if r["decision"] == "E")
-    lines += ["", "## E 类排除原因", "", "| 原因 | 代码 | 文件数 |", "| --- | --- | --- |"]
-    lines += [f"| {REASON_LABELS.get(code, code)} | {code} | {n} |" for code, n in excluded.most_common()]
-    pending = [r for r in live if r["decision"] == "D"]
+    excluded_rows = [r for r in live if r["decision"] == "E"]
+    excluded = Counter(r["reason_code"] for r in excluded_rows)
     ask_map = read_json(record / ASK_CLIENT, {})
     archives_map = read_json(record / ARCHIVES_FILE, {})
+    lines += ["", "## E 类排除原因", "", "| 原因 | 代码 | 文件数 |", "| --- | --- | --- |"]
+    lines += [f"| {REASON_LABELS.get(code, code)} | {code} | {n} |" for code, n in excluded.most_common()]
+    if excluded_rows:
+        noise_codes = {
+            "system_file", "temp_file", "empty_file", "program_file", "program_archive",
+            "empty_archive", "archive_already_extracted", "duplicate_archive",
+            "duplicate_in_source", "unpacked_archive", "embedded_package_archive",
+        }
+        biz_e = [r for r in excluded_rows if r["reason_code"] not in noise_codes]
+        noise_e = [r for r in excluded_rows if r["reason_code"] in noise_codes]
+        lines += ["", f"### E 类排除文件明细（共 {len(excluded_rows)} 份，完整清单见 [初筛清单.csv]({path_uri(record / SCREEN_CSV)})）", ""]
+        if biz_e:
+            lines.append(f"- **业务/内容排除（{len(biz_e)} 份，建议扫一眼确认无误杀）**：")
+            for r in biz_e[:50]:
+                fpath = file_of(record, r, roots, archives_map)
+                note = f" {r['reason_note']}" if r.get("reason_note") else ""
+                lines.append(
+                    f"  - {r['item_id']} | {place_of(r, by_id, roots)} | {REASON_LABELS.get(r['reason_code'], r['reason_code'])}{note}"
+                    f" | [打开原件]({path_uri(fpath)})（`{fpath}`）"
+                )
+            if len(biz_e) > 50:
+                lines.append(f"  - …其余 {len(biz_e) - 50} 份见 初筛清单.csv")
+        if noise_e:
+            lines.append(f"- **系统/临时/重复/空文件等技术排除（{len(noise_e)} 份）**：")
+            for r in noise_e[:15]:
+                note = f" {r['reason_note']}" if r.get("reason_note") else ""
+                lines.append(
+                    f"  - {r['item_id']} | {place_of(r, by_id, roots)} | {REASON_LABELS.get(r['reason_code'], r['reason_code'])}{note}"
+                )
+            if len(noise_e) > 15:
+                lines.append(f"  - …其余 {len(noise_e) - 15} 份见 初筛清单.csv")
+    pending = [r for r in live if r["decision"] == "D"]
     lines += ["", f"## D 类待定（{len(pending)} 个）", ""]
     pending_lines = []
     for r in pending:

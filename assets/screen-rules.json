@@ -13,7 +13,7 @@
     "quotation": "报价|quotation|\\bquote|price[ _-]?list|价格表|价目表",
     "order_finance": "(?-i:(?<![A-Za-z0-9])(?:PI|PO)(?![A-Za-z0-9]))|proforma|invoice|发票|订单|purchase[ _-]?order|合同|contract|对账|付款|payment",
     "competitor": "竞品|竞争对手|competitor",
-    "seo_ops": "(?<![A-Za-z])SEO(?![A-Za-z])|外链|关键词排名|收录报告",
+    "seo_ops": "(?<![A-Za-z])SEO(?![A-Za-z])|外链|关键词排名|关键词库|收录报告|选题库|博客选题|发文计划|内容排期",
     "internal_ops": "接待SOP|接待流程|客户接待"
   },
   "suspect_filename_patterns": {
