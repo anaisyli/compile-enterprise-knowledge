@@ -27,6 +27,8 @@ from ai_read import package_files, pdf_of
 from build_progress import file_digest, select_batch_ocr
 from kb_common import BUILD_DIRECTORY, load_config, load_json, load_jsonl, long_path, mineru_page_units, normalize_space, run_lock, write_json, write_text
 from mineru_ocr import html_table, separate_markdown_tables
+import extend_client
+import reducto_client
 from reducto_client import KEY_PAGE, MODEL, PRICING_PAGE, ReductoError, client_from_env, failure_report, parse_pages, probe
 from samples import GRADES, METHODS, PAGED_KINDS, PICTURES, choose_samples, held_image, load_gate, load_triage, unreadable
 
@@ -308,7 +310,25 @@ def stale(build: Path) -> list[str]:
             and not load_json(p).get("raw")] if folder.is_dir() else []
 
 
-def store(build: Path, entry: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+def resolve_engine(config: dict[str, Any] | None = None, cli_engine: str = "auto") -> str:
+    """Choose the layout-OCR engine: explicit choice wins; else Reducto when keyed, else Extend."""
+    if cli_engine in {"reducto", "extend"}:
+        return cli_engine
+    cfg_engine = str(((config or {}).get("reducto") or {}).get("engine") or "").strip().casefold()
+    if cfg_engine in {"reducto", "extend"}:
+        return cfg_engine
+    if reducto_client.resolve_key():
+        return "reducto"
+    if extend_client.resolve_key():
+        return "extend"
+    return "extend"
+
+
+def engine_module(engine: str):
+    return extend_client if engine == "extend" else reducto_client
+
+
+def store(build: Path, entry: dict[str, Any], result: dict[str, Any], engine: str = "reducto") -> dict[str, Any]:
     record = record_of(build, entry["item_id"])
     if record.get("source_hash") != entry["source_hash"]:
         record = {}  # The file changed: what was read before belongs to another version.
@@ -326,10 +346,11 @@ def store(build: Path, entry: dict[str, Any], result: dict[str, Any]) -> dict[st
             # published separately with a warning, never as the page's transcribed words.
             figures[str(number)] = read["figures"]
         if text:
-            units[locator] = {"locator": locator, "text": text, "engine": "reducto"}
+            units[locator] = {"locator": locator, "text": text, "engine": engine}
         elif not read.get("figures"):
-            units[locator] = {"locator": locator, "text": "", "empty": True, "engine": "reducto"}
-    record = {"item_id": entry["item_id"], "source": "reducto", "model": MODEL, "source_hash": entry["source_hash"],
+            units[locator] = {"locator": locator, "text": "", "empty": True, "engine": engine}
+    mod = engine_module(engine)
+    record = {"item_id": entry["item_id"], "source": engine, "model": mod.MODEL, "source_hash": entry["source_hash"],
               "primary": bool(entry.get("primary", record.get("primary", False))),
               "extracted_at": date.today().isoformat(),
               "pages_read": sorted(set(record.get("pages_read", [])) | set(entry["pages"])),
@@ -372,6 +393,8 @@ def main() -> int:
     parser.add_argument("--only", action="append", default=[], help="item_id to run; default every planned file")
     parser.add_argument("--samples", action="store_true", help="Only the samples of kinds still waiting for a decision")
     parser.add_argument("--refresh-stale", action="store_true", help="Re-parse cached records that predate raw HTML caching")
+    parser.add_argument("--engine", choices=["auto", "reducto", "extend"], default="auto",
+                        help="High-layout OCR engine: auto (Reducto if keyed, else Extend), reducto, or extend")
     args = parser.parse_args()
     if not run_lock(Path(args.out).resolve(), f"reducto_ocr.py {args.command}"):
         return 3
@@ -400,11 +423,13 @@ def main() -> int:
             print(json_text({"ok": False, "reason": "--only 包含不在候选清单中的编号", "item_ids": sorted(unknown)}))
             return 2
         chosen = [entry for entry in chosen if entry["item_id"] in args.only]
-    state = probe()
+    engine = resolve_engine(config, args.engine)
+    mod = engine_module(engine)
+    state = mod.probe()
     write_plan(build, chosen, state)
     if args.command == "plan":
         print(json_text({"planned_files": len(chosen), "planned_pages": sum(len(e["pages"]) for e in chosen),
-                         "plan": str(build / "reducto-plan.md"), "key": state["message"]}))
+                         "engine": engine, "plan": str(build / "reducto-plan.md"), "key": state["message"]}))
         return 0
 
     if not chosen and rules.get("batch_scoped"):
@@ -436,12 +461,13 @@ def main() -> int:
             print(json_text({"ok": False, "problems": problems, "plan": str(build / "reducto-plan.md")}))
             return 2
     budget = rules.get("max_pages")
+    err_cls = extend_client.ExtendError if engine == "extend" else ReductoError
     try:
-        api = client_from_env()
-    except ReductoError as exc:
-        print(json_text(failure_report(exc)))
+        api = mod.client_from_env()
+    except err_cls as exc:
+        print(json_text(mod.failure_report(exc)))
         return 2
-    report: dict[str, Any] = {"done": [], "failed": [], "skipped": [], "pages": 0}
+    report: dict[str, Any] = {"engine": engine, "done": [], "failed": [], "skipped": [], "pages": 0}
     for entry in chosen:
         if budget is not None and report["pages"] + len(entry["pages"]) > int(budget):
             report["skipped"].append(f"{entry['display_name']}：超过 max_pages={budget}，下次再跑")
@@ -454,16 +480,16 @@ def main() -> int:
             report["skipped"].append(f"{entry['display_name']}：没装 LibreOffice，幻灯片转不成 PDF（页码要和流水线一致）")
             continue
         try:
-            result = parse_pages(api, Path(long_path(source)), None if entry.get("image") else entry["pages"])
-        except ReductoError as exc:
-            failure = failure_report(exc)
+            result = mod.parse_pages(api, Path(long_path(source)), None if entry.get("image") else entry["pages"])
+        except err_cls as exc:
+            failure = mod.failure_report(exc)
             report["failed"].append({"file": entry["display_name"], **failure})
             if failure["failure_type"] in STOP_FAILURES:
                 break  # The next file would fail the same way.
             continue
         if entry.get("image"):
             result["pages"] = one_page(result["pages"])
-        store(build, entry, result)
+        store(build, entry, result, engine=engine)
         report["pages"] += len(entry["pages"])
         report["done"].append({"file": entry["display_name"], "pages": len(entry["pages"]), "job_id": result["job_id"],
                                "upload_cleanup": result["upload_cleanup"]})

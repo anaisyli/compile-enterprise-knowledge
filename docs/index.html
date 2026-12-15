@@ -804,8 +804,9 @@
         <li><a href="#overview" class="active">一、全流程总览与速查</a></li>
         <li><a href="#setup">0 · 新电脑首次准备（1次）</a></li>
         <li><a href="#setup-skills" class="toc-sub">0.1 一口气装齐 Skill</a></li>
-        <li><a href="#setup-env" class="toc-sub">0.2 一键装环境与 MinerU</a></li>
+        <li><a href="#setup-env" class="toc-sub">0.2 一键装环境与 MinerU / Extend</a></li>
         <li><a href="#setup-mineru" class="toc-sub">MinerU 注册与绑定图文</a></li>
+        <li><a href="#setup-extend" class="toc-sub">Extend 注册与绑定图文（必配）</a></li>
         <li><a href="#setup-sac" class="toc-sub">自检 ❌ PyMuPDF 怎么办</a></li>
         <li><a href="#setup-renew" class="toc-sub">0.3 90 天到期怎么换新</a></li>
         <li><a href="#skill-1">1 · 资料收集清单</a></li>
@@ -1177,6 +1178,72 @@
           </div>
         </div>
 
+        <h4 id="setup-extend">Extend API 注册与绑定图文步骤（必配，送 10,000 免费额度）</h4>
+        <div class="callout warn" style="margin-top:8px">
+          <strong>注册邮箱要求：</strong>Extend 新账号<strong>必须使用公司域名邮箱（可用公司钉钉邮箱）或个人学校域名邮箱</strong>，普通的 Gmail / Outlook 等个人免费邮箱无法注册。<br />
+          <strong>用途说明：</strong>没配 Reducto Key 时，原来由 Reducto 处理的复杂画册、PPT 页面会自动由 Extend 接管；若同时配了两个 Key，建库确认页里也可以自由选择用哪一个。
+        </div>
+        <div class="setup-step">
+          <div class="setup-step-head">步骤 1：打开官网点「TRY FOR FREE」，用公司钉钉邮箱注册并收验证码</div>
+          <div>打开 <a href="https://www.extend.ai/" target="_blank" rel="noopener">https://www.extend.ai/</a> 点左下角 <strong>「TRY FOR FREE」</strong> → 在 <code>Email address</code> 填入公司钉钉邮箱（或学校域名邮箱）→ 点 <strong>「Continue with email」</strong>，去邮箱查收验证码完成登录。</div>
+          <div class="setup-grid">
+            <figure class="setup-shot">
+              <img src="./assets/setup/extend-1-home.png" alt="Extend 官网首页点 TRY FOR FREE" loading="lazy" />
+              <figcaption>① 打开 extend.ai，点「TRY FOR FREE」</figcaption>
+            </figure>
+            <figure class="setup-shot">
+              <img src="./assets/setup/extend-2-login.png" alt="Extend 企业邮箱注册登录" loading="lazy" />
+              <figcaption>② 输入公司钉钉邮箱（或学校邮箱），不要用 Gmail/Outlook</figcaption>
+            </figure>
+          </div>
+        </div>
+        <div class="setup-step">
+          <div class="setup-step-head">步骤 2：填写组织名称与用途（随便填即可）</div>
+          <div>第 1 页 <code>Organization name</code> 随便写一个名称点 <strong>「Continue」</strong>；第 2 页用途勾选 <code>Parse documents into markdown</code>（其他随便选）点 <strong>「Continue」</strong>。</div>
+          <div class="setup-grid">
+            <figure class="setup-shot">
+              <img src="./assets/setup/extend-3-org.png" alt="填写组织名称" loading="lazy" />
+              <figcaption>③ 随便填一个组织名称，点「Continue」</figcaption>
+            </figure>
+            <figure class="setup-shot">
+              <img src="./assets/setup/extend-4-usecase.png" alt="选择使用场景" loading="lazy" />
+              <figcaption>④ 选「Parse documents into markdown」等，点「Continue」</figcaption>
+            </figure>
+          </div>
+        </div>
+        <div class="setup-step">
+          <div class="setup-step-head">步骤 3：选「My agent writes code」，立刻复制 API Key 并回安装向导绑定</div>
+          <div>第 3 页点右侧 <strong>「My agent writes code」</strong>，下方会直接生成一个 API Key（<strong>⚠️ 注意：这个 Key 只显示这一次！</strong>）。马上点右侧复制图标，然后回到<strong>安装向导</strong>，在 <strong>「⑥ Extend API Key」</strong> 一行点<strong>「绑定 Key」→「我已复制」→「保存并验证」</strong>，最后彻底重启 Codex / Claude Code。</div>
+          <div class="setup-grid" style="grid-template-columns: minmax(0, 520px);">
+            <figure class="setup-shot">
+              <img src="./assets/setup/extend-5-agent-key.png" alt="选 My agent writes code 并复制 API Key" loading="lazy" />
+              <figcaption>⑤ 选「My agent writes code」，立刻点右侧复制按钮保存 Key（只出现一次）</figcaption>
+            </figure>
+          </div>
+        </div>
+        <div class="setup-step">
+          <div class="setup-step-head">步骤 4：如果刚才没复制到怎么办？（去 Home 或 Developers 新建一个）</div>
+          <div>Extend 的 API Key 关掉页面后无法再次查看，没复制到只能建一个新的：左侧点 <strong>「Home」</strong> → 右上角点 <strong>「Create API key」</strong>（或左侧点 <strong>「Developers」</strong> → 右上角点 <strong>「+ Create new key」</strong>）→ Name 随便写个名字点 <strong>「Create key」</strong> → 弹窗里<strong>立刻点「Copy key」</strong>复制，再回安装向导绑定。</div>
+          <div class="setup-grid">
+            <figure class="setup-shot">
+              <img src="./assets/setup/extend-6-home-manage.png" alt="左侧 Home 右上角 Create API key" loading="lazy" />
+              <figcaption>⑥ 左侧点「Home」，右上角点「Create API key」</figcaption>
+            </figure>
+            <figure class="setup-shot">
+              <img src="./assets/setup/extend-7-developers.png" alt="左侧 Developers 管理 API Keys" loading="lazy" />
+              <figcaption>⑦ 或左侧点「Developers」，右上角点「+ Create new key」</figcaption>
+            </figure>
+            <figure class="setup-shot">
+              <img src="./assets/setup/extend-8-create-name.png" alt="填写新 API Key 名称" loading="lazy" />
+              <figcaption>⑧ Name 随便写个名字，点「Create key」</figcaption>
+            </figure>
+            <figure class="setup-shot">
+              <img src="./assets/setup/extend-9-copy-key.png" alt="立刻复制新生成的 API Key" loading="lazy" />
+              <figcaption>⑨ 只显示一次！立刻点「Copy key」复制，再回安装向导绑定</figcaption>
+            </figure>
+          </div>
+        </div>
+
         <h3 id="setup-renew">0.3 📅 3 个月后 MinerU 过期了怎么办？（照着做 30 秒搞定）</h3>
         <div class="callout ok">
           <p style="margin-top:0">平时不用记日期，快到期时 AI 建库或月度体检会主动提醒你。真到期了只做这 3 件事（不用重装任何软件）：</p>
@@ -1195,7 +1262,7 @@
           <summary>进阶 / 可选：Reducto API（当前中国 +86 手机验证有官方 Bug 暂缓注册，附替代方案）</summary>
           <div class="callout warn" style="margin-top:0">
             <strong>当前无需注册，也不用换平台：</strong>Reducto 注册时需要手机号验证，官方虽支持中国 <code>+86</code> 但目前存在官方临时 Bug（已联系 Reducto 技术团队排查，修好后会通知大家开启）。<br />
-            <strong>现在遇到超复杂画册怎么处理？</strong>完全不卡流程：① 没配 Reducto Key 时，系统会自动把原本建议用 Reducto 的画册、PPT <strong>默认改为由 AI 自己处理</strong>（本地按版面分栏提取 + 无字页由 AI 看图识别 + 完整版逐页核对，不调用 Reducto/MinerU 付费接口）；② 你也可以在确认页勾选或加参数改用 <strong>MinerU 免费额度</strong>；③ 若整本上百页都是超高难度画册，也可以把初筛包发给已配好 Reducto 的知识库专员跑一次——解析缓存会跟着知识库走，你后续重跑直接复用，不用自己再调 Reducto。
+            <strong>现在遇到超复杂画册怎么处理？</strong>完全不卡流程：① 没配 Reducto Key 时，原本建议用 Reducto 的画册、PPT 会<strong>自动由必配的 Extend API 接管处理</strong>（若同时配了 Reducto 和 Extend，确认页里也可以自由选择用哪一个）；② 也可以在确认页勾选改用 <strong>MinerU 免费额度</strong>；③ 两个 Key 都没配时才降级由 AI 自己处理。
           </div>
           <p>待官方修复后，注册与获取 Key 入口如下（点击放大）：打开 <a href="https://reducto.ai/" target="_blank" rel="noopener">reducto.ai</a> 点右上角 <strong>Log in</strong> → 选 Google 登录或点 <code>Create an account</code> → 左侧 <strong>API keys</strong> 创建后复制，回到安装向导，在「进阶 · Reducto Key」一行点<strong>「配置 Key」</strong>绑定即可。</p>
           <div class="setup-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
@@ -1222,7 +1289,7 @@
             <li><strong>自检命令</strong>：在 Skill 目录下运行 <code>python scripts/check_tools.py</code>。如 Codex 沙盒拦截 LibreOffice，改用本机终端或非沙盒方式运行提取。</li>
             <li><strong>PyMuPDF 报 <code>DLL load failed</code></strong>：Windows「智能应用控制」拦截，按上面 <a href="#setup-sac">自检 ❌ PyMuPDF 怎么办</a> 处理后重新自检，不用重装 PyMuPDF，也不用换 PDF 工具。</li>
             <li><strong>更新 Skill 时 AI 说“连不上 GitHub / 当前离线”</strong>：多半不是真断网，常见两个原因：① Codex 沙盒默认不让联网；② 电脑开了代理软件（如 Clash），但 git 不会自动走 Windows 系统代理。直接回复“不是离线，请在沙盒外重新运行 git pull --ff-only，需要权限我批准”，弹窗点批准即可。嫌每次批准麻烦，可在 <code>~/.codex/config.toml</code> 加两行 <code>[sandbox_workspace_write]</code> 和 <code>network_access = true</code> 允许沙盒联网（会放宽沙盒限制，按需选择），改完重启 Codex。开了代理软件的，让 AI 帮你执行一次 git config --global http.proxy http://127.0.0.1:端口号（端口号看代理软件设置，如 7890 / 7897）。</li>
-            <li><strong>命令行版（不用图形向导时）</strong>：Windows 双击 <code>scripts/setup_env.cmd</code>，或单独更新 Key 用 <code>scripts/setup_mineru.cmd</code> / <code>scripts/setup_reducto.cmd</code>；macOS 在终端跑 <code>bash scripts/setup_env.command</code> / <code>bash scripts/setup_mineru.sh</code> / <code>bash scripts/setup_reducto.sh</code>。</li>
+            <li><strong>命令行版（不用图形向导时）</strong>：Windows 双击 <code>scripts/setup_env.cmd</code>，或单独更新 Key 用 <code>scripts/setup_mineru.cmd</code> / <code>scripts/setup_extend.cmd</code> / <code>scripts/setup_reducto.cmd</code>；macOS 在终端跑 <code>bash scripts/setup_env.command</code> / <code>bash scripts/setup_mineru.sh</code> / <code>bash scripts/setup_extend.sh</code> / <code>bash scripts/setup_reducto.sh</code>。</li>
             <li><strong>Mac 双击安装向导没反应或提示没有权限</strong>：在终端里运行 <code>bash 安装向导-Mac.command</code>（先 <code>cd</code> 到 Skill 文件夹），或让 AI 帮你运行。</li>
           </ul>
         </details>

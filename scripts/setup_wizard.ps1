@@ -15,6 +15,7 @@ Add-Type -AssemblyName System.Drawing
 $SetupEnv = Join-Path $PSScriptRoot "setup_env.ps1"
 $CheckTools = Join-Path $PSScriptRoot "check_tools.py"
 $MinerUClient = Join-Path $PSScriptRoot "mineru_client.py"
+$ExtendClient = Join-Path $PSScriptRoot "extend_client.py"
 $ReductoClient = Join-Path $PSScriptRoot "reducto_client.py"
 $PowerShellExe = (Get-Process -Id $PID).Path
 $PythonDownload = "https://www.python.org/downloads/"
@@ -209,7 +210,7 @@ function Set-Row([string]$Key, [string]$State, [string]$Detail, [string]$ButtonT
 }
 
 function Update-Summary {
-    $required = @("python", "deps", "libreoffice", "mineru")
+    $required = @("python", "deps", "libreoffice", "mineru", "extend")
     $pending = @($required | Where-Object { $script:State[$_] -eq "wait" })
     $bad = @($required | Where-Object { $script:State[$_] -in @("bad", "warn") })
     if ($pending.Count -gt 0) {
@@ -228,7 +229,7 @@ function Update-Summary {
 
 function Start-Detect {
     Write-Log "开始检测本机环境"
-    foreach ($key in @("python", "deps", "libreoffice", "webpage", "webreader", "mineru", "reducto")) { Set-Row $key "wait" "检测中…" }
+    foreach ($key in @("python", "deps", "libreoffice", "webpage", "webreader", "mineru", "extend", "reducto")) { Set-Row $key "wait" "检测中…" }
     [System.Windows.Forms.Application]::DoEvents()
     Update-ProcessPath
     $script:Py = Find-Python310Plus
@@ -246,6 +247,7 @@ function Start-Detect {
     }
 
     Update-MinerURow
+    Update-ExtendRow
     Update-ReductoRow
 
     if (-not $script:Py) {
@@ -311,6 +313,10 @@ function Show-CheckResult($Report) {
             $answer = Show-Message "软件部分处理完了。接下来绑定免费的 MinerU Token 吗？（大约 2 分钟）" "Question" "YesNo"
             if ($answer -eq [System.Windows.Forms.DialogResult]::Yes) { Show-SecretDialog "mineru" }
         }
+        if ($script:State["extend"] -ne "ok") {
+            $answer = Show-Message "接下来绑定必配的 Extend API Key 吗？（用公司/学校域名邮箱免费注册，送 10,000 额度）" "Question" "YesNo"
+            if ($answer -eq [System.Windows.Forms.DialogResult]::Yes) { Show-SecretDialog "extend" }
+        }
     }
 }
 
@@ -326,6 +332,14 @@ function Update-MinerURow {
         Set-Row "mineru" "warn" "$($m.ExpiresOn) 到期（还剩 $($m.DaysLeft) 天），建议现在换新。" "更新 Token" { Show-SecretDialog "mineru" }
     } else {
         Set-Row "mineru" "ok" "已绑定，$($m.ExpiresOn) 到期（还剩 $($m.DaysLeft) 天）。" "更新 Token" { Show-SecretDialog "mineru" }
+    }
+}
+
+function Update-ExtendRow {
+    if (Test-ExtendConfigured) {
+        Set-Row "extend" "ok" "已绑定（复杂画册 / PPT 默认识别引擎）。" "更新 Key" { Show-SecretDialog "extend" }
+    } else {
+        Set-Row "extend" "bad" "还没绑定（必配）。请用公司域名（钉钉邮箱）或学校域名邮箱注册，送 10,000 额度。" "绑定 Key" { Show-SecretDialog "extend" }
     }
 }
 
@@ -453,8 +467,10 @@ function Start-FixAll {
 
 function Show-SecretDialog([string]$Kind) {
     $isMinerU = $Kind -eq "mineru"
-    $label = if ($isMinerU) { "MinerU Token" } else { "Reducto API Key" }
-    $page = if ($isMinerU) { $MinerUTokenPage } else { $ReductoKeyPage }
+    $isExtend = $Kind -eq "extend"
+    $label = if ($isMinerU) { "MinerU Token" } elseif ($isExtend) { "Extend API Key" } else { "Reducto API Key" }
+    $page = if ($isMinerU) { $MinerUTokenPage } elseif ($isExtend) { $ExtendKeyPage } else { $ReductoKeyPage }
+    $siteName = if ($isMinerU) { "MinerU" } elseif ($isExtend) { "Extend" } else { "Reducto" }
     $script:PendingSecret = $null
 
     $dlg = New-Object System.Windows.Forms.Form
@@ -488,11 +504,13 @@ function Show-SecretDialog([string]$Kind) {
     [void](Add-Text "【安全】$label 只保存在这台电脑里：不会显示出来、不写日志，也不要发给 AI 或同事。" $FontNormal $Gray)
     if ($isMinerU) {
         [void](Add-Text "第 1 步：打开 MinerU 网页 → 登录（手机号 / 微信 / GitHub）→ 左侧「API 管理」→「+ 创建 Token」（名字随便填）→ 点「复制 Token」。" $FontBold)
+    } elseif ($isExtend) {
+        [void](Add-Text "第 1 步：打开 Extend 网页 → 点「TRY FOR FREE」→ 用公司域名邮箱（钉钉企业邮箱）或学校域名邮箱注册（Gmail/Outlook 不行）→ 引导页选「My agent writes code」直接复制 API Key（只显示一次！没复制到去左侧 Home 右上角或 Developers 重建）。" $FontBold)
     } else {
         [void](Add-Text "第 1 步：打开 Reducto 网页 → 登录 → 左侧「API Keys」→「Create new API key」→ 复制整串 Key。" $FontBold)
     }
     $openBtn = New-Object System.Windows.Forms.Button
-    $openBtn.Text = "打开 $(if ($isMinerU) { 'MinerU' } else { 'Reducto' }) 网页"
+    $openBtn.Text = "打开 $siteName 网页"
     $openBtn.AutoSize = $true
     $openBtn.Add_Click({ Open-Url $script:Dlg.Page })
     $flow.Controls.Add($openBtn)
@@ -532,7 +550,7 @@ function Show-SecretDialog([string]$Kind) {
     $dlg.CancelButton = $cancelBtn
 
     $script:Dlg = @{ Form = $dlg; Page = $page; Label = $label; Result = $result; Save = $saveBtn; Picker = $picker
-        EnvName = $(if ($isMinerU) { "" } else { "REDUCTO_API_KEY" }) }
+        EnvName = $(if ($isMinerU) { "" } elseif ($isExtend) { "EXTEND_API_KEY" } else { "REDUCTO_API_KEY" }) }
     $readBtn.Add_Click({
         $d = $script:Dlg
         try {
@@ -562,10 +580,11 @@ function Show-SecretDialog([string]$Kind) {
         $script:PendingSecret = $null
         return
     }
-    if ($isMinerU) { Save-MinerUToken $script:PendingSecret $expiry } else { Save-ReductoKey $script:PendingSecret }
+    if ($isMinerU) { Save-MinerUToken $script:PendingSecret $expiry } elseif ($isExtend) { Save-ExtendKey $script:PendingSecret } else { Save-ReductoKey $script:PendingSecret }
     $script:PendingSecret = $null
     Write-Log "$label 已保存到本机用户环境变量（内容不显示）。"
     Update-MinerURow
+    Update-ExtendRow
     Update-ReductoRow
     Update-Summary
 
@@ -577,6 +596,11 @@ function Show-SecretDialog([string]$Kind) {
         Add-Job "在线验证 MinerU Token（上传一个不含客户信息的测试 PDF，约 1 分钟）" $script:Py.Path @($MinerUClient, "health-check", "--force") {
             param($code, $out, $err)
             Show-VerifyResult "MinerU Token" $code (ConvertFrom-JsonText $out)
+        }
+    } elseif ($isExtend) {
+        Add-Job "在线验证 Extend Key（不上传文件、不扣额度）" $script:Py.Path @($ExtendClient, "health-check") {
+            param($code, $out, $err)
+            Show-VerifyResult "Extend API Key" $code (ConvertFrom-JsonText $out)
         }
     } else {
         Add-Job "在线验证 Reducto Key（不上传文件、不扣额度）" $script:Py.Path @($ReductoClient, "health-check") {
@@ -652,7 +676,8 @@ function New-WizardForm {
     [void](New-Row "libreoffice" "③ LibreOffice" $table)
     [void](New-Row "webpage" "④ 配套网页 Skill" $table)
     [void](New-Row "mineru" "⑤ MinerU Token" $table)
-    [void](New-Row "webreader" "⑥ 网页补读（可选）" $table)
+    [void](New-Row "extend" "⑥ Extend API Key" $table)
+    [void](New-Row "webreader" "⑦ 网页补读（可选）" $table)
     [void](New-Row "reducto" "进阶 · Reducto Key（可选）" $table)
     $script:Rows["reducto"].Title.ForeColor = $Gray
     $root.Controls.Add($table, 0, 2)
@@ -720,16 +745,17 @@ function New-WizardForm {
 # ---------------------------------------------------------------- entry
 
 if ($SelfTest) {
-    foreach ($req in @($SetupEnv, $CheckTools, $MinerUClient, $ReductoClient)) {
+    foreach ($req in @($SetupEnv, $CheckTools, $MinerUClient, $ExtendClient, $ReductoClient)) {
         if (-not (Test-Path -LiteralPath $req -PathType Leaf)) { throw "缺少必要文件：$req" }
     }
     $form = New-WizardForm
-    foreach ($key in @("python", "deps", "libreoffice", "webpage", "webreader", "mineru", "reducto")) {
+    foreach ($key in @("python", "deps", "libreoffice", "webpage", "webreader", "mineru", "extend", "reducto")) {
         if (-not $script:Rows.ContainsKey($key)) { throw "界面缺少一行：$key" }
     }
     $sample = ConvertFrom-JsonText "noise`n{`"ok`": false, `"failure_label`": `"测试`"}`n"
     if ($sample.failure_label -ne "测试") { throw "JSON 解析自检失败。" }
     Update-MinerURow
+    Update-ExtendRow
     Update-ReductoRow
     $py = Find-Python310Plus
     $form.Dispose()

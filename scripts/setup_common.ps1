@@ -8,6 +8,7 @@ $SetupSkillsHome = Split-Path $SetupSkillRoot -Parent
 $WebpageRepoUrl = "https://github.com/anaisyli/customer-confirmation-webpage.git"
 $WebpageRepoPage = "https://github.com/anaisyli/customer-confirmation-webpage"
 $MinerUTokenPage = "https://mineru.net/apiManage/token"
+$ExtendKeyPage = "https://www.extend.ai/"
 $ReductoKeyPage = "https://studio.reducto.ai"
 
 function Find-Python310Plus {
@@ -90,6 +91,8 @@ function Get-MinerUState {
     return @{ Configured = (-not [string]::IsNullOrWhiteSpace($token)); ExpiresOn = $exp; DaysLeft = $daysLeft }
 }
 
+function Test-ExtendConfigured { return (-not [string]::IsNullOrWhiteSpace((Get-UserSetting "EXTEND_API_KEY"))) }
+
 function Test-ReductoConfigured { return (-not [string]::IsNullOrWhiteSpace((Get-UserSetting "REDUCTO_API_KEY"))) }
 
 function Test-IsoDate([string]$Text) {
@@ -127,6 +130,11 @@ function Save-MinerUToken([string]$Token, [string]$Expiry) {
     [Environment]::SetEnvironmentVariable("MINERU_API_EXPIRES_ON", $Expiry, "User")
     $env:MINERU_API_TOKEN = $Token
     $env:MINERU_API_EXPIRES_ON = $Expiry
+}
+
+function Save-ExtendKey([string]$Key) {
+    [Environment]::SetEnvironmentVariable("EXTEND_API_KEY", $Key, "User")
+    $env:EXTEND_API_KEY = $Key
 }
 
 function Save-ReductoKey([string]$Key) {

@@ -8,6 +8,7 @@ SETUP_SKILL_ROOT="$(dirname "$SETUP_SCRIPTS_DIR")"
 SETUP_SKILLS_HOME="$(dirname "$SETUP_SKILL_ROOT")"
 WEBPAGE_URL="https://github.com/anaisyli/customer-confirmation-webpage.git"
 MINERU_TOKEN_PAGE="https://mineru.net/apiManage/token"
+EXTEND_KEY_PAGE="https://www.extend.ai/"
 REDUCTO_KEY_PAGE="https://studio.reducto.ai"
 
 # Finder starts .command files with a minimal PATH; Homebrew lives outside it.
@@ -69,7 +70,7 @@ has_chromium_browser() {
 # (for example when started from Finder), without sourcing the user's shell profile.
 load_saved_env() {
   local name val
-  for name in MINERU_API_TOKEN MINERU_API_EXPIRES_ON REDUCTO_API_KEY; do
+  for name in MINERU_API_TOKEN MINERU_API_EXPIRES_ON EXTEND_API_KEY REDUCTO_API_KEY; do
     if [ -z "${!name:-}" ]; then
       val="$(launchctl getenv "$name" 2>/dev/null || true)"
       if [ -z "$val" ] && [ -f "$HOME/.zshrc" ]; then
@@ -148,6 +149,16 @@ save_mineru() {
   fi
   export MINERU_API_TOKEN="$token"
   export MINERU_API_EXPIRES_ON="$expiry"
+}
+
+save_extend() {
+  local key="$1"
+  upsert_block "$HOME/.zshrc" "EXTEND" "export EXTEND_API_KEY=\"$key\""
+  upsert_block "$HOME/.bash_profile" "EXTEND" "export EXTEND_API_KEY=\"$key\""
+  if command -v launchctl >/dev/null 2>&1; then
+    launchctl setenv EXTEND_API_KEY "$key" 2>/dev/null || true
+  fi
+  export EXTEND_API_KEY="$key"
 }
 
 save_reducto() {

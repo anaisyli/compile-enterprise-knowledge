@@ -11,6 +11,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SETUP_ENV="$SCRIPT_DIR/setup_env.command"
 CHECK_TOOLS="$SCRIPT_DIR/check_tools.py"
 MINERU_CLIENT="$SCRIPT_DIR/mineru_client.py"
+EXTEND_CLIENT="$SCRIPT_DIR/extend_client.py"
 REDUCTO_CLIENT="$SCRIPT_DIR/reducto_client.py"
 TITLE="企业知识库 · 安装向导"
 PYTHON_DOWNLOAD="https://www.python.org/downloads/macos/"
@@ -108,8 +109,8 @@ run_step() { # mode title
 # ------------------------------------------------------------------ detection
 
 PY=""
-PY_LINE="" ; DEPS_LINE="" ; LO_LINE="" ; WEB_LINE="" ; READER_LINE="" ; MINERU_LINE="" ; REDUCTO_LINE=""
-NEED_PY=0 ; NEED_DEPS=0 ; DEPS_BLOCKED=0 ; NEED_LO=0 ; NEED_WEB=0 ; NEED_READER=0 ; MINERU_OK=0
+PY_LINE="" ; DEPS_LINE="" ; LO_LINE="" ; WEB_LINE="" ; READER_LINE="" ; MINERU_LINE="" ; EXTEND_LINE="" ; REDUCTO_LINE=""
+NEED_PY=0 ; NEED_DEPS=0 ; DEPS_BLOCKED=0 ; NEED_LO=0 ; NEED_WEB=0 ; NEED_READER=0 ; MINERU_OK=0 ; EXTEND_OK=0
 
 detect_env() {
   NEED_PY=0 ; NEED_DEPS=0 ; DEPS_BLOCKED=0 ; NEED_LO=0 ; NEED_WEB=0 ; NEED_READER=0
@@ -172,6 +173,7 @@ detect_env() {
 
 detect_keys() {
   MINERU_OK=0
+  EXTEND_OK=0
   load_saved_env
 
   if [ -z "${MINERU_API_TOKEN:-}" ]; then
@@ -192,6 +194,13 @@ detect_keys() {
     fi
   fi
 
+  if [ -n "${EXTEND_API_KEY:-}" ]; then
+    EXTEND_OK=1
+    EXTEND_LINE="✅ Extend API Key：已绑定（复杂画册 / PPT 默认识别引擎）"
+  else
+    EXTEND_LINE="❌ Extend API Key：还没绑定（必配，公司/学校域名邮箱免费注册，送 10,000 额度）"
+  fi
+
   if [ -n "${REDUCTO_API_KEY:-}" ]; then
     REDUCTO_LINE="✅ 进阶 · Reducto Key：已配置"
   else
@@ -200,9 +209,9 @@ detect_keys() {
 }
 
 summary_text() {
-  printf '%s\n\n%s\n%s\n%s\n%s\n%s\n\n%s\n%s' \
-    "从上往下看：✅ 是好了，❌ / ⚠️ 点下面的按钮处理。Token 只存在这台电脑里，不要发给 AI。" \
-    "$PY_LINE" "$DEPS_LINE" "$LO_LINE" "$WEB_LINE" "$MINERU_LINE" "$READER_LINE" "$REDUCTO_LINE"
+  printf '%s\n\n%s\n%s\n%s\n%s\n%s\n%s\n\n%s\n%s' \
+    "从上往下看：✅ 是好了，❌ / ⚠️ 点下面的按钮处理。Token / Key 只存在这台电脑里，不要发给 AI。" \
+    "$PY_LINE" "$DEPS_LINE" "$LO_LINE" "$WEB_LINE" "$MINERU_LINE" "$EXTEND_LINE" "$READER_LINE" "$REDUCTO_LINE"
 }
 
 # ------------------------------------------------------------------ installs
@@ -265,18 +274,26 @@ fix_all() {
     local b
     b="$(ui_buttons "软件部分处理完了。接下来绑定免费的 MinerU Token 吗？（大约 2 分钟）" "以后再说" "现在绑定")"
     [ "$b" = "现在绑定" ] && bind_secret mineru
-  elif [ "$nothing" = "1" ]; then
+  fi
+  if [ "$EXTEND_OK" != "1" ]; then
+    local b2
+    b2="$(ui_buttons "接下来绑定必配的 Extend API Key 吗？（用公司/学校域名邮箱免费注册，送 10,000 额度）" "以后再说" "现在绑定")"
+    [ "$b2" = "现在绑定" ] && bind_secret extend
+  elif [ "$MINERU_OK" = "1" ] && [ "$nothing" = "1" ]; then
     ui_info "没有需要补齐的软件了。" >/dev/null
   fi
 }
 
 # ------------------------------------------------------------------ token / key
 
-bind_secret() { # mineru | reducto
+bind_secret() { # mineru | extend | reducto
   local kind="$1" label page site env_name step1 b expiry client report code
   if [ "$kind" = "mineru" ]; then
     label="MinerU Token"; page="$MINERU_TOKEN_PAGE"; site="MinerU"; env_name=""; client="$MINERU_CLIENT"
     step1="第 1 步：打开 MinerU 网页 → 登录（手机号 / 微信 / GitHub）→ 左侧「API 管理」→「+ 创建 Token」（名字随便填）→ 点「复制 Token」。"
+  elif [ "$kind" = "extend" ]; then
+    label="Extend API Key"; page="$EXTEND_KEY_PAGE"; site="Extend"; env_name="EXTEND_API_KEY"; client="$EXTEND_CLIENT"
+    step1="第 1 步：打开 Extend 网页 → 点「TRY FOR FREE」→ 用公司域名邮箱（钉钉企业邮箱）或学校域名邮箱注册（Gmail/Outlook 不行）→ 选「My agent writes code」复制 API Key（只显示一次！没复制到去 Home 右上角或 Developers 重建）。"
   else
     label="Reducto API Key"; page="$REDUCTO_KEY_PAGE"; site="Reducto"; env_name="REDUCTO_API_KEY"; client="$REDUCTO_CLIENT"
     step1="第 1 步：打开 Reducto 网页 → 登录 → 左侧「API Keys」→「Create new API key」→ 复制整串 Key。"
@@ -311,6 +328,8 @@ $step1
       ui_info "日期格式不对，例如 $def。" >/dev/null
     done
     save_mineru "$SECRET" "$expiry"
+  elif [ "$kind" = "extend" ]; then
+    save_extend "$SECRET"
   else
     save_reducto "$SECRET"
   fi
@@ -343,7 +362,7 @@ $step1
 # ------------------------------------------------------------------ main
 
 if [ "${1:-}" = "--self-test" ]; then
-  for f in "$SETUP_ENV" "$CHECK_TOOLS" "$MINERU_CLIENT" "$REDUCTO_CLIENT"; do
+  for f in "$SETUP_ENV" "$CHECK_TOOLS" "$MINERU_CLIENT" "$EXTEND_CLIENT" "$REDUCTO_CLIENT"; do
     [ -f "$f" ] || { echo "缺少必要文件：$f" >&2; exit 1; }
   done
   echo "macOS 安装向导结构自检通过。"
@@ -360,24 +379,35 @@ NEED_DETECT=1
 while true; do
   if [ "$NEED_DETECT" = "1" ]; then detect_env; NEED_DETECT=0; fi
   detect_keys
-  if [ "$NEED_PY$NEED_DEPS$NEED_LO$NEED_WEB" != "0000" ] || [ "$MINERU_OK" != "1" ]; then
+  if [ "$NEED_PY$NEED_DEPS$NEED_LO$NEED_WEB" != "0000" ] || [ "$MINERU_OK" != "1" ] || [ "$EXTEND_OK" != "1" ]; then
     if [ "$NEED_PY$NEED_DEPS$NEED_LO$NEED_WEB" != "0000" ]; then
       choice="$(ui_buttons "$(summary_text)" "更多…" "绑定 / 更新 MinerU" "一键补齐缺的")"
+    elif [ "$MINERU_OK" != "1" ]; then
+      choice="$(ui_buttons "$(summary_text)" "更多…" "绑定 Extend Key" "绑定 / 更新 MinerU")"
     else
-      choice="$(ui_buttons "$(summary_text)" "更多…" "完成" "绑定 / 更新 MinerU")"
+      choice="$(ui_buttons "$(summary_text)" "更多…" "完成" "绑定 Extend Key")"
     fi
   else
     choice="$(ui_buttons "$(summary_text)
 
-✅ 全部就绪！如果刚装了软件或换了 Token，请按 Cmd+Q 完全退出并重新打开 Codex / Claude Code。" "更多…" "更新 MinerU Token" "完成")"
+✅ 全部就绪！如果刚装了软件或换了 Token / Key，请按 Cmd+Q 完全退出并重新打开 Codex / Claude Code。" "更多…" "更新 MinerU / Extend" "完成")"
   fi
   case "$choice" in
     "一键补齐缺的") fix_all ;;
     "绑定 / 更新 MinerU"|"更新 MinerU Token") bind_secret mineru ;;
+    "绑定 Extend Key") bind_secret extend ;;
+    "更新 MinerU / Extend")
+      sub="$(ui_choose "要更新哪一个？" "更新 MinerU Token" "更新 Extend API Key" "取消")"
+      case "$sub" in
+        "更新 MinerU Token") bind_secret mineru ;;
+        "更新 Extend API Key") bind_secret extend ;;
+      esac ;;
     "更多…")
-      more="$(ui_choose "想做什么？" "重新检测" "安装网页补读（可选）" "配置 / 更新 Reducto Key（进阶 · 可选）" "退出向导")"
+      more="$(ui_choose "想做什么？" "重新检测" "绑定 / 更新 Extend Key（必配）" "绑定 / 更新 MinerU Token" "安装网页补读（可选）" "配置 / 更新 Reducto Key（进阶 · 可选）" "退出向导")"
       case "$more" in
         "重新检测") NEED_DETECT=1 ;;
+        "绑定 / 更新 Extend Key（必配）") bind_secret extend ;;
+        "绑定 / 更新 MinerU Token") bind_secret mineru ;;
         "安装网页补读（可选）")
           if [ -n "$PY" ]; then
             run_step webreader "安装网页补读（约 1–3 分钟）" || ui_info "网页补读没装上，多半是网络问题。不影响建库，稍后可再试。" >/dev/null

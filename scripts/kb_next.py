@@ -40,6 +40,7 @@ from kb_common import (BUILD_DIRECTORY, MANIFEST_NAME, TRIAGE_NAME, asset_file, 
                        file_extension, is_screen_record, load_config, load_json, load_jsonl, load_package,
                        long_path, path_uri, remaining_ocr_pages, run_lock, unapproved_d, write_json, write_text)
 from mineru_client import probe as probe_mineru
+from extend_client import KEY_PAGE as EXTEND_KEY_PAGE, PRICING_PAGE as EXTEND_PRICING_PAGE, probe as probe_extend
 from reducto_client import KEY_PAGE as REDUCTO_KEY_PAGE, PRICING_PAGE as REDUCTO_PRICING_PAGE, probe as probe_reducto
 from samples import (CONFIRMED, DECISIONS, FILE_PREFIX, METHODS, PAGED_KINDS,
                      STRUCTURE_PREFIX, TYPES, kind_of, load_decisions, sync_reducto_primary, unreadable)
@@ -199,7 +200,11 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
                 pass
     mineru_state = probe_mineru()
     reducto_state = probe_reducto()
+    extend_state = probe_extend()
     reducto_ok = bool(reducto_state.get("ok"))
+    extend_ok = bool(extend_state.get("ok"))
+    layout_ok = reducto_ok or extend_ok
+    default_layout_engine = "reducto" if reducto_ok else ("extend" if extend_ok else "ai")
 
     routed_files: list[dict[str, Any]] = []
     d_undecided: list[dict[str, Any]] = []
@@ -265,10 +270,10 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
             rec_method = rec["method"]
             rec_reason = rec.get("reason", "")
             orig_method = ""
-            if rec_method == "reducto" and not reducto_ok:
+            if rec_method == "reducto" and not layout_ok:
                 orig_method = "reducto"
                 rec_method = "ai"
-                rec_reason = f"{rec_reason}（本机未配 Reducto API，默认改由 AI 自己处理）"
+                rec_reason = f"{rec_reason}（本机未配 Extend/Reducto API，默认改由 AI 自己处理）"
             item = {
                 "item_id": item_id, "name": name, "folder": Path(rel).parent.as_posix(),
                 "suffix": suffix or "无扩展名", "pages": rec.get("pages"),
@@ -300,10 +305,10 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
             method = rec["method"]
             reason = rec["reason"]
             orig_method = ""
-            if method == "reducto" and not reducto_ok:
+            if method == "reducto" and not layout_ok:
                 orig_method = "reducto"
                 method = "ai"
-                reason = f"{reason}（本机未配 Reducto API，默认改由 AI 自己处理）"
+                reason = f"{reason}（本机未配 Extend/Reducto API，默认改由 AI 自己处理）"
             entry_rec: dict[str, Any] = {
                 "item_id": item_id, "name": name, "folder": Path(rel).parent.as_posix(),
                 "kind": kind, "suffix": suffix, "method": method,
@@ -363,8 +368,11 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
         "credentials": {
             "mineru_ok": bool(mineru_state.get("ok")),
             "mineru_message": mineru_state.get("expiry", {}).get("message") if mineru_state.get("ok") else mineru_state.get("message", ""),
-            "reducto_ok": bool(reducto_state.get("ok")),
+            "reducto_ok": reducto_ok,
             "reducto_message": reducto_state.get("message", ""),
+            "extend_ok": extend_ok,
+            "extend_message": extend_state.get("message", ""),
+            "default_layout_engine": default_layout_engine,
         },
         "summary": {
             "routed_total": len(routed_files),
@@ -488,7 +496,7 @@ def render_stage1_plan_md(plan: dict[str, Any]) -> str:
 def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
                       overrides: dict[str, str], d_decisions_path: Path | None,
                       fallback_mineru: bool, evidence: str = "", dry_run: bool = False,
-                      express_mode: bool = False) -> dict[str, Any]:
+                      express_mode: bool = False, layout_engine: str = "auto") -> dict[str, Any]:
     """One-shot apply: D-class decisions + sample-decisions.json + MinerU/Reducto approvals.
 
     With express_mode=True (极速版), ALL usable materials including heavy Reducto catalogs/PPTs and
@@ -603,6 +611,12 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
             effective_files.append(rec_d)
 
     reducto_ok = bool(probe_reducto().get("ok"))
+    extend_ok = bool(probe_extend().get("ok"))
+    layout_ok = reducto_ok or extend_ok
+    chosen_layout_engine = (
+        layout_engine if layout_engine in {"reducto", "extend"}
+        else ("reducto" if reducto_ok else ("extend" if extend_ok else "ai"))
+    )
     ai_files_applied: list[dict[str, Any]] = []
     for entry in effective_files:
         iid = entry["item_id"]
@@ -611,7 +625,7 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
         is_heavy_design = (raw_method == "reducto") or (entry.get("original_method") == "reducto")
         if fallback_mineru and is_heavy_design:
             method = "mineru"
-        elif raw_method == "reducto" and not reducto_ok:
+        elif raw_method == "reducto" and not layout_ok:
             method = "ai"
         else:
             method = raw_method
@@ -630,7 +644,7 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
         existing["status"] = CONFIRMED
         if kind in PAGED_KINDS and kind in kinds_present and "method" not in existing:
             if kind in {"catalog_pdf", "ppt"}:
-                existing["method"] = "mineru" if fallback_mineru else ("reducto" if reducto_ok else "ai")
+                existing["method"] = "mineru" if fallback_mineru else ("reducto" if layout_ok else "ai")
             else:
                 existing["method"] = "mineru"
         decisions[kind] = existing
@@ -658,6 +672,8 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
         })
         if engine == "reducto":
             scope["approved_page_counts"] = {entry["item_id"]: entry.get("pages") for entry in entries}
+            if chosen_layout_engine in {"reducto", "extend"}:
+                scope["engine"] = chosen_layout_engine
         config[engine] = scope
 
     config["stage_authorization"] = {
@@ -1101,7 +1117,9 @@ def main() -> int:
     p_apply.add_argument("--approved-by", default="", help="Person who approved the Stage 1 plan (required unless --dry-run)")
     p_apply.add_argument("--override", action="append", default=[], help="Override one file: <item_id>=<mineru|reducto|text|ai>")
     p_apply.add_argument("--d-decisions", help="Optional JSON/JSONL file with D-class keep/drop/ask_client decisions")
-    p_apply.add_argument("--fallback-mineru", action="store_true", help="Downgrade all Reducto-recommended files to MinerU")
+    p_apply.add_argument("--fallback-mineru", action="store_true", help="Downgrade all Reducto/Extend-recommended files to MinerU")
+    p_apply.add_argument("--layout-engine", choices=["auto", "reducto", "extend"], default="auto",
+                         help="High-layout OCR engine when both Reducto and Extend keys exist (default: auto)")
     p_apply.add_argument("--express", action="store_true", help="Express mode: extract all files including catalogs/PPTs, skip Stage 3 page-check; Stage 4 digests ledgers without the dual webpages")
     p_apply.add_argument("--evidence", default="", help="Verbatim user confirmation message stored in stage_authorization.evidence")
     p_apply.add_argument("--dry-run", action="store_true", help="Preview effective_pages and d_still_undecided without writing any files")
@@ -1151,6 +1169,7 @@ def main() -> int:
             out, Path(args.config).resolve(), args.approved_by, overrides, d_path,
             args.fallback_mineru, evidence=args.evidence,
             dry_run=args.dry_run, express_mode=args.express,
+            layout_engine=args.layout_engine,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
