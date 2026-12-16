@@ -428,6 +428,8 @@ class KbNextTests(unittest.TestCase):
             html_a, html_b = root / "a.html", root / "b.html"
             html_a.write_text("<html/>", encoding="utf-8")
             html_b.write_text("<html/>", encoding="utf-8")
+            self.assertNotEqual(self.run_cli("mark-stage4", "--out", str(out), "--customer-html", str(html_b)).returncode, 0)
+            html_b.write_text('<head><meta name="customer-review" content="verified"></head>', encoding="utf-8")
             self.assertEqual(self.run_cli("mark-stage4", "--out", str(out), "--internal-html", str(html_a), "--customer-html", str(html_b)).returncode, 0)
             st5 = json.loads(self.run_cli("status", "--out", str(out), "--package", str(pkg), "--config", str(cfg), "--vault", str(vault)).stdout)
             self.assertEqual(st5["stage"], "stage5_curate_publish")

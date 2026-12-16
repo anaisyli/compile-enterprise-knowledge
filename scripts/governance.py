@@ -112,19 +112,48 @@ def short(text: str, limit: int = MAX_CELL) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def company_facts(blocks: list[dict[str, Any]], docs: dict[str, dict[str, Any]]) -> dict[str, dict[str, list[str]]]:
+def internal_reference(doc):
+    return any("行业知识库" in str(doc.get(k) or "") for k in
+               ("original_name", "title", "display_name", "source_relpath", "package_path")) or doc.get("screen_reason") == "shared_industry_kb"
+
+
+def fact_candidate(label, match, text):
+    """Reject other events and column spillover before comparing company claims."""
+    left = re.split(r"[。；;!?，,\n]", text[max(0, match.start()-100):match.start()])[-1]
+    right = text[match.end():match.end()+50]
+    if label == "成立年份":
+        if re.search(r"工厂|建厂|车间|部门|事业部|分公司|子公司|品牌|生产线|办事处|\b(factory|plant|division|department|subsidiary|branch|brand|workshop|production line)\b", left + match.group(), re.I):
+            return False
+        return not re.match(r"\s*(?:了)?(?:首家|第一家|自有)?(?:工厂|分公司|事业部|国际业务部|子公司|品牌)", right)
+    if match.group(1) and (re.search(r"\d\s*\+?\s*(?:excellent\s+)?$", left, re.I)
+                           or re.match(r"\s*\+?\s*(?:export|countries|markets|出口|国家|市场|条产线|㎡|%|年)", right, re.I)):
+        return False
+    return not re.search(r"截至\s*\d{4}|\d{4}\s*年|as of\s+\d{4}|研发|技术部|车间|department|subsidiary", left, re.I)
+
+
+def company_facts(blocks: list[dict[str, Any]], docs: dict[str, dict[str, Any]], sources=None) -> dict[str, dict[str, list[str]]]:
     """Each value with a short quote and its place, so the client sees why we ask."""
     this_year = date.today().year
     found: dict[str, dict[str, list[str]]] = {"成立年份": defaultdict(list), "员工人数": defaultdict(list)}
     for block in blocks:
         doc = docs.get(block["doc_id"])
-        if not doc or doc["tier"] not in {"T1", "T2"} or block["status"] not in {"kept", "flagged", "pending_client"}:
+        if not doc or internal_reference(doc) or doc["tier"] not in {"T1", "T2"} or block["status"] not in {"kept", "flagged", "pending_client"}:
             continue
         for label, pattern in (("成立年份", FOUNDED), ("员工人数", STAFF)):
             for match in pattern.finditer(block["text"]):
                 value = next(group for group in match.groups() if group)
                 if label == "成立年份" and int(value) >= this_year:
                     continue  # "SINCE 2026 NEW ARRIVALS" is a collection, not a founding year.
+                if not fact_candidate(label, match, block["text"]):
+                    continue
+                if label == "员工人数" and ("+" in match.group() or re.search(r"超过|逾|余名|多名|over|more than", match.group(), re.I)
+                                      or block["text"][match.end():].lstrip().startswith("+")):
+                    value += "+"
+                if sources is not None:
+                    excerpt = block["text"][max(0, match.start()-65):match.end()+65].strip()
+                    sources.setdefault(label, {}).setdefault(value, []).append({
+                        "item_id": doc["item_id"], "location": block["group"], "excerpt": excerpt,
+                        "name": doc.get("original_name") or doc["title"], "block_id": block.get("block_id", "")})
                 start = max(0, match.start() - 12)
                 quote = short(block["text"][start: match.end() + 12], MAX_SNIPPET)
                 found[label][value].append(f"“{quote}”（{link(doc, block['group'])}）")
@@ -181,7 +210,8 @@ def build(
     # ---- CUS: everything the client has to answer, grouped by cause
     pending: dict[tuple[str, str], int] = defaultdict(int)
     for block in blocks:
-        if block["status"] == "pending_client" and not block.get("client_hold_ids"):
+        if block["status"] == "pending_client" and not block.get("client_hold_ids") and not internal_reference(docs.get(block["doc_id"], {})) and not internal_reference(
+                routes.get(docs.get(block["doc_id"], {}).get("item_id"), {})):
             pending[(block["doc_id"], block["client_hold"])] += 1
     cases = sorted({doc_id for (doc_id, hold) in pending if hold == "官网客户案例页"})
     if cases:
@@ -294,14 +324,20 @@ def build(
         add("CUS", "style_fabric", f"{len(good_styles)} 个款号的面料写法不一致，以哪个为准", f"{len(good_styles)} 个款号",
             "准备客户话术", "内容运营", detail,
             [{"key": "all", "item_id": "", "location": "", "question": f"{len(good_styles)} 个款号的面料写法不一致，请按详情表确认以哪个为准"}])
-    for label, values in company_facts(blocks, docs).items():
+    fact_sources = {}
+    for label, values in company_facts(blocks, docs, fact_sources).items():
+        if label == "员工人数" and any(v.endswith("+") for v in values):
+            # Overlapping lower bounds do not establish contradictory counts.
+            exact = [int(v) for v in values if not v.endswith("+")]
+            if not exact or (len(exact) == 1 and exact[0] >= max(int(v[:-1]) for v in values if v.endswith("+"))):
+                continue
         if len(values) > 1:
             detail = [f"- 为什么问：不同资料里的{label}写法不同，对外写错会影响可信度。", "- 回复前：整理页写“需核实”，并列出处。", "",
                       "| 写法 | 原文和出处 |", "| --- | --- |"]
             detail += [f"| {value} | {'；'.join(sorted(set(places))[:3])} |" for value, places in sorted(values.items())]
             add("CUS", f"company:{label}", f"公司的{label}以哪个为准：{'、'.join(sorted(values))}", f"{len(values)} 种写法",
                 "准备客户话术", "内容运营", detail,
-                [{"key": "all", "item_id": "", "location": "", "question": f"公司的{label}以哪个为准（{'、'.join(sorted(values))}）"}])
+                [{"key": "all", "item_id": "", "location": "", "fact_sources": fact_sources[label], "question": f"公司的{label}以哪个为准（{'、'.join(sorted(values))}）"}])
 
     for question in client_confirmation.get("additional", []):
         question_items = question.get("items") or [question]
@@ -310,6 +346,8 @@ def build(
         related_all: list[str] = []
         for question_item in question_items:
             related = [i for i in question_item.get("item_ids", question.get("item_ids", [])) if i in by_item]
+            if any(internal_reference(by_item[i]) or internal_reference(routes.get(i, {})) for i in related):
+                continue
             related_all.extend(related)
             usage = question_item.get("kind", question.get("kind")) == "usage"
             location = question_item.get("location", question.get("location", ""))
@@ -318,12 +356,16 @@ def build(
                     "question": question_item["question"],
                     "name": "；".join(by_item[i]["original_name"] for i in related),
                     "answer_type": "text", "related_item_ids": related, "original_values": original_values}
+            if question_item.get("source_locations"):
+                item["source_locations"] = question_item["source_locations"]
             if usage and question_item.get("permission_scope", question.get("permission_scope")) == "whole_file" and len(related) == 1:
                 item.update(permission_scope="whole_file", location="整份文件",
                             place=routes.get(related[0], {}).get("path", ""))
             items.append(item)
             details.append(f"- {question_item['question']}")
             details.extend(f"  - {label}：{value}" for label, value in original_values)
+        if not items:
+            continue
         key_prefix = "review-permission" if question.get("kind") == "usage" else "review"
         title = question.get("title") or question.get("question") or "待确认事项"
         reason = question.get("reason") or ("确认指定素材的公开使用范围。" if question.get("kind") == "usage" else
@@ -527,23 +569,22 @@ def build(
     unclear = list({(r["item_id"], r["unit"], r["page"]): r for r in checks
                     if r.get("unclear") and r["item_id"] in by_item}.values())
     cus_ids: dict[str, str] = {}
-    if unclear:
-        feature_attribution = all("共用 FEATURES" in r.get("pairing", "") for r in unclear)
-        if feature_attribution:
-            title = f"{len(unclear)} 页共用特征的款号归属待确认"
-            instruction = "- 款号与图片位置清楚；原图中的 FEATURES 为共用区，无法确认各列文字对应哪款。请客户确认两列特征是分别对应款号还是共用于两款。"
-            items = [{"key": f"{r['item_id']}|{r['unit']} {r['page']}", "item_id": r["item_id"], "location": heading(r),
-                      "question": f"《{by_item[r['item_id']]['title']}》{heading(r)}的共用 FEATURES 区分两列文字，左列和右列是否分别对应页面左、右款号，还是两款共用？"}
-                     for r in unclear]
-        else:
-            table_ambiguity = any(r.get("structure") == "表格" for r in unclear)
-            title = (f"{len(unclear)} 页原件内容的对应关系待确认" if table_ambiguity
-                     else f"{len(unclear)} 页款号和产品对应不清楚")
-            instruction = ("- 原件中的型号、说明或表格列位存在对应疑点，请按客户确认表逐页确认；整理页不自行选择。" if table_ambiguity
-                           else "- 原件上没写清楚哪个款号对应哪款，整理页不要自行配对。")
-            items = [{"key": f"{r['item_id']}|{r['unit']} {r['page']}", "item_id": r["item_id"], "location": heading(r),
-                      "question": f"《{by_item[r['item_id']]['title']}》{heading(r)}上有几款产品，看不出各自的款号，请标出每款的款号"}
-                     for r in unclear]
+    # Only an explicit per-page question approved after checking surrounding material can escalate.
+    approved = client_confirmation.get("questions", {})
+    items = []
+    selected = []
+    for r in unclear:
+        key = f"{r['item_id']}|{r['unit']} {r['page']}"
+        question = (approved.get(key) or "").strip()
+        if (not question or internal_reference(by_item[r["item_id"]])
+                or internal_reference(routes.get(r["item_id"], {})) or "请标出每款的款号" in question):
+            continue
+        selected.append(r)
+        items.append({"key": key, "item_id": r["item_id"], "location": heading(r), "question": question})
+    if items:
+        unclear = selected
+        title = f"{len(items)} 页原件内容的对应关系待确认"
+        instruction = "- 已核对相邻页和资料，仍影响具体引用。确认前不自行绑定型号。"
         cus_ids["pairing"] = add("CUS", "pairing", title, f"{len(unclear)} 页", "等待客户回复",
                                  "内容运营 → 客户", [instruction, ""]
                                  + [f"- {link(by_item[r['item_id']], heading(r))}"
@@ -636,6 +677,11 @@ def build(
         records["CUS"].extend(record for record in records_of(build_dir)["CUS"]
                               if record["id"] not in present
                               and state["items"].get(record["id"], {}).get("status") == "closed")
+    # Do not orphan outstanding answers when upgrading the triage policy.
+    if (build_dir / "governance.json").is_file():
+        previous = {r["id"]: r for r in records_of(build_dir)["CUS"]
+                    if state["items"].get(r["id"], {}).get("status") in {"sent", "answered"}}
+        records["CUS"] = [previous.pop(r["id"], r) for r in records["CUS"]] + list(previous.values())
     decided = overlay(build_dir, records, state)
     for kind, (relative, title, purpose) in LEDGERS.items():
         write_text(build_dir / "vault" / relative, render_ledger(kind, title, purpose, project_id, today, records[kind]))
@@ -656,7 +702,7 @@ def build(
         for item in record["items"]:
             for related in item.get("related_item_ids", []):
                 cus_items[f"{related}:review:{item['key']}"] = record["id"]
-    return {"anm_ids": anm_ids, "mat_ids": mat_ids, "cus_ids": cus_ids, "cus_items": cus_items,
+    return {"anm_ids": anm_ids, "mat_ids": mat_ids, "pairing_refs": {i["key"]: r["id"] for r in records["CUS"] if r["key"] == "pairing" and r.get("status") in active_cus for i in r["items"]}, "cus_ids": cus_ids, "cus_items": cus_items,
             "counts": {kind: len(rs) for kind, rs in records.items()}, "decided": decided}
 
 

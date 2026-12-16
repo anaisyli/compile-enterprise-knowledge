@@ -122,6 +122,31 @@ class StateTests(unittest.TestCase):
         gs.overlay(self.build, more)
         self.assertEqual(gs.load_state(self.build)["items"]["P-999-MAT-007"]["status"], "action_needed")
 
+    def test_unsent_consolidation_preserves_ids_and_blocks_retired_batch(self):
+        self.run_overlay()
+        first = gs.cus_export(self.build, ["P-999-CUS-006"])
+        original = Path(first["file"]).read_bytes()
+        result = gs.cus_export(self.build, None)
+        self.assertEqual(result["replaces"], [first["batch"]])
+        self.assertEqual(result["questions"], 4)
+        self.assertEqual(Path(first["file"]).read_bytes(), original)
+        with self.assertRaises(SystemExit):
+            gs.cus_sent(self.build, first["batch"])
+        self.assertIsNone(gs.cus_export(self.build, None)["batch"])
+        gs.cus_sent(self.build, result["batch"])
+        self.assertEqual(gs.load_state(self.build)["items"]["P-999-CUS-006"]["status"], "sent")
+
+    def test_sent_and_partial_replies_are_never_merged(self):
+        self.run_overlay()
+        first = gs.cus_export(self.build, ["P-999-CUS-006"])
+        gs.mark_answered(self.build, ["P-999-CUS-006.1"])
+        result = gs.cus_export(self.build, None)
+        self.assertEqual(result["replaces"], [])
+        self.assertEqual(result["questions"], 1)
+        self.assertEqual(gs.load_state(self.build)["items"]["P-999-CUS-006"]["batch"], first["batch"])
+        gs.cus_sent(self.build, result["batch"])
+        self.assertEqual(gs._unsent_batches(gs.load_state(self.build)), {})
+
     def test_a_batch_is_exported_once_then_sent_then_answered_field_by_field(self) -> None:
         self.run_overlay()
         exported = gs.cus_export(self.build, None)
@@ -412,7 +437,9 @@ class StateTests(unittest.TestCase):
             r_cus = subprocess.run([sys.executable, str(webpage_builder), "--mode", "customer",
                                     "--data", str(customer_json), "--output", str(self.build / "交付客户" / "cus.html")],
                                    capture_output=True, text=True, encoding="utf-8", env=UTF8_ENV, check=False)
-            self.assertEqual(r_cus.returncode, 0, r_cus.stderr)
+            self.assertEqual(customer_data["reviewStage"], "draft")
+            self.assertNotEqual(r_cus.returncode, 0, "Incomplete drafts must never ship")
+            self.assertFalse((self.build / "交付客户" / "cus.html").exists())
 
         # apply_answers.py reads customer-feedback.v1 JSON natively.
         run_root = Path(self.temp.name) / "run-apply"
@@ -708,8 +735,8 @@ class StateTests(unittest.TestCase):
             self.assertEqual(c2["title"], "检测演示视频")
             self.assertEqual(c2["question"], "这几段检测演示可以公开使用吗？")
             self.assertNotIn("官网", c2["question"])
-            self.assertNotIn("甲公司培训封面", c2["evidence"][0]["excerpt"])
-            self.assertIn("第 25–28 张幻灯片", c2["evidence"][0]["excerpt"])
+            self.assertNotIn("excerpt", c2["evidence"][0])
+            self.assertIn("第 25–28 张幻灯片", c2["evidence"][0]["location"])
 
             # 3) Whole-doc triage question: leaves perm-docs and inherits triage question.
             c3 = issues["P-001-CUS-003"]

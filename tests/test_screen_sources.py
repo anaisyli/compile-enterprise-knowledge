@@ -930,6 +930,55 @@ class ScreenSourcesTests(unittest.TestCase):
             self.assertIn("ISO9001证书.jpg", summary_text)
             self.assertGreaterEqual(summary_text.count("[打开原件](file://"), 2)
 
+    def test_embedded_package_audit_override_and_unified_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "raw"
+            rec = root / "record"
+            write_file(src / "公司简介.txt", "测试科技主营射频微波仪器。")
+            pkg = src / "02_初筛包"
+            ok_file = write_file(pkg / "A-原文保留/产品资料/手册.txt", "型号 S100 规格参数。")
+            pay_file = write_file(pkg / "A-原文保留/产品资料/PAYMENT_RECEIPT_2026.txt", "Payment to company USD 2220 invoice.")
+            write_file(pkg / "审计记录/package-manifest.json", json.dumps({
+                "assets": [
+                    {"item_id": "old-ok", "display_name": "手册.txt", "decision": "A", "resource_type": "product",
+                     "asset_kind": "document", "source_hash": hashlib.sha256(ok_file.read_bytes()).hexdigest(),
+                     "byte_size": ok_file.stat().st_size, "path": "A-原文保留/产品资料/手册.txt",
+                     "copy_status": "copied", "usable_as_fact": True, "pending_client_review": False, "pending_units": []},
+                    {"item_id": "old-pay", "display_name": "PAYMENT_RECEIPT_2026.txt", "decision": "A", "resource_type": "product",
+                     "asset_kind": "document", "source_hash": hashlib.sha256(pay_file.read_bytes()).hexdigest(),
+                     "byte_size": pay_file.stat().st_size, "path": "A-原文保留/产品资料/PAYMENT_RECEIPT_2026.txt",
+                     "copy_status": "copied", "usable_as_fact": True, "pending_client_review": False, "pending_units": []},
+                ]
+            }, ensure_ascii=False))
+
+            code, _ = run_cli("scan", "--source", str(src), "--record", str(rec), "--project-id", "P-910", "--company", "测试科技")
+            self.assertEqual(code, 0)
+            summary_text = (rec / "初筛说明.md").read_text(encoding="utf-8")
+            self.assertIn("合并总览（原位扫描 + 已有初筛包", summary_text)
+            self.assertIn("PAYMENT_RECEIPT_2026.txt", summary_text)
+
+            chk_code, chk_out = run_cli("check", "--record", str(rec), "--require-reviewed")
+            self.assertEqual(chk_code, 1)
+            self.assertEqual(json.loads(chk_out)["unreviewed_embedded_suspects"], 1)
+
+            dec = root / "emb-decisions.jsonl"
+            dec.write_text(json.dumps({"item_id": "old-pay", "decision": "E", "reason_code": "order_finance",
+                                       "reason_note": "旧初筛包误标 A 的付款水单"}) + "\n", encoding="utf-8")
+            app_code, app_out = run_cli("apply", "--record", str(rec), "--decisions", str(dec))
+            self.assertEqual(app_code, 0, app_out)
+            self.assertEqual(json.loads(app_out)["embedded_applied"], 1)
+            chk_code2, chk_out2 = run_cli("check", "--record", str(rec), "--require-reviewed")
+            self.assertEqual(chk_code2, 0, chk_out2)
+            self.assertEqual(json.loads(chk_out2)["unreviewed_embedded_suspects"], 0)
+
+            pkgs = kb_common.expand_packages([rec])
+            emb_loaded = kb_common.load_package(pkgs[1])
+            by_id = {a["item_id"]: a for a in emb_loaded["assets"]}
+            self.assertEqual(by_id["old-pay"]["decision"], "E")
+            self.assertFalse(by_id["old-pay"]["importable"])
+            self.assertEqual(by_id["old-ok"]["decision"], "A")
+
 
 if __name__ == "__main__":
     unittest.main()

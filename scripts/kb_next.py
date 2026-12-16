@@ -1188,6 +1188,10 @@ def main() -> int:
                 raise SystemExit(f"找不到 {label} 指向的网页文件：{raw_p}，请先生成后再标记阶段 4 完成。")
         build = out / BUILD_DIRECTORY
         build.mkdir(parents=True, exist_ok=True)
+        if args.customer_html:
+            with Path(args.customer_html).open("rb") as stream:
+                if b'<meta name="customer-review" content="verified">' not in stream.read(2048):
+                    raise SystemExit("客户页缺少逐题复核记录，请用 customer-confirmation-webpage --review 生成正式版")
         m4_ckpt = build / PIPELINE_CHECKPOINT
         m4_prev = (load_json(m4_ckpt).get("config_path") or "") if m4_ckpt.is_file() else ""
         m4_cfg_path = next((p for p in (build / "kb-config.json", out / "kb-config.json",

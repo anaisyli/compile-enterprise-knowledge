@@ -321,10 +321,16 @@ def write_client_sheet(build: Path, records: dict[str, list[dict[str, Any]]], st
         for item in record.get("items", []):
             if item_state.get("members", {}).get(item["sub_id"], {}).get("status") in DONE_MEMBER:
                 continue
+            if _internal_source(item, routes):
+                continue
             route = routes.get(item.get("item_id", ""), {})
             place = (item.get("location") or "整份文件") if friendly else (item.get("place") or route.get("path") or item.get("location") or "")
-            rows.append([group, item.get("client_id", item["sub_id"]), item["question"],
-                         item.get("name") or route.get("display_name") or "", place, ""])
+            name = item.get("name") or route.get("display_name") or ""
+            if item.get("fact_sources"):
+                refs = [r for candidates in item["fact_sources"].values() for r in candidates[:3]]
+                name = "；".join(dict.fromkeys(routes.get(r["item_id"], {}).get("display_name") or r["name"] for r in refs))
+                place = "；".join(dict.fromkeys(r["location"] for r in refs))
+            rows.append([group, item.get("client_id", item["sub_id"]), item["question"], name, place, ""])
     rows.sort(key=lambda r: r[0])
     place_header = "在文件里的位置" if friendly else "在初筛包里的位置"
     with (target or build / "客户确认表.csv").open("w", encoding="utf-8-sig", newline="") as handle:
@@ -625,23 +631,93 @@ def flag_value(build: Path, page: str, section: str, value: str, question: str, 
     return {"cus": cus_id, "guards": len(load_json(build / GUARDS)["guards"]), "summary": summary}
 
 
+def _unsent_batches(state):
+    """Only wholly unsent batches may be replaced, even when only one member replied."""
+    result = {}
+    for key, meta in state["cus_batches"].items():
+        if not isinstance(meta, dict) or meta.get("status") != "exported" or meta.get("sent_at"):
+            continue
+        items = [state["items"].get(cid, {}) for cid in meta["items"]]
+        if any(it.get("status") in {"sent", "answered"} or
+               any(m.get("status") == "answered" for m in it.get("members", {}).values())
+               for it in items):
+            continue
+        open_ids = [cid for cid, it in zip(meta["items"], items)
+                    if it.get("status") == "exported" and it.get("batch") == key]
+        if open_ids:
+            result[key] = open_ids
+    return result
+
+
+def _internal_source(sub, routes):
+    from governance import internal_reference
+    keys = (sub.get("item_id") or "").split(",") + (sub.get("related_item_ids") or [])
+    return internal_reference({"title": sub.get("name", "")}) or any(
+        internal_reference(routes.get(k, {})) for k in keys)
+
+
 def cus_export(build: Path, ids: list[str] | None) -> dict[str, Any]:
     state = load_state(build)
     records = records_of(build)
-    drafts = [r["id"] for r in records["CUS"] if state["items"].get(r["id"], {}).get("status") == "draft"]
-    chosen = [i for i in (ids or drafts) if i in drafts]
+    index = {r["id"]: r for r in records["CUS"]}
+    drafts = [cid for cid in index if state["items"].get(cid, {}).get("status") == "draft"]
+    fresh = [cid for cid in (ids if ids is not None else drafts) if cid in drafts]
+    pending = _unsent_batches(state)
+    if not fresh and (ids is not None or len(pending) < 2):
+        return {"batch": None, "exported": 0, "next": "没有新增待汇总或需要合并的未发送批次"}
+    routes = load_json(build / "routes.json") if (build / "routes.json").is_file() else {}
+    candidates = list(dict.fromkeys([cid for group in pending.values() for cid in group] + fresh))
+    chosen, held, answers = [], [], []
+    for cid in candidates:
+        if cid not in index:
+            raise ValueError(f"{cid} 缺少台账记录，请先核对旧批次")
+        item = state["items"][cid]
+        for sub in index[cid].get("items", []):
+            member = item["members"][sub["sub_id"]]
+            if member["status"] in DONE_MEMBER:
+                continue
+            if _internal_source(sub, routes):
+                held.append(sub["sub_id"])
+                member.update(status="risk_retained", reason="内部行业资料，不对客提问")
+                note(item, f"{sub['sub_id']} 内部参考，撤出客户问题，不代表客户授权", "系统")
+                continue
+            answers.append(sub.get("client_id") or sub["sub_id"])
+            if cid not in chosen:
+                chosen.append(cid)
+        if cid not in chosen and any(k in held for k in item["members"]):
+            item.update(status="closed")
+            item.pop("batch", None)
+    if len(set(answers)) != len(answers):
+        raise ValueError("回答编号重复，请核对台账，原批次未修改")
     if not chosen:
-        return {"batch": None, "exported": 0, "next": "没有待汇总的客户问题"}
-    batch = f"B-{date.today():%Y%m%d}-{len(state['cus_batches']) + 1}"
+        return {"batch": None, "exported": 0, "internalOnly": held, "next": "没有可导出的客户题，请内部复核"}
+    number = len(state["cus_batches"]) + 1
+    while True:
+        batch = f"B-{date.today():%Y%m%d}-{number}"
+        if batch not in state["cus_batches"] and not (build / f"客户确认表-{batch}.csv").exists():
+            break
+        number += 1
+    replaced = []
+    for old in pending:
+        meta = state["cus_batches"][old]
+        replaced.extend([*meta.get("replaces", []), old])
+        meta.update(status="superseded", superseded_by=batch)
+    replaced = list(dict.fromkeys(replaced))
     target = build / f"客户确认表-{batch}.csv"
     count = write_client_sheet(build, records, state, target, set(chosen))
+    if count != len(answers):
+        raise ValueError("待发回答与 CSV 数量不符，请核对台账")
     state["cus_batches"][batch] = {"status": "exported", "items": chosen, "exported_at": today(), "file": target.name}
+    state["cus_batches"][batch].update(replaces=replaced, answer_ids=answers, internal_only=held,
+                                         answer_map={sub.get("client_id") or sub["sub_id"]: [cid, sub["sub_id"]]
+                                                     for cid in chosen for sub in index[cid]["items"]
+                                                     if (sub.get("client_id") or sub["sub_id"]) in answers})
     for record_id in chosen:
         state["items"][record_id].update(status="exported", batch=batch)
         note(state["items"][record_id], f"导出到批次 {batch}，等待发送")
     save_state(build, state)
     rewrite(build, state)
-    return {"batch": batch, "exported": len(chosen), "questions": count, "file": str(target),
+    return {"batch": batch, "replaces": replaced, "internalOnly": held, "exported": len(chosen), "questions": count, "file": str(target),
             "next": f"发给客户后运行 cus-sent --batch {batch}；客户回复后用 apply_answers.py --answers <回复的表> 读回"}
 
 
@@ -649,6 +725,8 @@ def cus_sent(build: Path, batch: str) -> dict[str, Any]:
     state = load_state(build)
     if batch not in state["cus_batches"]:
         raise SystemExit(f"没有批次 {batch}")
+    if state["cus_batches"][batch].get("status") == "superseded":
+        raise SystemExit(f"该批次已合并，请使用 {state['cus_batches'][batch]['superseded_by']}")
     state["cus_batches"][batch].update(status="sent", sent_at=today())
     for record_id in state["cus_batches"][batch]["items"]:
         item = state["items"].get(record_id)
@@ -670,7 +748,7 @@ def _refresh_batch_csvs(
     refreshed: list[str] = []
     for batch in sorted(batches):
         meta = (state.get("cus_batches") or {}).get(batch)
-        if not meta or not meta.get("file"):
+        if not meta or not meta.get("file") or meta.get("status") == "superseded":
             continue
         target_csv = build / meta["file"]
         if target_csv.is_file():
@@ -880,7 +958,7 @@ def close_resolved_members(
                 closed_members.append(key)
         if (
             item.get("members")
-            and all(m.get("status") == "closed" for m in item["members"].values())
+            and all(m.get("status") in {"closed", "risk_retained"} for m in item["members"].values())
             and item.get("status") != "closed"
         ):
             item["status"] = "closed"
@@ -1598,6 +1676,133 @@ def _write_compressed_preview(src_image: Path | None, pdf_source: Path | None, p
     return None
 
 
+def _word_checks(roots, item_id, digest):
+    """Prefer completed reviews over pending entries. Never trust paths stored in old JSON."""
+    records = {}
+    for relative in ("page-check/results.json", "page-check/todo.jsonl"):
+        for root in roots:
+            path = root / relative
+            if not path.is_file():
+                continue
+            if path.suffix == ".json":
+                pairs = load_json(path).items()
+            else:
+                pairs = ((row.get("key", ""), row) for row in load_jsonl(path))
+            for key, row in pairs:
+                n = row.get("page")
+                if (row.get("source_hash") == digest and row.get("unit") == "image"
+                        and key == f"{item_id}|image {n}" and row.get("review_digest")):
+                    records.setdefault(n, {**row, "key": key})
+    return records
+
+
+def _verified_doc_picture(images, record, digest):
+    """Check the old index first, then find the same bytes if the converter reordered media."""
+    from page_check import review_digest_for_image
+    n = record["page"]
+    for offset in [n-1, *(i for i in range(len(images)) if i != n-1)]:
+        if 0 <= offset < len(images):
+            member, raw = images[offset]
+            actual = review_digest_for_image(record, digest, hashlib.sha256(raw).hexdigest())
+            if actual == record["review_digest"]:
+                return member, raw
+    return None
+
+
+def _word_evidence(build, vault, target, previews, item_id, route, name, location, attach):
+    """Use page-check identifiers, never a DOCX filename suffix or page 1."""
+    from kb_common import sha256_file
+    numbers = []
+    for a, b in re.findall(r"(\d+)(?:\s*[-–—至]\s*(\d+))?", location):
+        if int(a) < 1 or not int(a) <= int(b or a) <= int(a)+20:
+            return []
+        numbers.extend(range(int(a), int(b or a)+1))
+    roots = [build] + ([vault / "05_数据与审核/70_构建状态"] if vault else [])
+    digest = route.get("source_hash", "")
+    rows = []
+    images = checks = None
+    for n in dict.fromkeys(numbers):
+        label = f"图片 {n}"
+        row = {"caption": f"{name} · {label}", "location": label, "sourceName": name}
+        rows.append(row)
+        if not attach or not re.fullmatch(r"[0-9a-fA-F]{16,64}", digest or "") or not re.fullmatch(r"[\w.-]+", item_id):
+            continue
+        stem = f"{item_id}-{digest[:16]}-i{n}"
+        matches = [p for root in roots for p in (root / "page-check/pages").glob(stem+".*")
+                   if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".bmp"}]
+        if not matches:
+            from office import ConversionError, convert_office
+            from page_check import word_pictures
+            source = route_file(route)
+            legacy = Path(name).suffix.lower() == ".doc"
+            try:
+                if legacy:
+                    if checks is None:
+                        checks = _word_checks(roots, item_id, digest)
+                    if n not in checks:
+                        raise ValueError("缺少对应的看图记录，需重新看图")
+                if images is None:
+                    if not source or not source.is_file() or sha256_file(source) != digest:
+                        raise ValueError("原件缺失或版本不符")
+                    if source.suffix.lower() != Path(name).suffix.lower():
+                        raise ValueError("原件格式与记录不符")
+                    if legacy:
+                        source = convert_office(source, "docx", build / "converted", digest[:16], 600)
+                    images = word_pictures(source)
+                if legacy:
+                    match = _verified_doc_picture(images, checks[n], digest)
+                else:
+                    match = images[n-1] if n <= len(images) else None
+                if not match:
+                    raise ValueError("无法核对原图，需重新看图")
+                member, raw = match
+                previews.mkdir(parents=True, exist_ok=True)
+                path = previews / (stem + Path(member).suffix)
+                path.write_bytes(raw)
+                matches = [path]
+            except (LookupError, ConversionError, OSError, ValueError) as exc:
+                print(f"{item_id} {label} 待内部补证：{exc}", file=sys.stderr)
+                continue
+        if matches:
+            # A new verified image must not reuse a stale JPEG from a previous export.
+            fingerprint = sha256_file(matches[0])[:16]
+            out = _write_compressed_preview(matches[0], None, n, previews / f"{stem}-{fingerprint}-preview.jpg")
+            if out:
+                row["imagePath"] = out.relative_to(target).as_posix()
+    return rows
+
+
+def _company_card(entry, sources, routes, pages):
+    if len(sources) < 2:
+        entry["needsEvidence"] = "请从原始证据块重建公司事实，核对同一主体和统计口径"
+        return
+    shots, paths, options = [], [], []
+    for value, refs in sorted(sources.items()):
+        options.append({"value": f"fact-{value}", "label": value, "detail": f"采用 {value}"})
+        for ref in refs[:3]:
+            key = ref["item_id"]
+            route = routes.get(key, {})
+            name = route.get("display_name") or ref["name"]
+            loc = ref["location"]
+            shot = {"caption": f"{value} · {name} · {loc}", "sourceName": name, "location": loc,
+                    "excerpt": ref["excerpt"], "highlights": [value] if value in ref["excerpt"] else []}
+            if key in pages and pages[key].get("url"):
+                shot["sourceUrl"] = pages[key]["url"]
+                if pages[key].get("fetched_at"):
+                    shot["capturedAt"] = pages[key]["fetched_at"]
+            else:
+                path = (route.get("source_relpath") or route.get("path") or "").replace("\\", "/")
+                if path and not path.startswith("/") and ":" not in path and ".." not in path.split("/"):
+                    paths.append(path)
+            shots.append(shot)
+    entry.update(sourceName="；".join(dict.fromkeys(x["sourceName"] for x in shots)),
+                 sourceLocation="；".join(dict.fromkeys(x["location"] for x in shots)),
+                 originalValues=[[sources[v][0]["name"] + " · " + sources[v][0]["location"], v] for v in sorted(sources)], evidence=shots,
+                 choices=options+[o for o in entry["choices"] if o["value"] != "confirm"])
+    if paths:
+        entry["sourcePath"] = "；".join(dict.fromkeys(paths))
+
+
 def _build_evidence_for_cus(
     build: Path,
     vault_dir: Path | None,
@@ -1622,11 +1827,14 @@ def _build_evidence_for_cus(
         ev: dict[str, Any] = {"caption": f"{src_name} · {src_loc}", "sourceName": src_name, "location": src_loc}
         if real_ev.get("sourceUrl"):
             ev["sourceUrl"] = real_ev["sourceUrl"]
-            ev["capturedAt"] = real_ev.get("capturedAt") or today()
+            if real_ev.get("capturedAt"):
+                ev["capturedAt"] = real_ev["capturedAt"]
         if real_ev.get("excerpt"):
             ev["excerpt"] = real_ev["excerpt"]
         return [ev]
 
+    if Path(src_name).suffix.lower() in {".doc", ".docx"} and re.match(r"^(?:图片|内嵌图)\s*\d", src_loc):
+        return _word_evidence(build, vault_dir, target_dir, preview_dir, item_id, route, src_name, src_loc, attach_images)
     pages, unit_label = _extract_page_numbers(src_loc)
     doc = docs_by_item.get(item_id)
     doc_blocks = [
@@ -1887,11 +2095,13 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
         for idx, sub in enumerate(record.get("items", []), start=1):
             if item_state.get("members", {}).get(sub["sub_id"], {}).get("status") in DONE_MEMBER:
                 continue
+            if _internal_source(sub, routes):
+                continue
             item_id = (sub.get("item_id") or "").split(",")[0]
             if not item_id and len(sub.get("related_item_ids") or []) == 1:
                 item_id = sub["related_item_ids"][0]
             route = routes.get(item_id, {})
-            src_name = sub.get("name") or route.get("display_name") or record["row"][0]
+            src_name = sub.get("name") or route.get("display_name") or docs_by_item.get(item_id, {}).get("original_name") or ""
             triage_match = _match_triage_review(triage_items.get(item_id, []), sub) if is_pending_doc else None
             raw_loc = (sub.get("location") or "").strip()
             if not raw_loc and triage_match and triage_match.get("location") and triage_match["location"] not in WHOLE_DOC_LOCS:
@@ -1908,7 +2118,9 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
             entry_list_group = _permission_list_group(record["key"], permission_scope) if is_perm and not is_specific_pending else None
             raw_rel = ((sub.get("place") if permission_scope == "whole_file" else "")
                        or route.get("source_relpath") or route.get("path") or "")
-            raw_rel = (raw_rel or "").replace("\\", "/").lstrip("/")
+            raw_rel = (raw_rel or "").replace("\\", "/")
+            if raw_rel.startswith("/"):
+                raw_rel = ""
             source_path = raw_rel if raw_rel and not re.match(r"^[A-Za-z]:", raw_rel) and ".." not in raw_rel.split("/") else None
             answer_id = sub.get("client_id", sub["sub_id"])
             card_id = record["id"] if len(record.get("items", [])) == 1 else f"{record['id']}-{idx}"
@@ -1925,11 +2137,11 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 blocks_by_doc,
                 pages_by_item,
                 extract_status_items,
-                attach_images=(entry_list_group is None),
+                attach_images=(entry_list_group is None or bool(re.search("照片|图片|配图", sub_question))),
                 render_whole_doc_pdf=bool(is_specific_pending or is_cert),
             )
             doc_stem = Path(src_name).stem or src_name
-            card_title = record["row"][0]
+            card_title = sub_question if record["key"] == "pairing" else record["row"][0]
             card_question = _normalize_public_use_wording(sub["question"])
             card_kind = "usage" if is_perm else "fact"
             card_product = "资料授权" if is_perm else "参数与事实核对"
@@ -1952,8 +2164,6 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 fields = [{"key": "correct_value", "label": "正确口径 / 允许使用的范围或限制", "placeholder": "请写明正确数值、依据来源、适用型号或限制条件"}]
                 purpose = f"确认《{doc_stem}》{src_loc}中对外可引用的口径与使用范围"
                 expected_answer = "请确认按原件口径可用、填写补充说明/限定范围，或选择暂不使用"
-                if len(evidence) == 1 and "excerpt" not in evidence[0] and "imagePath" not in evidence[0]:
-                    evidence[0]["excerpt"] = f"来源文件：{src_name}（{src_loc}），具体原件内容请对照原文件核对。"
             elif is_perm:
                 scoped = sub.get("answer_type") == "text"
                 choices = [
@@ -1980,8 +2190,6 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 fields = [{"key": "correct_value", "label": "您希望对外展示的说法", "placeholder": "请写明准确的对外表述或适用型号"}]
                 purpose = "确认资质/检测信息的对外表述与适用范围"
                 expected_answer = "请确认拟用说法是否合适，或直接给出您希望对外展示的表述"
-                if len(evidence) == 1 and "excerpt" not in evidence[0] and "imagePath" not in evidence[0]:
-                    evidence[0]["excerpt"] = f"来源文件：{src_name}（{src_loc}），具体原件内容请对照原文件核对。"
             else:
                 choices = [
                     {"value": "confirm", "label": "确认以原件为准", "detail": "原件数值或说法正确，可对外引用"},
@@ -1992,8 +2200,6 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 fields = [{"key": "correct_value", "label": "正确数值 / 说明", "placeholder": "请写明正确数值、单位或适用型号"}]
                 purpose = "确认产品/公司参数与事实的对外口径"
                 expected_answer = "请确认以原件为准、填写正确数值/单位，或选择暂不使用"
-                if len(evidence) == 1 and "excerpt" not in evidence[0] and "imagePath" not in evidence[0]:
-                    evidence[0]["excerpt"] = f"来源文件：{src_name}（{src_loc}），请对照原件确认对应条目。"
             entry: dict[str, Any] = {
                 "id": card_id,
                 "cusId": record["id"],
@@ -2013,6 +2219,33 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 "choices": choices,
                 "evidence": evidence,
             }
+            if len(sub.get("related_item_ids") or []) > 1:
+                combined = []
+                paths = []
+                for key in sub["related_item_ids"]:
+                    other = routes.get(key, {})
+                    other_name = other.get("display_name") or docs_by_item.get(key, {}).get("original_name") or ""
+                    location = (sub.get("source_locations") or {}).get(key) or src_loc
+                    combined.extend(_build_evidence_for_cus(
+                        build, vault_dir, target.parent, preview_dir, key, other_name, location, other,
+                        docs_by_item, blocks_by_doc, pages_by_item, extract_status_items,
+                        attach_images=True, render_whole_doc_pdf=False))
+                    path = (other.get("source_relpath") or other.get("path") or "").replace("\\", "/")
+                    if path and not path.startswith("/") and ":" not in path and ".." not in path.split("/"):
+                        paths.append(path)
+                entry["evidence"] = combined
+                source_path = "；".join(dict.fromkeys(paths))
+            if record["key"].startswith("company:"):
+                sources = sub.get("fact_sources")
+                if not sources:
+                    from governance import company_facts
+                    recovered = {}
+                    company_facts([x for rows in blocks_by_doc.values() for x in rows],
+                                  {d["doc_id"]: d for d in docs_by_item.values()}, recovered)
+                    sources = recovered.get(record["key"].split(":", 1)[1], {})
+                    if any(v not in card_question for v in sources) or set(re.findall(r"\d+\+?", card_question)) != set(sources):
+                        sources = {}
+                _company_card(entry, sources, routes, pages_by_item)
             if entry_list_group:
                 entry["listGroup"] = entry_list_group
             if source_path and not any(ev.get("sourceUrl") for ev in evidence):
@@ -2057,10 +2290,24 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
             entry["fields"] = [{"key": "scope", "label": "允许使用的范围或限制", "placeholder": "请注明可用页码、章节或限制条件"}]
             entry["purpose"] = "确认该资料/素材是否可以公开使用"
             entry["expectedAnswer"] = "请选择“可以公开使用”“仅部分可用（注明范围）”或“不使用”"
+    # Only explicit renewal requests with evidence qualify. Keep independent answers.
+    for q in issues:
+        if (q["kind"] == "fact" and re.search("证书|认证", q["question"])
+                and re.search("续证|续期|换证|新版证书", q["question"])
+                and not re.search("主体|不一致|适用型号|冲突", q["question"])
+                and re.search(r"20\d\d", str(q["originalValues"]))):
+            q.update(certificateRenewal=True, choices=[
+                {"value": "renewed", "label": "已换证", "detail": "请随回复附上新版证书"},
+                {"value": "hold", "label": "尚未换证，暂不引用", "detail": "不再引用旧证书"},
+                {"value": "pending", "label": "稍后确认", "detail": "待核实后补充"}],
+                fields=[], purpose="更新证书状态", expectedAnswer="选择续证状态，已换证请附新版")
+    batch_meta = state["cus_batches"].get(batch)
     payload = {
         "schema": "customer-review-input.v1",
         "projectId": project_id,
         "revision": batch,
+        "reviewStage": "draft",
+        "replaces": batch_meta.get("replaces", []) if isinstance(batch_meta, dict) else [],
         "company": config.get("company") or project_id,
         "createdAt": today(),
         "title": f"{config.get('company') or project_id} 资料确认（{batch}）",
@@ -2126,7 +2373,7 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--row", default="")
             p.add_argument("--column", default="")
         if name == "cus-export":
-            p.add_argument("--items", default="", help="Comma separated CUS IDs; default every 待汇总 question")
+            p.add_argument("--items", default="", help="Comma separated new CUS IDs to append to unsent batches; default all drafts")
             p.add_argument("--batch", default="", help="Re-export webpage JSON for an existing exported batch without creating a new batch")
             p.add_argument("--webpage-json", action="store_true",
                            help="Also export customer-review-input.v1 draft JSON for customer-confirmation-webpage --mode customer")
@@ -2169,6 +2416,8 @@ def main(argv: list[str] | None = None) -> int:
             state = load_state(build)
             if args.batch not in state["cus_batches"]:
                 raise SystemExit(f"没有批次 {args.batch}")
+            if state["cus_batches"][args.batch].get("status") == "superseded":
+                raise SystemExit("旧批次已合并，请使用最新批次")
             chosen = state["cus_batches"][args.batch]["items"]
             result = {"batch": args.batch, "reexported": len(chosen),
                       "file": str(build / state["cus_batches"][args.batch].get("file", ""))}
@@ -2176,6 +2425,12 @@ def main(argv: list[str] | None = None) -> int:
                 result["webpage_json"] = str(export_customer_webpage_json(build, args.batch, chosen))
         else:
             result = cus_export(build, [i.strip() for i in args.items.split(",") if i.strip()] or None)
+            if args.webpage_json and not args.items and not result.get("batch") and not result.get("internalOnly"):
+                # A retry after a successful merge must not mint another batch.
+                pending = _unsent_batches(load_state(build))
+                if len(pending) == 1:
+                    result.update(batch=next(iter(pending)), reexported=len(next(iter(pending.values()))),
+                                  next="沿用现有未发送批次，请逐题复核后再交付")
             if args.webpage_json and result.get("batch"):
                 chosen = load_state(build)["cus_batches"][result["batch"]]["items"]
                 result["webpage_json"] = str(export_customer_webpage_json(build, result["batch"], chosen))

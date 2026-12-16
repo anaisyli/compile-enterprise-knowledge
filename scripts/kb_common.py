@@ -413,14 +413,58 @@ def screen_assets(record: Path) -> list[dict[str, Any]]:
     return assets
 
 
+EMBEDDED_OVERRIDES_NAME = "审计记录/embedded_overrides.json"
+_EMBEDDED_OVERRIDES: dict[str, dict[str, dict[str, Any]]] = {}
+
+
+def _register_embedded_overrides(record: Path, settings: dict[str, Any], drive_mappings: dict[str, str] | None = None) -> None:
+    overrides_path = record / EMBEDDED_OVERRIDES_NAME
+    if not overrides_path.is_file():
+        return
+    overrides = load_json(overrides_path)
+    if not isinstance(overrides, dict) or not overrides:
+        return
+    for emb in settings.get("embedded_packages") or []:
+        emb_path = canonical_path(emb, drive_mappings)
+        _EMBEDDED_OVERRIDES[os.path.normcase(str(emb_path))] = overrides
+
+
+def _apply_embedded_overrides(package: Path, assets: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    overrides = _EMBEDDED_OVERRIDES.get(os.path.normcase(str(package)))
+    if not overrides:
+        return assets
+    updated: list[dict[str, Any]] = []
+    for asset in assets:
+        ov = overrides.get(asset.get("item_id", ""))
+        if not ov:
+            updated.append(asset)
+            continue
+        item = dict(asset)
+        decision = ov.get("decision") or item.get("decision") or "D"
+        item["decision"] = decision
+        item["importable"] = decision == "A"
+        item["usable_as_fact"] = decision == "A"
+        if ov.get("reason_code"):
+            item["screen_reason"] = ov["reason_code"]
+        if "reason_note" in ov:
+            item["screen_note"] = ov["reason_note"]
+        if ov.get("resource_type"):
+            item["resource_type"] = ov["resource_type"]
+        updated.append(item)
+    return updated
+
+
 def load_package(package: Path) -> dict[str, Any]:
     """{"assets", "triage", "points"} of an old preparation package or of a screening record."""
     package = Path(package)
     if is_screen_record(package):
+        settings = load_json(package / SCREEN_SETTINGS)
+        _register_embedded_overrides(package, settings)
         return {"assets": screen_assets(package), "triage": {}, "points": None}
     triage_path = package / TRIAGE_NAME
+    assets = _apply_embedded_overrides(package, load_json(package / MANIFEST_NAME)["assets"])
     return {
-        "assets": load_json(package / MANIFEST_NAME)["assets"],
+        "assets": assets,
         "triage": {item["item_id"]: item for item in load_json(triage_path)["items"]} if triage_path.is_file() else {},
         "points": package / POINTS_NAME,
     }
@@ -446,6 +490,7 @@ def expand_packages(raw_packages: list[str | Path], drive_mappings: dict[str, st
         add(pkg)
         if is_screen_record(pkg):
             settings = load_json(pkg / SCREEN_SETTINGS)
+            _register_embedded_overrides(pkg, settings, drive_mappings)
             for emb in settings.get("embedded_packages") or []:
                 emb_path = canonical_path(emb, drive_mappings)
                 if (emb_path / MANIFEST_NAME).is_file():

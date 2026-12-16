@@ -46,6 +46,8 @@ HASH_CACHE = f"{AUDIT}/.hash-cache.json"
 DECISIONS_LOG = f"{AUDIT}/初筛判断.jsonl"
 ASK_CLIENT = f"{AUDIT}/ask_client.json"
 LEGACY_FILE = f"{AUDIT}/legacy.json"
+EMBEDDED_AUDIT = f"{AUDIT}/embedded_audit.json"
+EMBEDDED_OVERRIDES = f"{AUDIT}/embedded_overrides.json"
 SCHEMA = "screen-record.v1"
 ARCHIVE_FILES = {".zip", ".rar", ".7z", ".tar", ".gz", ".tgz"}
 DOCUMENT_FILES = {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".md", ".markdown", ".csv", ".tsv",
@@ -851,6 +853,7 @@ def scan(args: argparse.Namespace) -> int:
         write_json_atomic(record / LEGACY_FILE, legacy_state)
     write_json_atomic(record / f"{AUDIT}/warnings.json", warnings + skipped_special)
     cache.save()
+    audit_embedded_packages(record, embedded_packages, rules)
     write_summary(record)
     counts = Counter(r["decision"] for r in final if r.get("reason_code") != "source_missing")
     if not sum(counts.values()):
@@ -1048,6 +1051,99 @@ def is_unreviewed_suspect(row: dict[str, str]) -> bool:
     return (row.get("reason_code") or "").startswith("suspect_") and row.get("decided_by") == "rule"
 
 
+def audit_embedded_packages(record: Path, embedded_pkgs: list[str], rules: dict[str, Any]) -> dict[str, Any]:
+    """Re-check embedded legacy packages' A/B/C/D/E decisions against current screening rules."""
+    overrides = read_json(record / EMBEDDED_OVERRIDES, {})
+    if not isinstance(overrides, dict):
+        overrides = {}
+    packages_out: list[dict[str, Any]] = []
+    total_orig = Counter()
+    total_eff = Counter()
+    all_suspects: list[dict[str, Any]] = []
+    all_pending_d: list[dict[str, Any]] = []
+    all_cleanup_b: list[dict[str, Any]] = []
+    known_ids: dict[str, str] = {}
+
+    for emb_str in embedded_pkgs:
+        emb = Path(emb_str)
+        manifest_path = emb / MANIFEST_NAME
+        if not manifest_path.is_file():
+            continue
+        assets = load_json(manifest_path).get("assets", [])
+        orig_counts = Counter()
+        eff_counts = Counter()
+        pkg_suspects: list[dict[str, Any]] = []
+        pkg_pending_d: list[dict[str, Any]] = []
+        pkg_cleanup_b: list[dict[str, Any]] = []
+
+        for asset in assets:
+            item_id = asset.get("item_id", "")
+            if item_id:
+                known_ids[item_id] = emb_str
+            orig_dec = asset.get("decision") or "D"
+            orig_counts[orig_dec] += 1
+            total_orig[orig_dec] += 1
+            ov = overrides.get(item_id)
+            eff_dec = (ov.get("decision") if ov else None) or orig_dec
+            eff_counts[eff_dec] += 1
+            total_eff[eff_dec] += 1
+
+            relpath = asset.get("path") or ""
+            disp = asset.get("display_name") or Path(relpath).name
+            fpath = emb / relpath if relpath else None
+
+            if orig_dec == "A" and not ov and fpath and fpath.is_file():
+                judged = judge(disp, int(asset.get("byte_size") or 0), rules, path=fpath)
+                if judged["decision"] in {"D", "E"}:
+                    entry = {
+                        "item_id": item_id,
+                        "package": emb_str,
+                        "relpath": relpath,
+                        "display_name": disp,
+                        "byte_size": int(asset.get("byte_size") or 0),
+                        "old_decision": orig_dec,
+                        "suggested_decision": judged["decision"],
+                        "reason_code": judged["reason_code"],
+                        "reason_note": judged["reason_note"],
+                        "path": str(fpath),
+                    }
+                    pkg_suspects.append(entry)
+                    all_suspects.append(entry)
+
+            if eff_dec == "D":
+                d_entry = {"item_id": item_id, "package": emb_str, "relpath": relpath, "display_name": disp,
+                           "path": str(fpath) if fpath else ""}
+                pkg_pending_d.append(d_entry)
+                all_pending_d.append(d_entry)
+            elif eff_dec == "B":
+                b_entry = {"item_id": item_id, "package": emb_str, "relpath": relpath, "display_name": disp,
+                           "path": str(fpath) if fpath else ""}
+                pkg_cleanup_b.append(b_entry)
+                all_cleanup_b.append(b_entry)
+
+        packages_out.append({
+            "path": emb_str,
+            "total": len(assets),
+            "counts": dict(orig_counts),
+            "effective_counts": dict(eff_counts),
+            "suspect_count": len(pkg_suspects),
+            "pending_d_count": len(pkg_pending_d),
+            "cleanup_b_count": len(pkg_cleanup_b),
+        })
+
+    audit = {
+        "packages": packages_out,
+        "total_counts": dict(total_orig),
+        "total_effective_counts": dict(total_eff),
+        "all_suspects": all_suspects,
+        "all_pending_d": all_pending_d,
+        "all_cleanup_b": all_cleanup_b,
+        "known_ids": known_ids,
+    }
+    write_json_atomic(record / EMBEDDED_AUDIT, audit)
+    return audit
+
+
 def brief(args: argparse.Namespace) -> int:
     record = canonical_path(args.record)
     rows, settings = record_rows(record)
@@ -1127,10 +1223,28 @@ def brief(args: argparse.Namespace) -> int:
     for row in excluded:
         if row["reason_code"] in {"order_finance", "quotation", "competitor", "seo_ops", "internal_ops"} or row["asset_kind"] == "archive":
             lines.append(f"- {row['item_id']} | {place_of(row, by_id, roots)} | {row['reason_code']} {row.get('reason_note', '')}".rstrip())
+    emb_audit = read_json(record / EMBEDDED_AUDIT, {})
+    emb_suspects = emb_audit.get("all_suspects") or []
+    emb_pending_d = emb_audit.get("all_pending_d") or []
+    emb_cleanup_b = emb_audit.get("all_cleanup_b") or []
+    if emb_audit.get("packages"):
+        tc = emb_audit.get("total_effective_counts") or emb_audit.get("total_counts") or {}
+        lines += ["", f"## 已有初筛包（embedded_packages）A/B/C/D/E 复核（{len(emb_audit['packages'])} 个包）",
+                  f"旧包现行统计：A {tc.get('A', 0)} / B {tc.get('B', 0)} / C {tc.get('C', 0)} / D {tc.get('D', 0)} / E {tc.get('E', 0)}；"
+                  f"新规则标疑旧 A 类 {len(emb_suspects)} 份、旧 D 类 {len(emb_pending_d)} 份、旧 B 类 {len(emb_cleanup_b)} 份。"]
+        if emb_suspects:
+            lines.append("### 已有初筛包中需复核的旧 A 类文件（禁止跳过，可用 apply 改判）")
+            for s in emb_suspects:
+                lines.append(f"- {s['item_id']} | {s['relpath']} | {size_text(int(s.get('byte_size') or 0))} | "
+                             f"旧A→建议{s['suggested_decision']}/{s['reason_code']} {s.get('reason_note', '')}".rstrip())
+                if s.get("path"):
+                    prev = quick_preview(Path(s["path"]), max_chars=preview_chars)
+                    if prev:
+                        lines.append(f"  开头预览：{prev}")
     text = "\n".join(lines) + "\n"
     snippets_written = 0
     if getattr(args, "snippets", None):
-        snip_lines = [f"# 待复核文件内容预览（共 {len(must_read)} 个）", ""]
+        snip_lines = [f"# 待复核文件内容预览（共 {len(must_read) + len(emb_suspects)} 个）", ""]
         for row in must_read:
             try:
                 content = first_text(file_of(record, row, roots, archives))
@@ -1140,11 +1254,21 @@ def brief(args: argparse.Namespace) -> int:
             snip_lines.append(content.strip() or "（未提取到可读文字）")
             snip_lines.append("")
             snippets_written += 1
+        for s in emb_suspects:
+            try:
+                content = first_text(Path(s["path"])) if s.get("path") else "（无文件路径）"
+            except Exception as exc:  # noqa: BLE001
+                content = f"（读不了：{type(exc).__name__}）"
+            snip_lines.append(f"## {s['item_id']} | {s['relpath']} (旧包A→{s['reason_code']})")
+            snip_lines.append(content.strip() or "（未提取到可读文字）")
+            snip_lines.append("")
+            snippets_written += 1
         write_atomic(Path(args.snippets), "\n".join(snip_lines) + "\n")
     if args.out:
         write_atomic(Path(args.out), text)
         payload: dict[str, Any] = {
             "brief": str(Path(args.out)), "characters": len(text), "must_read": len(must_read),
+            "embedded_suspects": len(emb_suspects),
             "previewed_docs": len(previews), "ocr_image_candidates": sum(len(v) for v in ocr_candidates.values()),
         }
         if getattr(args, "snippets", None):
@@ -1249,10 +1373,12 @@ def sniff(args: argparse.Namespace) -> int:
 
 def apply(args: argparse.Namespace) -> int:
     record = canonical_path(args.record)
-    rows, _ = record_rows(record)
+    rows, settings = record_rows(record)
     by_id = {r["item_id"]: r for r in rows}
+    emb_audit = read_json(record / EMBEDDED_AUDIT, {})
+    emb_known = emb_audit.get("known_ids") or {}
     raw_lines = [line for line in Path(args.decisions).read_text(encoding="utf-8-sig").splitlines() if line.strip()]
-    problems, updates, asks = [], [], {}
+    problems, updates, emb_updates, asks = [], [], [], {}
     for number, line in enumerate(raw_lines, start=1):
         try:
             entry = json.loads(line)
@@ -1260,7 +1386,7 @@ def apply(args: argparse.Namespace) -> int:
             problems.append(f"第 {number} 行不是 JSON")
             continue
         item_id, decision = entry.get("item_id"), entry.get("decision")
-        if item_id not in by_id:
+        if item_id not in by_id and item_id not in emb_known:
             problems.append(f"第 {number} 行：清单里没有 {item_id}")
         elif decision not in DECISIONS:
             problems.append(f"第 {number} 行：类别只能是 A/D/E")
@@ -1271,7 +1397,10 @@ def apply(args: argparse.Namespace) -> int:
         elif entry.get("resource_type") and entry["resource_type"] not in RESOURCE_LABELS:
             problems.append(f"第 {number} 行：业务标签 {entry['resource_type']} 不认识")
         else:
-            updates.append(entry)
+            if item_id in by_id:
+                updates.append(entry)
+            else:
+                emb_updates.append(entry)
             cus_val = entry.get("ask_client") or entry.get("cus_note")
             if entry.get("reason_code") == "shared_industry_kb":
                 pass  # internal shared industry KB: never ask the client about provenance/authorization
@@ -1294,7 +1423,24 @@ def apply(args: argparse.Namespace) -> int:
             row["resource_type"] = entry["resource_type"]
         if "needs_ocr" in entry:
             row["needs_ocr"] = "是" if entry["needs_ocr"] in {True, "是", "yes", "true"} else "否"
-    write_rows(record, rows)
+    if updates:
+        write_rows(record, rows)
+    if emb_updates:
+        overrides = read_json(record / EMBEDDED_OVERRIDES, {})
+        if not isinstance(overrides, dict):
+            overrides = {}
+        for entry in emb_updates:
+            ov = {
+                "decision": entry["decision"],
+                "reason_code": entry["reason_code"],
+                "reason_note": entry.get("reason_note", ""),
+                "decided_by": "agent",
+            }
+            if entry.get("resource_type"):
+                ov["resource_type"] = entry["resource_type"]
+            overrides[entry["item_id"]] = ov
+        write_json_atomic(record / EMBEDDED_OVERRIDES, overrides)
+        audit_embedded_packages(record, settings.get("embedded_packages") or [], load_rules())
     log = record / DECISIONS_LOG
     log.parent.mkdir(parents=True, exist_ok=True)
     with open(long_path(log), "a", encoding="utf-8", newline="\n") as handle:
@@ -1303,7 +1449,8 @@ def apply(args: argparse.Namespace) -> int:
     if asks:
         write_json_atomic(record / ASK_CLIENT, {**read_json(record / ASK_CLIENT, {}), **asks})
     write_summary(record)
-    print(json.dumps({"applied": len(updates), "ask_client": len(asks), "problems": []}, ensure_ascii=False))
+    print(json.dumps({"applied": len(updates) + len(emb_updates), "embedded_applied": len(emb_updates),
+                      "ask_client": len(asks), "problems": []}, ensure_ascii=False))
     return 0
 
 
@@ -1371,8 +1518,13 @@ def check(args: argparse.Namespace) -> int:
             continue
         problems += [f"没登记的文件：{alias}/{relpath}" for relpath, _, _ in files if (alias, relpath.casefold()) not in listed]
     unreviewed = sum(1 for r in rows if r.get("reason_code") != "source_missing" and is_unreviewed_suspect(r))
+    emb_audit = read_json(record / EMBEDDED_AUDIT, {})
+    emb_suspects = emb_audit.get("all_suspects") or []
+    for s in emb_suspects:
+        msg = f"旧初筛包 {s['item_id']}（{s['relpath']}）原判 A 但命中规则 {s['reason_code']}，请读内容后用 apply 确认 A/D/E"
+        (problems if getattr(args, "require_reviewed", False) else warnings).append(msg)
     print(json.dumps({"verified": not problems, "problems": problems[:200], "warnings": warnings,
-                      "unreviewed_suspects": unreviewed}, ensure_ascii=False))
+                      "unreviewed_suspects": unreviewed, "unreviewed_embedded_suspects": len(emb_suspects)}, ensure_ascii=False))
     return 0 if not problems else 1
 
 
@@ -1399,6 +1551,19 @@ def write_summary(record: Path) -> None:
     for decision, label in (("A", "A 纳入"), ("D", "D 待定"), ("E", "E 排除")):
         lines.append(f"| {label} | {counts[decision]} | {kinds[(decision, 'document')]} | {kinds[(decision, 'image')]} | "
                      f"{kinds[(decision, 'video')] + kinds[(decision, 'audio')]} | {kinds[(decision, 'archive')]} | {kinds[(decision, 'other')]} |")
+    emb_audit = read_json(record / EMBEDDED_AUDIT, {})
+    if emb_audit.get("packages"):
+        ec = emb_audit.get("total_effective_counts") or emb_audit.get("total_counts") or {}
+        lines += [
+            "", "### 合并总览（原位扫描 + 已有初筛包，整体汇报口径）", "",
+            "| 类别 | 原位扫描 | 已有初筛包（现行） | 整体合计 |",
+            "| --- | --- | --- | --- |",
+            f"| A 纳入 | {counts['A']} | {ec.get('A', 0)} | {counts['A'] + ec.get('A', 0)} |",
+            f"| B 待清理（旧包） | 0 | {ec.get('B', 0)} | {ec.get('B', 0)} |",
+            f"| C 知识点（旧包） | 0 | {ec.get('C', 0)} | {ec.get('C', 0)} |",
+            f"| D 待定 | {counts['D']} | {ec.get('D', 0)} | {counts['D'] + ec.get('D', 0)} |",
+            f"| E 排除 | {counts['E']} | {ec.get('E', 0)} | {counts['E'] + ec.get('E', 0)} |",
+        ]
     excluded_rows = [r for r in live if r["decision"] == "E"]
     excluded = Counter(r["reason_code"] for r in excluded_rows)
     ask_map = read_json(record / ASK_CLIENT, {})
@@ -1479,8 +1644,31 @@ def write_summary(record: Path) -> None:
     embedded_pkgs = settings.get("embedded_packages") or []
     if embedded_pkgs:
         lines += ["", f"## 自动发现的已有初筛包（{len(embedded_pkgs)} 个）", "",
-                  "以下初筛包混放在原始资料目录中（含压缩包形态），已自动跳过普通扫描以防误入 E 类排除文件；建库时会自动作为叠加初筛包并入知识库：", ""]
-        lines += [f"- {p}" for p in embedded_pkgs]
+                  "以下初筛包混放在原始资料目录中（含压缩包形态），建库时会自动作为叠加初筛包并入；阶段 0 已按当前规则对其 A/B/C/D/E 进行复核：", ""]
+        pkg_stats = {p["path"]: p for p in (emb_audit.get("packages") or [])}
+        for p in embedded_pkgs:
+            st = pkg_stats.get(p)
+            if st:
+                oc = st.get("counts", {})
+                ec = st.get("effective_counts", oc)
+                lines.append(
+                    f"- {p}（原判：A {oc.get('A', 0)} / B {oc.get('B', 0)} / C {oc.get('C', 0)} / D {oc.get('D', 0)} / E {oc.get('E', 0)}；"
+                    f"复核后现行：A {ec.get('A', 0)} / B {ec.get('B', 0)} / C {ec.get('C', 0)} / D {ec.get('D', 0)} / E {ec.get('E', 0)}；"
+                    f"新规则标疑旧 A 类 {st.get('suspect_count', 0)} 份）"
+                )
+            else:
+                lines.append(f"- {p}")
+        emb_suspects = emb_audit.get("all_suspects") or []
+        if emb_suspects:
+            lines += ["", f"### 已有初筛包中被新规则标疑的旧 A 类文件（{len(emb_suspects)} 份，需复核确认）", ""]
+            for s in emb_suspects[:30]:
+                fpath = Path(s["path"]) if s.get("path") else Path(s["package"]) / s["relpath"]
+                lines.append(
+                    f"- {s['item_id']} | {s['relpath']} | 建议 {s['suggested_decision']}/{s['reason_code']} {s.get('reason_note', '')}"
+                    f" | [打开原件]({path_uri(fpath)})（`{fpath}`）"
+                )
+            if len(emb_suspects) > 30:
+                lines.append(f"- …其余 {len(emb_suspects) - 30} 份见 {EMBEDDED_AUDIT}")
     if legacy:
         lines += ["", "## 编号沿用", "", f"- 旧初筛包：{'；'.join(settings.get('legacy_packages', []))}",
                   f"- 沿用旧编号 {legacy.get('matched', 0)} 个（旧包共 {legacy.get('legacy_assets', 0)} 项）"]

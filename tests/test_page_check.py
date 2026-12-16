@@ -249,7 +249,8 @@ class PageCheckTests(Base):
         anm = next((self.build / "vault").rglob("01_源文与事实异常台账.md")).read_text(encoding="utf-8")
         self.assertIn("页提取的文字和原图不一致", anm)
         self.assertRegex(page, r"以原图为准.*ANM-\d{3}")
-        self.assertIn("款号和产品对应不清楚", ledgers)
+        self.assertNotIn("款号和产品对应不清楚", ledgers)
+        self.assertIn("仅供内部核对", page)
 
     def test_revised_answers_add_only_the_final_page_transcription(self) -> None:
         self.pipeline()

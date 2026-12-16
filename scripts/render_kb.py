@@ -764,12 +764,10 @@ def page_check_notes(build: Path, gov: dict[str, Any],
                 page.append("以上为保留的人工核对记录；未据此改写平台正文。记录中的“已恢复”“现按原图”等表述指人工整理稿，不能理解为平台正文已校正。")
         if result.get("unclear"):
             detail = f"{result['pairing']}。" if result.get("pairing") else ""
-            if "不作分配" in detail or "归属不清" in detail:
-                page.append(f"⚠ 看图核对：{detail}款号位置已确认，但特征归属不清；保留原图共用文字，不自行分配（{gov['cus_ids'].get('pairing', '')}）")
-            elif result.get("structure") == "表格":
-                page.append(f"⚠ 看图核对：{detail}原件内容的对应关系尚待客户确认，具体疑点见本页核对说明；不要自行确定对应关系（{gov['cus_ids'].get('pairing', '')}）")
-            else:
-                page.append(f"⚠ 看图核对：{detail}原件上看不出款号和产品的对应，不要自行配对（{gov['cus_ids'].get('pairing', '')}）")
+            key = f"{result['item_id']}|{result['unit']} {result['page']}"
+            reference = gov.get("pairing_refs", {}).get(key)
+            note = f"待客户确认（{reference}）" if reference else "仅供内部核对"
+            page.append(f"⚠ 看图核对：{detail}原件上看不出款号和产品的对应或特征归属不清，不自行配对。{note}")
         elif result.get("pairing"):
             page.append(f"看图核对：{result['pairing']}")
         if result.get("structured"):

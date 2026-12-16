@@ -80,7 +80,7 @@ RULES = """# 看图核对规则
    - 一页有几款产品时，写清楚每个款号对应哪款（比如“左：没写款号；中：没写款号；右：ANS S-002”）。
    - 只有一款产品但提取文字（或参数表）里没写型号时，在图上找型号写进 pairing（如“本页参数表属于：X3-SMD”），
      并在 missing 里补出图上被漏掉的型号/系列标题；原图本身也没标明型号或看不出对应关系的，写“图上未标明型号”并把 unclear 设为 true。
-   - 纯目录、公司介绍等不涉及具体型号的页，pairing 写空字符串。
+   - 纯目录、企业介绍、资质、物流、评价、场景、普通展示图等无需对应具体型号，pairing 留空，unclear=false。先查文件名、前页和系列标题。仅具体参数或特征仍有归属歧义时标 unclear=true，在 pairing 记录疑点；该标记只供内部核对。
 4. structure：这一页（或这张图）主要是什么结构：表格、流程图、时间轴、地图、图表、尺寸图；都不是写空字符串。
 5. structured：structure 不为空时，把图上的字按原结构排好：
    - 表格：写成 Markdown 表，第一行是表头，每格照抄图上的字。
@@ -126,6 +126,11 @@ def draft_sources(text: str) -> list[str]:
 
 def review_digest(entry: dict[str, Any], source_hash: str) -> str:
     image = Path(entry.get("image", ""))
+    return review_digest_for_image(entry, source_hash, sha256_file(image) if image.is_file() else None)
+
+
+def review_digest_for_image(entry: dict[str, Any], source_hash: str, image_hash: str | None) -> str:
+    """Recompute the original review signature even when only converted image bytes remain."""
     snapshot = {
         "key": entry.get("key"),
         "source_hash": source_hash,
@@ -135,7 +140,7 @@ def review_digest(entry: dict[str, Any], source_hash: str) -> str:
         "reasons": entry.get("reasons", []),
         "draft": entry.get("draft", []),
         "grade": entry.get("grade"),
-        "image_hash": sha256_file(image) if image.is_file() else None,
+        "image_hash": image_hash,
     }
     data = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
