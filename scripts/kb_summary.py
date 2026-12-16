@@ -36,7 +36,7 @@ def _json(path: Path, default: Any) -> Any:
 def build_mode(config: dict[str, Any], unread: int | None) -> str:
     skip = str((config.get("page_check") or {}).get("skip") or "")
     if config.get("express_mode") or skip.startswith("极速版"):
-        return "完整版" if unread == 0 else "极速版"
+        return "极速版"
     return "完整版（部分核对）" if skip else "完整版"
 
 
