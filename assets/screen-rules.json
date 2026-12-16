@@ -22,6 +22,7 @@
     "english_article_title": "^(?:what|how|why|when|where|which|top\\s+\\d+|best\\s+|guide\\s+to|types\\s+of|benefits\\s+of|advantages\\s+of)[+ _-].{12,}"
   },
   "ocr_image_hints": "证书|资质|执照|专利|检测|报告|参数|规格|型号|尺寸|流程|详情|简介|海报|截图|说明|cert|iso|ce\\b|rohs|spec|param|table|chart|report|license|patent|profile|diagram",
+  "shared_industry_kb": "行业知识库|行业通用知识库",
   "resource": {
     "marketing": "画册|catalog|brochure|宣传|profile|公司介绍|company",
     "business_scenario": "案例|case|project|工程|应用"

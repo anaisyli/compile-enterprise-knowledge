@@ -77,6 +77,7 @@ REASON_LABELS = {
     "suspect_empty_content": "待复核（疑似空壳或占位文档）",
     "external_article": "疑似竞对文章或行业科普", "unsigned_draft": "未署名宣传草稿", "unverified_source": "来源或归属不确定",
     "placeholder": "空壳/占位文档", "reviewed": "已复核确认",
+    "shared_industry_kb": "我方内部共用行业知识库（背景参考，免问客户）",
 }
 SUSPECT_PATTERN_LABELS = {
     "url_plus_title": "网页转存式+号标题",
@@ -125,6 +126,8 @@ def load_rules() -> dict[str, Any]:
     }
     ocr_pat = rules.get("ocr_image_hints") or ""
     rules["_ocr_image_hints"] = re.compile(ocr_pat, re.I) if ocr_pat else None
+    ind_pat = rules.get("shared_industry_kb") or ""
+    rules["_shared_industry_kb"] = re.compile(ind_pat, re.I) if ind_pat else None
     rules["_resource"] = {code: re.compile(pattern, re.I) for code, pattern in rules["resource"].items()}
     rules["_program_archive"] = re.compile(rules["program_archive"], re.I)
     return rules
@@ -312,11 +315,13 @@ def rule_decision(relpath: str, size: int, rules: dict[str, Any]) -> tuple[str, 
         return "E", "program_file", f"程序/脚本或二进制文件（{ext}）"
     if ext in rules["email_extensions"]:
         return "D", "email_file", "邮件资料请用 prepare-seo-knowledge-materials 处理"
+    kind = asset_kind(name)
+    if kind == "document" and rules.get("_shared_industry_kb") and rules["_shared_industry_kb"].search(name):
+        return "A", "shared_industry_kb", "我方内部整理的共用行业知识库：仅作行业背景与术语参考，不代表客户自身能力，严禁转 CUS 问客户"
     for code, pattern in rules["_keywords"].items():
         hit = pattern.search(name)
         if hit:
             return "D", f"suspect_{code}", f"文件名含“{hit.group(0)}”，需读内容复核"
-    kind = asset_kind(name)
     if kind == "document":
         stem = Path(name).stem
         for code, pattern in (rules.get("_suspect_patterns") or {}).items():
@@ -1268,7 +1273,9 @@ def apply(args: argparse.Namespace) -> int:
         else:
             updates.append(entry)
             cus_val = entry.get("ask_client") or entry.get("cus_note")
-            if cus_val:
+            if entry.get("reason_code") == "shared_industry_kb":
+                pass  # internal shared industry KB: never ask the client about provenance/authorization
+            elif cus_val:
                 asks[item_id] = cus_val if isinstance(cus_val, str) else (entry.get("reason_note") or "")
             elif decision == "D" and entry.get("reason_code") in AUTO_CUS_REASON_CODES:
                 note = str(entry.get("reason_note") or "").strip()
