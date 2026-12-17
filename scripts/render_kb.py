@@ -1051,8 +1051,9 @@ def main() -> int:
             same_content[doc["item_id"]] = docs[fingerprints[fingerprint]]["item_id"]
             continue
         fingerprints[fingerprint] = doc_id
-        names_seen[(doc["folder"], doc["file_name"])] += 1
-        if names_seen[(doc["folder"], doc["file_name"])] > 1:
+        name_key = (doc["folder"].casefold(), doc["file_name"].casefold())
+        names_seen[name_key] += 1
+        if names_seen[name_key] > 1:
             doc["file_name"] = f"{Path(doc['file_name']).stem}_{doc_id[-6:]}.md"
         order.append(doc_id)
 

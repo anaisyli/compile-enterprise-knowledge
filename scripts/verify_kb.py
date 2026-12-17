@@ -529,7 +529,9 @@ def main() -> int:
     usage_path = build / "curation-used.json"
     if usage_path.is_file() and load_json(usage_path):
         cited = {d for page in load_json(usage_path).values() for d in page["sources"]}
-        idle = [docs[d]["title"] for d in published if statuses.get(d) == "有效" and docs[d]["tier"] in ("T1", "T2") and d not in cited]
+        ledger_path = build / "curation-ledger.json"
+        settled_docs = set(load_json(ledger_path).get("settled_docs", [])) if ledger_path.is_file() else set()
+        idle = [docs[d]["title"] for d in published if statuses.get(d) == "有效" and docs[d]["tier"] in ("T1", "T2") and d not in cited and d not in settled_docs]
         if idle:
             warnings.append(f"{len(idle)} 份有效资料没有被任何整理页引用：{'、'.join(idle[:8])}{' 等' if len(idle) > 8 else ''}")
 

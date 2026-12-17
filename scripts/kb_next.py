@@ -839,6 +839,13 @@ def missing_ai_read(build: Path, config: dict, decisions: dict, routes: dict, mi
         iid = key.removeprefix(FILE_PREFIX)
         if iid in excluded:
             continue
+        docs_path = build / "docs.jsonl"
+        ledger_path = build / "curation-ledger.json"
+        if docs_path.is_file() and ledger_path.is_file():
+            doc_ids = {doc.get("doc_id") for doc in load_jsonl(docs_path) if doc.get("item_id") == iid}
+            settled_docs = set(load_json(ledger_path).get("settled_docs", []))
+            if doc_ids and doc_ids <= settled_docs:
+                continue
         route = routes.get(iid)
         if not route:
             continue
