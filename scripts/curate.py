@@ -76,6 +76,7 @@ AUTO = "ledger-auto.json"
 LEDGER_REPORT = "curation-ledger.json"
 LEDGER_ACTIONS = {"重复", "不需要写"}
 UNSORTED_ACTIONS = LEDGER_ACTIONS | {"归到"}
+HOLLOW_POINTER_RE = re.compile(r"^(?:来源索引|对应原文|原文索引|页脚清理后的原文索引|原文链接|原文参考|出处|见原文|相关原文)[：:。.\s]*$")
 # Short text that repeats this often across the documents is a running header, not knowledge.
 NOISE_CHARS = 24
 NOISE_REPEAT = 3
@@ -912,6 +913,17 @@ def check(out: Path) -> dict[str, Any]:
             if table and not tables_in(blocks[table.group(1)]["text"]):
                 errors.append(f"第 {number} 行的 {table.group(1)} 里没有表格；不是表格的原文用要点写")
                 continue
+            if not table:
+                pointer_refs = [bid for kind, bid in REF.findall(line) if kind == "见原文"]
+                if pointer_refs:
+                    plain = CUSTOMER_REF.sub("", REF.sub("", line))
+                    plain = re.sub(r"^[\s\-*•⚠🕒]+", "", plain).strip()
+                    if not plain or HOLLOW_POINTER_RE.match(plain):
+                        errors.append(f"第 {number} 行是空壳指针（仅写“{plain or '空'}”加见原文链接）；请写明具体产品/事实要点，或把重复/模板段记入 ledger.jsonl（重复 / 不需要写）")
+                        continue
+                    if len(pointer_refs) >= 6 and len(plain) < 12:
+                        errors.append(f"第 {number} 行单行堆砌了 {len(pointer_refs)} 个见原文指针且缺少实质说明；请归纳要点/汇总成表，或把重复段记入 ledger.jsonl")
+                        continue
             evidence = [blocks[c]["text"] for c in cited] + [feedback[cid][0] for cid in customer_ids]
             source = squeezed(" ".join(evidence))
             bare = CUSTOMER_REF.sub("", REF.sub("", line))
@@ -1006,6 +1018,14 @@ def check(out: Path) -> dict[str, Any]:
     for b in auto_ids:
         if b in blocks:
             all_ledger_docs.add(blocks[b]["doc_id"])
+    # Guarded documents can disappear from every topic during prepare.
+    # Only settle them here when every existing block is unavailable to curation.
+    document_blocks: dict[str, list[str]] = defaultdict(list)
+    for block_id, block in blocks.items():
+        document_blocks[block["doc_id"]].append(block_id)
+    for doc_id, block_ids in document_blocks.items():
+        if not any(usable(block_id) for block_id in block_ids):
+            all_ledger_docs.add(doc_id)
     settled_docs = sorted(all_ledger_docs - all_open_docs)
     write_json(build / LEDGER_REPORT, {"strict": strict, "settled_docs": settled_docs,
                                        **ledger_counts(counted, placed, settled, auto, skipped, usable, loose_topic)})
