@@ -138,6 +138,42 @@ class MonthlyAuditTests(unittest.TestCase):
             self.assertFalse((root / "P-003_未选中知识库/05_数据与审核/40_月度与交接/知识库体检_2026-11.md").exists())
             self.assertIn("P-999", partial_summary.read_text(encoding="utf-8"))
 
+    def test_article_status_excludes_withdrawn_and_archive_moves_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vault = make_vault(
+                root, "P-006_示例知识库", pid="P-006", company="示例科技",
+                articles=[
+                    "| 2026-12-01-ok | 2026-12-01 | Valid Post | seo-writer | 已核对 | 硬事实 1/1（100%）；正文 200/1000词（20%） | [[04_文章任务/10_写作记录/2026-12-01-ok/大纲\\|大纲]] |",
+                    "| 2026-12-02-wip | 2026-12-02 | WIP Post | seo-writer | 写作中 | - | [[04_文章任务/10_写作记录/2026-12-02-wip/大纲\\|大纲]] |",
+                    "| 2026-12-03-wd | 2026-12-03 | Withdrawn Post | seo-writer | 已撤回：与官网重叠 | 硬事实 0/2（0%）；正文 10/1000词（1%） | [[04_文章任务/10_写作记录/2026-12-03-wd/大纲\\|大纲]] |",
+                    "| 2026-12-04-rep | 2026-12-04 | Replaced Post | seo-writer | 已替代（见新稿） | - | [[04_文章任务/90_归档/2026-12-04-rep/大纲\\|大纲]] |",
+                ],
+            )
+            write(vault / "04_文章任务/10_写作记录/2026-12-03-wd/大纲.md", "# 大纲\n")
+            arch = subprocess.run(
+                [sys.executable, str(SCRIPTS / "kb_lookup.py"), "archive",
+                 "--vault", str(vault), "--task-key", "2026-12-03-wd",
+                 "--status", "已撤回", "--reason", "与官网重叠"],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(arch.returncode, 0, arch.stderr)
+            self.assertFalse((vault / "04_文章任务/10_写作记录/2026-12-03-wd").exists())
+            self.assertTrue((vault / "04_文章任务/90_归档/2026-12-03-wd/大纲.md").is_file())
+            self.assertTrue((vault / "04_文章任务/90_归档/2026-12-03-wd/撤回说明.md").is_file())
+            ledger_text = (vault / "04_文章任务/00_文章台账.md").read_text(encoding="utf-8")
+            self.assertIn("[[04_文章任务/90_归档/2026-12-03-wd/大纲\\|大纲]]", ledger_text)
+
+            res = self.run_cli("--vault", str(vault), "--monthly", "--month", "2026-12")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            data = json.loads(res.stdout)
+            self.assertEqual(data["articles"]["total"], 1)
+            self.assertEqual(data["articles"]["in_progress"], 1)
+            self.assertEqual(data["articles"]["excluded"], 2)
+            self.assertEqual(data["articles"]["month_count"], 1)
+            self.assertEqual(data["articles"]["avg_fact_rate"], 100.0)
+            self.assertEqual(data["articles"]["missing_trace"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

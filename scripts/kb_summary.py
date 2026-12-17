@@ -92,6 +92,8 @@ def gather(vault: Path, vstate: dict[str, Any], level: str = "", reasons: list[s
         "broken_links": int(links.get("broken") or 0),
         "wiki_broken": int(links.get("wiki_broken") or 0),
         "articles": (vstate.get("articles") or {}).get("total", 0),
+        "articles_in_progress": (vstate.get("articles") or {}).get("in_progress", 0),
+        "articles_excluded": (vstate.get("articles") or {}).get("excluded", 0),
         "avg_fact_rate": (vstate.get("articles") or {}).get("avg_fact_rate"),
         "website_pages": vstate.get("website_pages", 0),
         "website_oldest": vstate.get("website_oldest") or "",

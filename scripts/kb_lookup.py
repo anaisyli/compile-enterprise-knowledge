@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import sys
 from dataclasses import dataclass, field
 from datetime import date
@@ -619,6 +620,51 @@ def update_article_ledger(vault: Path, task_key: str, title: str, writing_skill:
     return ledger
 
 
+ARCHIVE_STATUSES = ("已撤回", "已作废", "已替代", "无效")
+
+
+def archive_article(vault: Path, task_key: str, status: str = "已撤回", reason: str = "") -> dict[str, Any]:
+    """Move a withdrawn/invalid/superseded article task folder into 04_文章任务/90_归档/ and update 00_文章台账.md."""
+    vault = vault.resolve()
+    task_key = task_key.strip()
+    if not task_key:
+        raise ValueError("task_key 不能为空")
+    norm_status = (status or "已撤回").strip()
+    if not any(norm_status.startswith(prefix) for prefix in ARCHIVE_STATUSES):
+        norm_status = f"已撤回：{norm_status}"
+    if reason and reason.strip():
+        r = reason.strip()
+        if r not in norm_status:
+            norm_status = f"{norm_status}：{r}"
+    active_dir = vault / "04_文章任务/10_写作记录" / task_key
+    archive_root = vault / "04_文章任务/90_归档"
+    archive_dir = archive_root / task_key
+    moved = False
+    if active_dir.is_dir():
+        archive_root.mkdir(parents=True, exist_ok=True)
+        if archive_dir.exists():
+            raise FileExistsError(f"归档目录已存在，请先人工核对：{archive_dir}")
+        shutil.move(str(active_dir), str(archive_dir))
+        moved = True
+    target_dir = archive_dir if archive_dir.is_dir() else (active_dir if active_dir.is_dir() else archive_dir)
+    if reason and reason.strip() and target_dir.is_dir():
+        note_path = target_dir / "撤回说明.md"
+        if not note_path.is_file():
+            write_text(note_path, f"# 归档与状态变更说明\n\n- 任务编号：`{task_key}`\n- 日期：{date.today().isoformat()}\n- 状态：{norm_status}\n")
+    outline_path = target_dir / "大纲.md"
+    ledger = update_article_ledger(
+        vault, task_key, "", "", norm_status,
+        task_path=outline_path if outline_path.is_file() else (target_dir if target_dir.is_dir() else None),
+    )
+    return {
+        "task_key": task_key,
+        "status": norm_status,
+        "moved": moved,
+        "archive_dir": str(archive_dir),
+        "ledger": str(ledger) if ledger else "",
+    }
+
+
 GUARDS = Path("05_数据与审核/70_构建状态/writing-guards.json")
 
 
@@ -899,6 +945,11 @@ def main() -> int:
                                                 "uncurated source hits; never drop a fact")
     two.add_argument("--json", action="store_true")
     two.add_argument("--output", help="Write the pack to this file instead of printing it")
+    three = sub.add_parser("archive", help="Archive a withdrawn/invalid/superseded article task into 04_文章任务/90_归档/ and update 00_文章台账.md")
+    three.add_argument("--vault", required=True, help="Knowledge base folder")
+    three.add_argument("--task-key", required=True, help="Article task_key (folder name in 10_写作记录/ and row key in 00_文章台账.md)")
+    three.add_argument("--status", default="已撤回", help="Status label (e.g. 已撤回 / 已作废 / 已替代 / 无效)")
+    three.add_argument("--reason", default="", help="Optional reason appended to status and recorded in 撤回说明.md")
     args = parser.parse_args()
     if args.command == "catalog":
         vault = Path(args.vault).resolve()
@@ -906,6 +957,10 @@ def main() -> int:
         if args.write:
             write_catalog(vault)
         print(text)
+        return 0
+    if args.command == "archive":
+        result = archive_article(Path(args.vault), args.task_key, status=args.status, reason=args.reason)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     task_path = Path(args.task).resolve() if args.task else None
     task = parse_task(task_path) if task_path else None

@@ -428,6 +428,21 @@ def gather_ledgers_vault(vault: Path) -> tuple[dict[str, str], dict[str, dict[st
     return names, ledger_counts
 
 
+ARTICLE_EXCLUDED_RE = re.compile(r"(?:已撤回|撤回|已作废|作废|已替代|替代|已废弃|废弃|已取消|取消|无效|测试稿)")
+ARTICLE_IN_PROGRESS_RE = re.compile(r"(?:写作中|进行中|草稿|待核对|大纲|返修中)")
+
+
+def classify_article_status(status: str, link: str = "") -> str:
+    """Classify an article ledger row into 'effective', 'in_progress', or 'excluded'."""
+    norm_status = str(status or "").strip()
+    norm_link = str(link or "").replace("\\", "/")
+    if ARTICLE_EXCLUDED_RE.search(norm_status) or "04_文章任务/90_归档/" in norm_link:
+        return "excluded"
+    if ARTICLE_IN_PROGRESS_RE.search(norm_status):
+        return "in_progress"
+    return "effective"
+
+
 def gather_articles(vault: Path, month: str) -> dict[str, Any]:
     ledger = vault / "04_文章任务/00_文章台账.md"
     all_rows: list[dict[str, Any]] = []
@@ -439,29 +454,42 @@ def gather_articles(vault: Path, month: str) -> dict[str, Any]:
             if len(cells) < 7 or cells[0] == "任务编号" or set(cells[0]) <= set("-: "):
                 continue
             task_key, when, title, skill, status, cov, link = cells[:7]
+            bucket = classify_article_status(status, link)
             fact_m = re.search(r"硬事实\s*\d+/\d+[（(](\d+(?:\.\d+)?)%[）)]", cov)
             if not fact_m and cov not in {"", "-"}:
                 fact_m = re.search(r"(\d+(?:\.\d+)?)%", cov)
             word_m = re.search(r"正文\s*\d+/\d+词[（(](\d+(?:\.\d+)?)%[）)]", cov)
             trace_file = vault / "04_文章任务/10_写作记录" / task_key / "引用追溯.md"
-            has_trace = trace_file.is_file() or (cov not in {"", "-"})
+            archive_trace = vault / "04_文章任务/90_归档" / task_key / "引用追溯.md"
+            has_trace = trace_file.is_file() or archive_trace.is_file() or (cov not in {"", "-"})
             all_rows.append({
                 "task_key": task_key, "date": when, "title": title, "writing_skill": skill,
-                "status": status, "coverage": cov, "link": link,
+                "status": status, "bucket": bucket, "coverage": cov, "link": link,
                 "fact_rate": float(fact_m.group(1)) if fact_m else None,
                 "word_rate": float(word_m.group(1)) if word_m else None,
                 "has_trace": has_trace,
             })
+    effective_rows = [r for r in all_rows if r["bucket"] == "effective"]
+    in_progress_rows = [r for r in all_rows if r["bucket"] == "in_progress"]
+    excluded_rows = [r for r in all_rows if r["bucket"] == "excluded"]
     month_rows = [r for r in all_rows if r["date"].startswith(month)]
-    fact_rates = [r["fact_rate"] for r in month_rows if r["fact_rate"] is not None]
-    word_rates = [r["word_rate"] for r in month_rows if r["word_rate"] is not None]
+    month_effective = [r for r in month_rows if r["bucket"] == "effective"]
+    month_in_progress = [r for r in month_rows if r["bucket"] == "in_progress"]
+    month_excluded = [r for r in month_rows if r["bucket"] == "excluded"]
+    fact_rates = [r["fact_rate"] for r in month_effective if r["fact_rate"] is not None]
+    word_rates = [r["word_rate"] for r in month_effective if r["word_rate"] is not None]
     return {
-        "total": len(all_rows),
-        "month_count": len(month_rows),
+        "total": len(effective_rows),
+        "ledger_total": len(all_rows),
+        "in_progress": len(in_progress_rows),
+        "excluded": len(excluded_rows),
+        "month_count": len(month_effective),
+        "month_in_progress": len(month_in_progress),
+        "month_excluded": len(month_excluded),
         "month_rows": month_rows,
         "avg_fact_rate": round(sum(fact_rates) / len(fact_rates), 1) if fact_rates else None,
         "avg_word_rate": round(sum(word_rates) / len(word_rates), 1) if word_rates else None,
-        "missing_trace": sum(1 for r in month_rows if not r["has_trace"]),
+        "missing_trace": sum(1 for r in month_effective if not r["has_trace"]),
     }
 
 
@@ -614,7 +642,13 @@ def render_vault_monthly(vstate: dict[str, Any]) -> str:
     art = vstate["articles"]
     avg_fact = f"{art['avg_fact_rate']}%" if art["avg_fact_rate"] is not None else "N/A"
     avg_word = f"{art['avg_word_rate']}%" if art["avg_word_rate"] is not None else "N/A"
-    lines.append(f"- 累计文章 {art['total']} 篇；**本月（{vstate['month']}）产出 {art['month_count']} 篇**"
+    extra_parts = []
+    if art.get("in_progress"):
+        extra_parts.append(f"进行中 {art['in_progress']} 篇")
+    if art.get("excluded"):
+        extra_parts.append(f"已撤回/作废 {art['excluded']} 篇")
+    extra_note = f"（另有{'、'.join(extra_parts)}，不计入有效产出）" if extra_parts else ""
+    lines.append(f"- 累计有效文章 {art['total']} 篇{extra_note}；**本月（{vstate['month']}）产出 {art['month_count']} 篇**"
                  f"；本月平均硬事实引用覆盖率：**{avg_fact}**（正文引用占比均值：{avg_word}）；缺引用追溯：{art['missing_trace']} 篇。")
     lines.append("- 说明：引用覆盖率仅作知识库支撑度观察，不设及格线，不直接代表文章质量。")
     if art["month_rows"]:
