@@ -982,19 +982,23 @@ def check(out: Path) -> dict[str, Any]:
         if topic.get("summary"):
             continue
         for b in topic.get("home", []):
-            if not usable(b) or b not in blocks:
+            if b not in blocks:
                 continue
             did = blocks[b]["doc_id"]
-            if b in settled and settled[b] in {"重复", "不需要写"}:
+            if not usable(b) or slug in skipped:
                 all_ledger_docs.add(did)
-            elif b not in handled and slug not in skipped:
+            elif b in settled and settled[b] in {"重复", "不需要写"}:
+                all_ledger_docs.add(did)
+            elif b not in handled:
                 all_open_docs.add(did)
     if loose_topic.is_file():
         for b in load_json(loose_topic).get("home", []):
-            if not usable(b) or b not in blocks:
+            if b not in blocks:
                 continue
             did = blocks[b]["doc_id"]
-            if b in settled and settled[b] in {"重复", "不需要写"}:
+            if not usable(b):
+                all_ledger_docs.add(did)
+            elif b in settled and settled[b] in {"重复", "不需要写"}:
                 all_ledger_docs.add(did)
             elif b not in handled and settled.get(b) != "归到":
                 all_open_docs.add(did)
