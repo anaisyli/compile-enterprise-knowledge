@@ -976,7 +976,35 @@ def check(out: Path) -> dict[str, Any]:
         if folder.name not in counted and (folder / "topic.json").is_file() and folder.name != UNSORTED \
                 and (current is None or folder.name in current):
             counted[folder.name] = (load_json(folder / "topic.json"), "")
-    write_json(build / LEDGER_REPORT, {"strict": strict, **ledger_counts(counted, placed, settled, auto, skipped, usable, loose_topic)})
+    all_open_docs: set[str] = set()
+    all_ledger_docs: set[str] = set()
+    for slug, (topic, _) in counted.items():
+        if topic.get("summary"):
+            continue
+        for b in topic.get("home", []):
+            if not usable(b) or b not in blocks:
+                continue
+            did = blocks[b]["doc_id"]
+            if b in settled and settled[b] in {"重复", "不需要写"}:
+                all_ledger_docs.add(did)
+            elif b not in handled and slug not in skipped:
+                all_open_docs.add(did)
+    if loose_topic.is_file():
+        for b in load_json(loose_topic).get("home", []):
+            if not usable(b) or b not in blocks:
+                continue
+            did = blocks[b]["doc_id"]
+            if b in settled and settled[b] in {"重复", "不需要写"}:
+                all_ledger_docs.add(did)
+            elif b not in handled and settled.get(b) != "归到":
+                all_open_docs.add(did)
+    auto_ids = set(auto.get("noise", [])) | (set(auto.get("repeats", {}).keys()) if isinstance(auto.get("repeats"), dict) else set(auto.get("repeats", [])))
+    for b in auto_ids:
+        if b in blocks:
+            all_ledger_docs.add(blocks[b]["doc_id"])
+    settled_docs = sorted(all_ledger_docs - all_open_docs)
+    write_json(build / LEDGER_REPORT, {"strict": strict, "settled_docs": settled_docs,
+                                       **ledger_counts(counted, placed, settled, auto, skipped, usable, loose_topic)})
     write_json(build / "curation-report.json", results)
     return results
 

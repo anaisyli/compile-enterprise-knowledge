@@ -329,12 +329,14 @@ def coverage(state: dict[str, Any], run: Path) -> list[str]:
     if state.get("build_stage") == "sources_only":
         lines.extend(["当前仅构建来源层（sources_only）；整理页需获批准后再编写。“有原文没整理”属于当前阶段的正常状态。", ""])
     lines.extend(ledger_section(state.get("ledger", {})))
+    settled_docs = set((state.get("ledger") or {}).get("settled_docs") or [])
     for key, module in MODULES.items():
         name = module.split("/")[0]
         pages = [title for title, page in usage.items() if page["module"] == module]
         sources = [d for d in published if docs[d]["module"] == module]
         valid = [d for d in sources if statuses.get(d) == "有效"]
-        uncited = [d for d in valid if d not in cited]
+        uncited = [d for d in valid if d not in cited and d not in settled_docs]
+        settled_only = [d for d in valid if d not in cited and d in settled_docs]
         lines.extend([f"## {name}", ""])
         lines.append(f"- 整理页：{'、'.join(f'[[{t}]]' for t in pages) if pages else '无'}")
         lines.append(f"- 来源文档：{len(sources)} 份，其中有效 {len(valid)} 份")
@@ -343,6 +345,9 @@ def coverage(state: dict[str, Any], run: Path) -> list[str]:
             lines.append(f"- 有效但没被整理页引用：{len(uncited)} 份 — {shown}{' 等' if len(uncited) > 10 else ''}")
             lines.append("  - 意思是：这些原文已经入库、能检索，但整理页里还没有一句话来自它们，读整理页的人看不到。"
                          "补写对应主题的 page.md，或在整理页里引用它们。")
+        if settled_only:
+            shown_s = "、".join(f"[[{Path(docs[d]['file_name']).stem}]]" for d in settled_only[:10])
+            lines.append(f"- 已在覆盖账本登记不写/重复：{len(settled_only)} 份 — {shown_s}{' 等' if len(settled_only) > 10 else ''}")
         if key == "case":
             lines.append("- 合作案例要等客户确认能公开后才能写。")
         mine = [row for row in rows if row["module"] == key]
