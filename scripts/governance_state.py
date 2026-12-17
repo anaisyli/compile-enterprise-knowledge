@@ -663,7 +663,11 @@ def cus_export(build: Path, ids: list[str] | None) -> dict[str, Any]:
     drafts = [cid for cid in index if state["items"].get(cid, {}).get("status") == "draft"]
     fresh = [cid for cid in (ids if ids is not None else drafts) if cid in drafts]
     pending = _unsent_batches(state)
-    if not fresh and (ids is not None or len(pending) < 2):
+    # A guard rebuild may withdraw whole CUS groups without adding new drafts.
+    # Reissue the remaining questions so a stale, unsent HTML can be retired.
+    reduced = any(set(open_ids) != set(state["cus_batches"][key]["items"])
+                  for key, open_ids in pending.items())
+    if not fresh and (ids is not None or (len(pending) < 2 and not reduced)):
         return {"batch": None, "exported": 0, "next": "没有新增待汇总或需要合并的未发送批次"}
     routes = load_json(build / "routes.json") if (build / "routes.json").is_file() else {}
     candidates = list(dict.fromkeys([cid for group in pending.values() for cid in group] + fresh))

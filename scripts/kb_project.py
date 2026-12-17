@@ -51,13 +51,18 @@ PROJECT_ID = re.compile(r"^[A-Z]-\d{3}$")
 
 def project_info(args: argparse.Namespace, project: Path) -> str:
     website = (args.website or "").strip() or "无"
+    group = (getattr(args, "group", "") or "").strip()
     rows = [
         ("项目ID", args.project_id), ("项目名称", args.name), ("官网", website),
         ("客户原始资料路径", str(canonical_path(args.source_root))), ("净化原文", "库内 `02_源资料/10_净化原文`"),
         ("Obsidian项目路径", str(project)),
+    ]
+    if group:
+        rows.append(("所属小组", group))
+    rows.extend([
         ("内容运营负责人", args.owner), ("知识库构建", f"compile-enterprise-knowledge {SKILL_VERSION}"),
         ("建库日期", date.today().isoformat()),
-    ]
+    ])
     lines = ["# 项目基础信息", ""]
     lines.extend(f"- {label}：{value}" for label, value in rows)
     lines.extend(["", "## 说明", "",
@@ -114,6 +119,8 @@ def main() -> int:
     summary = {"项目名称": args.name, "官网": website, "客户原始资料路径": str(source_root),
                "Obsidian知识库统一根目录": str(vault_root), "内容运营负责人": args.owner,
                "将创建": str(project)}
+    if (args.group or "").strip():
+        summary["所属小组"] = args.group.strip()
     if not args.confirm:
         print(json.dumps({"confirmed": False, "basics": summary, "next": "把这五项给用户看，用户回复“确认建库”后加 --confirm 重跑"},
                          ensure_ascii=False, indent=2))

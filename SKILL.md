@@ -92,7 +92,7 @@ description: 编译并维护两层企业 Obsidian 知识库（内置客户授权
    - 运行 `python scripts/kb_next.py mark-stage4 --out <运行目录> --internal-html "<路径>" --customer-html "<路径>"`，把两份 HTML 路径和极简摘要交给用户；按阶段 1 商定节奏继续阶段 5（如存在必须人拍板的高风险内部待办或上下文已长，则在此停下并给出阶段 5 新对话 Prompt）。
 6. **阶段 5（整理正式知识 + 独立通读 + 发布上线）**：
    - **跑通不等于做完**：`verified: true` 只说明流程能跑；03_正式知识里没有整理页、或 `kb_next.py` 报 `no_curation_topics` 时，不能交付，先查资料是不是没读到（官网看 `官网页面.md` 顶部提醒）。
-   - 将 `build_stage` 设为 `full`，按主题逐个写完整理页并落盘（最后写速查卡 `brief`）→ `curate.py check` → `run_pipeline.py <共用参数>`（目标知识库已建或位于 Obsidian 子目录时务必带 `--vault <项目目录>`）直到 `verified: true` → 派独立子 Agent 抽样通读 → `publish_vault.py` 发布进知识库（**严禁发布前枚举系统窗口或要求关闭 Obsidian**：并发写保护由 `.vault.lock` 自动负责，同事开着 Obsidian 正常阅读时可直接安全发布）→ 输出最终《未处理 / 特殊文件清点》（含压缩包、异常文件、未引用有效原文与覆盖账本未处理段数）。
+   - 将 `build_stage` 设为 `full`，按主题逐个写完整理页并落盘（最后写速查卡 `brief`）→ `curate.py check` → `run_pipeline.py <共用参数>`（目标知识库已建或位于 Obsidian 子目录时务必带 `--vault <项目目录>`）直到 `verified: true` → 派独立子 Agent 抽样通读 → **发布前核对“未引用有效原文”与覆盖账本未处理段数：若存在未引用有效原文，优先通过 `--from curate` 补引或挂 `{{见原文}}` 指针，确属重复/无需写入的在 `ledger.jsonl` 写明理由，不可静默带病发布；确有保留项必须在交付汇报里逐份列出文件名与原因** → `publish_vault.py` 发布进知识库（**严禁发布前枚举系统窗口或要求关闭 Obsidian**：并发写保护由 `.vault.lock` 自动负责，同事开着 Obsidian 正常阅读时可直接安全发布）→ 输出最终《未处理 / 特殊文件清点》（含压缩包、异常文件、未引用有效原文与覆盖账本未处理段数）。
 
 *(下面的分步细则仍是各阶段底层执行的详细规范，需要单独手动执行某一步时照常适用。)*
 

@@ -136,6 +136,20 @@ class StateTests(unittest.TestCase):
         gs.cus_sent(self.build, result["batch"])
         self.assertEqual(gs.load_state(self.build)["items"]["P-999-CUS-006"]["status"], "sent")
 
+    def test_reissue_single_unsent_batch_after_guard_withdraws_group(self):
+        self.run_overlay()
+        first = gs.cus_export(self.build, None)
+        state = gs.load_state(self.build)
+        state["items"]["P-999-CUS-006"].update(status="closed", vanished_from="exported")
+        gs.save_state(self.build, state)
+        records = gs.records_of(self.build)
+        records["CUS"] = [r for r in records["CUS"] if r["id"] != "P-999-CUS-006"]
+        write_json(self.build / "governance.json", records)
+        new = gs.cus_export(self.build, None)
+        self.assertEqual(new["replaces"], [first["batch"]])
+        self.assertEqual(new["questions"], 1)
+        self.assertIsNone(gs.cus_export(self.build, None)["batch"])
+
     def test_sent_and_partial_replies_are_never_merged(self):
         self.run_overlay()
         first = gs.cus_export(self.build, ["P-999-CUS-006"])

@@ -227,13 +227,59 @@ def archive(vault: Path, key: str, stamp: str, archived: list[str], move: bool =
     archived.append(key)
 
 
-def update_project_info(vault: Path, packages: list[str]) -> None:
-    """Point at what is kept long term: the package, and the cleaned text inside the vault."""
+def _card_meta(packages: list[str]) -> dict[str, str]:
+    try:
+        from claim_id import find_card
+    except Exception:
+        return {}
+    for raw in packages:
+        try:
+            found = find_card(Path(raw), strict=False)
+            if found and isinstance(found[0], dict):
+                return {k: str(v).strip() for k, v in found[0].items() if isinstance(v, str)}
+        except Exception:
+            continue
+    return {}
+
+
+def update_project_info(vault: Path, packages: list[str], config: dict | None = None) -> None:
+    """Point at what is kept long term: the package, and the cleaned text inside the vault.
+    Creates 10_项目基础信息.md if missing and ensures 所属小组 / 内容运营负责人 from 项目卡.json or kb-config.json."""
     path = vault / PROJECT_INFO
+    source = "；".join(packages) if packages else "（未记录）"
+    card = _card_meta(packages)
+    cfg = config or {}
+    group = (card.get("group") or str(cfg.get("group") or "")).strip()
+    owner = (card.get("owner") or str(cfg.get("owner") or cfg.get("content_owner") or "")).strip()
     if not path.is_file():
+        pid = (card.get("project_id") or str(cfg.get("project_id") or "")).strip() or "（未填）"
+        company = (card.get("company") or str(cfg.get("company") or "")).strip() or vault.name
+        websites = cfg.get("websites") or []
+        website = (card.get("website") or (websites[0] if isinstance(websites, list) and websites else "")).strip() or "无"
+        rows = [
+            ("项目ID", pid), ("项目名称", company), ("官网", website),
+            ("客户原始资料路径", source), ("净化原文", "库内 `02_源资料/10_净化原文`"),
+            ("原名对照", "初筛包里的 `审计记录/知识库文件对照.md`，知识库名字和原文件名一一对应"),
+            ("Obsidian项目路径", str(vault)),
+        ]
+        if group:
+            rows.append(("所属小组", group))
+        if owner:
+            rows.append(("内容运营负责人", owner))
+        rows.extend([
+            ("知识库构建", f"compile-enterprise-knowledge {SKILL_VERSION}"),
+            ("建库日期", datetime.now().date().isoformat()),
+        ])
+        lines = ["# 项目基础信息", ""] + [f"- {k}：{v}" for k, v in rows] + [
+            "", "## 说明", "",
+            "- 客户原始资料路径指向初筛包，它和知识库一起长期保存；净化后的原文在库内 `02_源资料/10_净化原文`。",
+            "- 运行目录可以删掉；需要时用初筛包和知识库重建。",
+            "- `03_正式知识/10_客户知识` 里由脚本生成的文件不要手改；补充内容另建文件，脚本不会碰。",
+        ]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
         return
     text = path.read_text(encoding="utf-8")
-    source = "；".join(packages) if packages else "（未记录）"
     text = re.sub(r"(?m)^- 客户原始资料路径：.*$", lambda _: f"- 客户原始资料路径：{source}", text)
     if "- 净化原文：" not in text:
         text = re.sub(r"(?m)^(- 客户原始资料路径：.*)$", lambda m: m.group(1) + "\n- 净化原文：库内 `02_源资料/10_净化原文`", text, count=1)
@@ -241,6 +287,16 @@ def update_project_info(vault: Path, packages: list[str]) -> None:
         # The vault uses new names only; the package keeps which original each one is.
         text = re.sub(r"(?m)^(- 净化原文：.*)$", lambda m: m.group(1) + "\n- 原名对照：初筛包里的 `审计记录/知识库文件对照.md`，"
                       "知识库名字和原文件名一一对应", text, count=1)
+    if group and "- 所属小组：" not in text:
+        if "- 内容运营负责人：" in text:
+            text = re.sub(r"(?m)^(- 内容运营负责人：.*)$", lambda m: f"- 所属小组：{group}\n" + m.group(1), text, count=1)
+        elif "- Obsidian项目路径：" in text:
+            text = re.sub(r"(?m)^(- Obsidian项目路径：.*)$", lambda m: m.group(1) + f"\n- 所属小组：{group}", text, count=1)
+    if owner and "- 内容运营负责人：" not in text:
+        if "- 所属小组：" in text:
+            text = re.sub(r"(?m)^(- 所属小组：.*)$", lambda m: m.group(1) + f"\n- 内容运营负责人：{owner}", text, count=1)
+        elif "- Obsidian项目路径：" in text:
+            text = re.sub(r"(?m)^(- Obsidian项目路径：.*)$", lambda m: m.group(1) + f"\n- 内容运营负责人：{owner}", text, count=1)
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
@@ -256,7 +312,7 @@ def merge_plan(current: str, new: str) -> tuple[str, dict[str, dict[str, str]]]:
         for line in text.splitlines():
             if line.startswith("## "):
                 in_files = line.strip() == FILE_METHODS_HEADING
-            yield in_files, line, [cell.strip() for cell in line.strip().strip("|").split("|")]
+            yield in_files, line, [cell.strip() for cell in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
 
     def is_row(line: str, cells: list[str]) -> bool:
         return line.startswith("|") and len(cells) >= 5 and not set(cells[0]) <= set("-: ") and cells[0] not in {"类型", "结构", "初筛类别", "文件"}
@@ -665,7 +721,7 @@ def main() -> int:
         write_text(vault / ARCHIVE / stamp / "00_版本说明.md", "\n".join(lines) + "\n")
 
     run_info = load_json(build / "run-info.json") if (build / "run-info.json").is_file() else {}
-    update_project_info(vault, run_info.get("packages", []))
+    update_project_info(vault, run_info.get("packages", []), config=config)
     state = save_state(run, vault)
     if checkpoint.get("build_id"):
         write_json(vault / STATE / PIPELINE_CHECKPOINT, {
