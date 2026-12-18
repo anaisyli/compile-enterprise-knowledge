@@ -529,6 +529,36 @@ YFD71F 扭矩曲线最高值 420 Nm ⚠。
         res = kb_lookup.pack(vault, [], [], None, False, True, brief=False, questions=q, source_evidence=True)
         self.assertTrue(any(f["doc_id"] == "DOC-CRYO-EN" and f["evidence_type"] == "customer_source" for f in res["facts"]))
 
+    def test_21_build_source_map_and_light_coverage_report(self) -> None:
+        import build_source_map
+
+        vault = self.root / "map_vault"
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/官网页面/产品分类/产品分类-GLP series – Research Catalog.md",
+            {"doc_id": '"WEB-CAT-1"', "title": '"GLP series"', "status": '"有效"', "module": '"20_产品介绍"'},
+            "# GLP series\n\n## Semaglutide\n\nSemaglutide overview.\n",
+        )
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/官网页面/单品目录/单品目录-Semaglutide – Research Catalog.md",
+            {"doc_id": '"WEB-P-1"', "title": '"Semaglutide"', "status": '"有效"', "module": '"20_产品介绍"'},
+            "# Semaglutide\n\n## Specifications\n\nGLP series peptide.\n",
+        )
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/官网页面/单品目录/单品目录-Semaglutide – b2bpeptides_ab12cd.md",
+            {"doc_id": '"WEB-P-2"', "title": '"Semaglutide"', "status": '"有效"', "module": '"20_产品介绍"'},
+            "# Semaglutide\n\n## Documentation\n\nGLP series peptide.\n",
+        )
+        data = build_source_map.scan_product_sources(vault)
+        self.assertEqual(len(data["products"]), 1)
+        self.assertEqual(data["products"][0]["name"], "Semaglutide")
+        self.assertEqual(data["products"][0]["category"], "GLP series")
+        md = build_source_map.render_markdown(data)
+        self.assertIn("Semaglutide", md)
+        self.assertIn("RC 详情页", md)
+
 
 if __name__ == "__main__":
     unittest.main()

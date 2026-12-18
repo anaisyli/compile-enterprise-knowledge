@@ -319,6 +319,8 @@ def coverage(state: dict[str, Any], run: Path) -> list[str]:
     """Per module and sub-section: what the knowledge layer covers, what is thin, what is missing."""
     docs, published, statuses = state["docs"], state["published"], state["statuses"]
     usage = read(run / BUILD_DIRECTORY / "curation-used.json", {})
+    cfg = read(run / BUILD_DIRECTORY / "kb-config.json", {}) or read(run / "kb-config.json", {})
+    light_mode = bool(cfg.get("pilot_source_evidence")) or ((cfg.get("curation") or {}).get("mode") == "light")
     cited = {doc_id for page in usage.values() for doc_id in page["sources"]}
     rows = state["sections"]
     counts = section_counts(rows)
@@ -328,7 +330,11 @@ def coverage(state: dict[str, Any], run: Path) -> list[str]:
              "“缺”= 一段原文也没有。分类按关键词自动做，分错了改 kb-config.json 的 sections。", ""]
     if state.get("build_stage") == "sources_only":
         lines.extend(["当前仅构建来源层（sources_only）；整理页需获批准后再编写。“有原文没整理”属于当前阶段的正常状态。", ""])
-    lines.extend(ledger_section(state.get("ledger", {})))
+    elif light_mode:
+        lines.extend(["当前采用轻量模式（`pilot_source_evidence: true`）：全量原文与单品参数已入检索索引，写作时按问题直取；"
+                      "正式知识层仅保留高复用纯业务干货页与原件地图，不再要求把全部原文段重抄进整理页。", ""])
+    if not light_mode:
+        lines.extend(ledger_section(state.get("ledger", {})))
     settled_docs = set((state.get("ledger") or {}).get("settled_docs") or [])
     for key, module in MODULES.items():
         name = module.split("/")[0]
@@ -342,9 +348,12 @@ def coverage(state: dict[str, Any], run: Path) -> list[str]:
         lines.append(f"- 来源文档：{len(sources)} 份，其中有效 {len(valid)} 份")
         if uncited:
             shown = "、".join(f"[[{Path(docs[d]['file_name']).stem}]]" for d in uncited[:10])
-            lines.append(f"- 有效但没被整理页引用：{len(uncited)} 份 — {shown}{' 等' if len(uncited) > 10 else ''}")
-            lines.append("  - 意思是：这些原文已经入库、能检索，但整理页里还没有一句话来自它们，读整理页的人看不到。"
-                         "补写对应主题的 page.md，或在整理页里引用它们。")
+            if light_mode:
+                lines.append(f"- 已入来源检索索引（可按问题直取）：{len(uncited)} 份 — {shown}{' 等' if len(uncited) > 10 else ''}")
+            else:
+                lines.append(f"- 有效但没被整理页引用：{len(uncited)} 份 — {shown}{' 等' if len(uncited) > 10 else ''}")
+                lines.append("  - 意思是：这些原文已经入库、能检索，但整理页里还没有一句话来自它们，读整理页的人看不到。"
+                             "补写对应主题的 page.md，或在整理页里引用它们。")
         if settled_only:
             shown_s = "、".join(f"[[{Path(docs[d]['file_name']).stem}]]" for d in settled_only[:10])
             lines.append(f"- 已在覆盖账本登记不写/重复：{len(settled_only)} 份 — {shown_s}{' 等' if len(settled_only) > 10 else ''}")
