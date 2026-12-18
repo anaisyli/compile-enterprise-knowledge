@@ -13,10 +13,14 @@ from pathlib import Path
 from typing import Any
 
 from kb_index import CLIENT_NOTES, extract_models, get_evidence, index_info, is_unresolved_client_note, norm_model, search_evidence
+from kb_vectors import search_vectors
 
 
 GUARDS_PATH = Path("05_数据与审核/70_构建状态/writing-guards.json")
 CONFIG_PATH = Path("05_数据与审核/70_构建状态/kb-config.json")
+BILINGUAL_TERMS_PATH = Path(__file__).resolve().parents[1] / "assets" / "bilingual-query-terms.json"
+_BILINGUAL_CACHE: list[dict[str, list[str]]] | None = None
+RRF_K = 60
 MEASURE_RE = re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s*(?:mm|cm|m|T|齿|kg|g|bar|MPa|kPa|℃|°C|%|V|W|Hz|GHz|MHz|dB)(?![A-Za-z])", re.I)
 THICKNESS_RE = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*mm(?![A-Za-z])", re.I)
 VALID_SOURCE_STATUSES = {"有效", "已核实", "已确认"}
@@ -41,6 +45,9 @@ def parse_questions(section_lines: list[str]) -> list[dict[str, Any]]:
         "条件": "conditions",
         "限定范围": "scope",
         "章节": "outline",
+        "关键词": "keywords",
+        "英文词": "keywords",
+        "keywords": "keywords",
     }
     for raw in section_lines:
         line = raw.strip()
@@ -62,6 +69,7 @@ def parse_questions(section_lines: list[str]) -> list[dict[str, Any]]:
                 "must_distinguish": "",
                 "conditions": "",
                 "scope": "",
+                "keywords": "",
             }
             continue
         if current is None:
@@ -74,6 +82,7 @@ def parse_questions(section_lines: list[str]) -> list[dict[str, Any]]:
                 "must_distinguish": "",
                 "conditions": "",
                 "scope": "",
+                "keywords": "",
             }
         m = re.match(r"^(?:[-*+]\s+)?([^:：]{1,12})[:：]\s*(.+)$", line)
         if m:
@@ -399,12 +408,96 @@ def _strict_model_filter(items: list[dict[str, Any]], explicit_models: list[str]
     return kept
 
 
+def _load_bilingual_groups(vault: Path) -> list[dict[str, list[str]]]:
+    """Load shared B2B bilingual synonym groups plus vault-specific product aliases from kb-config.json."""
+    global _BILINGUAL_CACHE
+    if _BILINGUAL_CACHE is None:
+        if BILINGUAL_TERMS_PATH.is_file():
+            try:
+                raw = json.loads(BILINGUAL_TERMS_PATH.read_text(encoding="utf-8"))
+                _BILINGUAL_CACHE = [g for g in (raw.get("groups") or []) if isinstance(g, dict)]
+            except (OSError, json.JSONDecodeError):
+                _BILINGUAL_CACHE = []
+        else:
+            _BILINGUAL_CACHE = []
+    groups = list(_BILINGUAL_CACHE)
+    cfg_path = vault / CONFIG_PATH
+    if cfg_path.is_file():
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            for prod in cfg.get("products") or []:
+                if not isinstance(prod, dict):
+                    continue
+                terms = [str(x).strip() for x in [prod.get("name"), *(prod.get("aliases") or [])] if isinstance(x, str) and x.strip()]
+                zh = [t for t in terms if re.search(r"[\u4e00-\u9fff]", t)]
+                en = [t for t in terms if re.search(r"[A-Za-z]", t) and not re.search(r"[\u4e00-\u9fff]", t)]
+                if zh and en:
+                    groups.append({"zh": zh, "en": en})
+        except (OSError, json.JSONDecodeError):
+            pass
+    return groups
+
+
+def expand_bilingual_query(vault: Path, query_text: str) -> str:
+    """Bidirectionally expand B2B terms (ZH <-> EN) for FTS5 lexical recall.
+
+    Never used for explicit model/SKU extraction.
+    """
+    if not query_text.strip():
+        return query_text
+    low = query_text.casefold()
+    extras: list[str] = []
+    seen: set[str] = set()
+    for group in _load_bilingual_groups(vault):
+        zh_terms = [str(t) for t in (group.get("zh") or []) if str(t).strip()]
+        en_terms = [str(t) for t in (group.get("en") or []) if str(t).strip()]
+        zh_hit = any(t.casefold() in low for t in zh_terms)
+        en_hit = any(re.search(rf"(?<![a-z0-9]){re.escape(t.casefold())}(?![a-z0-9])", low) for t in en_terms)
+        if zh_hit:
+            for t in en_terms:
+                if t.casefold() not in low and t.casefold() not in seen:
+                    seen.add(t.casefold())
+                    extras.append(t)
+        if en_hit:
+            for t in zh_terms:
+                if t.casefold() not in low and t.casefold() not in seen:
+                    seen.add(t.casefold())
+                    extras.append(t)
+    return f"{query_text} {' '.join(extras)}".strip() if extras else query_text
+
+
+def _rrf_fuse(lexical: list[dict[str, Any]], semantic: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Reciprocal Rank Fusion over lexical and semantic candidate lists."""
+    if not semantic:
+        return lexical
+    fused: dict[str, dict[str, Any]] = {}
+    scores: dict[str, float] = {}
+    for rank, ev in enumerate(lexical, start=1):
+        eid = ev["evidence_id"]
+        fused[eid] = dict(ev)
+        scores[eid] = scores.get(eid, 0.0) + 1.0 / (RRF_K + rank)
+    for rank, ev in enumerate(semantic, start=1):
+        eid = ev["evidence_id"]
+        if eid not in fused:
+            fused[eid] = dict(ev)
+        else:
+            fused[eid]["match_mode"] = f"{fused[eid].get('match_mode', 'fts5')}+vector"
+        scores[eid] = scores.get(eid, 0.0) + 1.0 / (RRF_K + rank)
+    out = []
+    for eid, ev in fused.items():
+        ev["score"] = round(scores[eid] * 100.0, 4)
+        out.append(ev)
+    out.sort(key=lambda x: float(x.get("score") or 0.0), reverse=True)
+    return out
+
+
 def retrieve_for_questions(
     vault: Path,
     questions: list[dict[str, Any]],
     *,
     limit_per_question: int = 8,
     selections: dict[str, dict[str, Any]] | None = None,
+    embed_fn: Any | None = None,
 ) -> dict[str, Any]:
     """Retrieve and filter evidence for each structured question in 大纲.md."""
     info = index_info(vault, verify_sources=True)
@@ -426,18 +519,26 @@ def retrieve_for_questions(
 
     for q in questions:
         qid = q["question_id"]
-        query_text = " ".join(x for x in (q.get("subject"), q.get("question"), q.get("needs"), q.get("conditions")) if x)
+        query_text = " ".join(x for x in (q.get("subject"), q.get("question"), q.get("needs"), q.get("conditions"), q.get("keywords")) if x)
+        # Extract explicit models BEFORE bilingual expansion so synonyms never become strict model filters.
         explicit_models = extract_models(f"{q.get('subject', '')} {q.get('question', '')}")
+        expanded_query = expand_bilingual_query(vault, query_text)
         scope_hint = (q.get("scope") or "").strip().casefold()
 
         raw_res = search_evidence(
             vault,
-            query_text,
+            expanded_query,
             models=explicit_models,
             layers=["客户确认", "客户知识", "原文", "外部公共知识", "外部证据"],
             limit=limit_per_question * 3,
         )
         candidates = raw_res.get("items") or []
+
+        # Layer 3 (optional): multilingual prose vector recall + RRF fusion when no strict model filter applies.
+        if not explicit_models:
+            vec_hits = search_vectors(vault, query_text, limit=limit_per_question * 2, embed_fn=embed_fn)
+            if vec_hits:
+                candidates = _rrf_fuse(candidates, vec_hits)
 
         # Scope filter if user/writer restricted by page/section.
         if scope_hint:

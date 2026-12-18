@@ -1,0 +1,31 @@
+{
+  "description": "Lightweight B2B Chinese-English bidirectional query expansion groups for FTS5 lexical retrieval. Never used for model/SKU matching.",
+  "groups": [
+    {"zh": ["定制", "定制服务", "定制合成", "代工", "来图定制"], "en": ["custom", "customization", "custom synthesis", "OEM", "ODM", "bespoke", "tailored"]},
+    {"zh": ["询价", "报价", "询盘", "咨询", "联系我们"], "en": ["inquiry", "inquire", "enquiry", "enquiries", "quote", "quotation", "RFQ", "get a quote", "contact"]},
+    {"zh": ["起订量", "最小起订量", "订购量"], "en": ["MOQ", "minimum order", "minimum order quantity"]},
+    {"zh": ["交期", "交货期", "发货", "物流", "运输"], "en": ["lead time", "delivery", "shipping", "shipment", "dispatch", "turnaround"]},
+    {"zh": ["纯度", "质检", "质量控制", "质量保证", "检测报告"], "en": ["purity", "quality control", "quality assurance", "QC", "QA", "COA", "HPLC", "MS", "testing"]},
+    {"zh": ["认证", "资质", "证书", "体系认证"], "en": ["certificate", "certification", "certified", "ISO", "GMP", "CE", "FDA", "RoHS", "REACH"]},
+    {"zh": ["参数", "规格", "技术参数", "技术指标", "性能"], "en": ["specification", "specifications", "specs", "parameter", "parameters", "technical data", "datasheet"]},
+    {"zh": ["尺寸", "外形尺寸", "长度", "宽度", "厚度", "口径"], "en": ["dimension", "dimensions", "size", "length", "width", "thickness", "diameter", "DN"]},
+    {"zh": ["材质", "材料", "原料", "阀体材质", "密封材质"], "en": ["material", "materials", "stainless steel", "PTFE", "EPDM", "PVDF", "alloy", "body material"]},
+    {"zh": ["压力", "工作压力", "耐压", "公称压力"], "en": ["pressure", "working pressure", "rated pressure", "PN", "bar", "MPa", "psi"]},
+    {"zh": ["温度", "工作温度", "耐温", "适用温度"], "en": ["temperature", "working temperature", "operating temperature", "thermal"]},
+    {"zh": ["安装", "安装步骤", "调试", "接线"], "en": ["installation", "install", "mounting", "commissioning", "wiring"]},
+    {"zh": ["维护", "保养", "故障", "排查", "维修"], "en": ["maintenance", "troubleshooting", "repair", "service", "inspection"]},
+    {"zh": ["应用", "应用场景", "适用行业", "用途"], "en": ["application", "applications", "industry", "industries", "use case"]},
+    {"zh": ["选型", "选购", "型号选择", "对比"], "en": ["selection", "guide", "choosing", "comparison", "sizing"]},
+    {"zh": ["包装", "储存", "保存", "保质期"], "en": ["packaging", "package", "storage", "shelf life", "lyophilized"]},
+    {"zh": ["样品", "打样", "试样"], "en": ["sample", "samples", "prototyping", "trial"]},
+    {"zh": ["售后", "质保", "保修", "技术支持"], "en": ["warranty", "after-sales", "technical support", "guarantee"]},
+    {"zh": ["工厂", "产能", "生产能力", "车间", "设备"], "en": ["factory", "manufacturer", "manufacturing", "production capacity", "facility", "equipment"]},
+    {"zh": ["案例", "合作案例", "客户案例", "项目"], "en": ["case study", "project", "client", "customer", "reference"]},
+    {"zh": ["多肽", "肽类", "美容肽", "原料肽"], "en": ["peptide", "peptides", "cosmetic peptides", "research peptides", "synthesis"]},
+    {"zh": ["蝶阀", "阀门", "衬氟", "密封"], "en": ["butterfly valve", "valve", "PTFE lined", "seat", "sealing"]},
+    {"zh": ["齿轮", "伞齿轮", "双联齿轮", "传动"], "en": ["gear", "bevel gear", "double gear", "pin gear", "transmission"]},
+    {"zh": ["浮球开关", "液位开关", "触点"], "en": ["float switch", "level switch", "contact", "liquid level"]},
+    {"zh": ["雕花板", "金属雕花板", "外墙板", "有效宽度"], "en": ["carved board", "metal siding", "insulated panel", "wall panel", "effective width"]},
+    {"zh": ["模具", "冲孔模具", "气动打孔"], "en": ["mold", "punching die", "pneumatic punch", "hole punch"]}
+  ]
+}

@@ -439,6 +439,67 @@ YFD71F 扭矩曲线最高值 420 Nm ⚠。
         extracted = kb_index.extract_models("本产品符合 ISO 1328、API 609、GB/T 12238，口径 DN50，压力 PN16，材质 SUS316，防护 IP65，型号 YFD71F。")
         self.assertEqual(extracted, ["YFD71F"])
 
+    def test_18_bilingual_query_expansion_hits_english_source_from_chinese(self) -> None:
+        vault = self.root / "bilingual_vault"
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/官网页面/Custom-Peptide-Synthesis.md",
+            {"doc_id": '"DOC-EN-CUSTOM"', "title": '"Custom Peptide Synthesis"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"'},
+            "# Custom Peptide Synthesis\n\n## Inquiry & Quote\n\nWe provide custom peptide synthesis and OEM service. Submit an inquiry or RFQ to receive a quote and lead time.\n",
+        )
+        kb_index.build(vault)
+        q = [{"question_id": "Q1", "question": "定制询价流程是什么？", "subject": "定制服务"}]
+        res = kb_lookup.pack(vault, [], [], None, False, True, brief=False, questions=q, source_evidence=True)
+        self.assertTrue(any(f["doc_id"] == "DOC-EN-CUSTOM" and "custom peptide synthesis" in f["text"].lower() for f in res["facts"]))
+
+    def test_19_optional_vector_recall_rrf_and_hard_filtering(self) -> None:
+        import kb_evidence
+        import kb_vectors
+
+        vault = self.root / "vec_vault"
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/官网页面/Cold-Chain.md",
+            {"doc_id": '"DOC-VEC-OK"', "title": '"Cold Chain Logistics"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"'},
+            "# Cold Chain Logistics\n\n## Handling\n\nLyophilized vials are dispatched in insulated dry-ice cartons to maintain stability.\n\n| Temp | Days |\n| --- | --- |\n| -20C | 30 |\n",
+        )
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/官网页面/Pending-Note.md",
+            {"doc_id": '"DOC-VEC-PENDING"', "title": '"Draft Handling"', "visibility": '"public"', "uses": '["article"]', "status": '"待客户确认"'},
+            "# Draft Handling\n\n## Handling\n\nUnconfirmed cold chain promise with dry-ice cartons.\n",
+        )
+        kb_index.build(vault)
+
+        # Deterministic mock multilingual embedder: maps both Chinese "低温冷链运输" and English "dry-ice cartons" to same direction.
+        def fake_embed(texts: list[str]) -> list[list[float]]:
+            vecs = []
+            for t in texts:
+                low = t.casefold()
+                if "低温冷链" in t or "dry-ice" in low or "cold chain" in low:
+                    vecs.append([1.0, 0.0, 0.0])
+                else:
+                    vecs.append([0.0, 1.0, 0.0])
+            return vecs
+
+        b1 = kb_vectors.build_vectors(vault, embed_fn=fake_embed, model_name="mock-multi-v1")
+        # Only prose (`section`) is embedded, not table_row.
+        self.assertEqual(b1["total_vectors"], 2)
+        self.assertEqual(b1["embedded"], 2)
+
+        # Second build reuses unchanged vectors without re-embedding.
+        b2 = kb_vectors.build_vectors(vault, embed_fn=fake_embed, model_name="mock-multi-v1")
+        self.assertEqual(b2["reused"], 2)
+        self.assertEqual(b2["embedded"], 0)
+
+        # Query has zero lexical overlap with English "dry-ice cartons", yet vector recall finds DOC-VEC-OK
+        # while hard-filtering DOC-VEC-PENDING out of citable results.
+        q = [{"question_id": "Q1", "question": "低温冷链如何保障稳定性？", "subject": ""}]
+        res = kb_evidence.retrieve_for_questions(vault, q, embed_fn=fake_embed)
+        citable_docs = [ev["doc_id"] for ev in res["questions"][0]["citable"]]
+        self.assertIn("DOC-VEC-OK", citable_docs)
+        self.assertNotIn("DOC-VEC-PENDING", citable_docs)
+
 
 if __name__ == "__main__":
     unittest.main()
