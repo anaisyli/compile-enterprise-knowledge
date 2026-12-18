@@ -435,7 +435,11 @@ def _load_vault_bilingual_groups(vault: Path) -> list[dict[str, list[str]]]:
     # Auto-harvest bilingual pairs from curated overview pages (e.g. 产品-总览.md tables/bullets).
     overview_dir = vault / "03_正式知识/10_客户知识/20_产品介绍"
     if overview_dir.is_dir():
-        for md in sorted(overview_dir.glob("*.md"))[:4]:
+        md_files = sorted(
+            overview_dir.glob("*.md"),
+            key=lambda p: (0 if ("总览" in p.stem or "导航" in p.stem) else 1, p.stem),
+        )
+        for md in md_files[:8]:
             try:
                 text = md.read_text(encoding="utf-8", errors="replace")
             except OSError:
