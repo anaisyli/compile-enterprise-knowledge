@@ -432,20 +432,22 @@ def _load_vault_bilingual_groups(vault: Path) -> list[dict[str, list[str]]]:
         except (OSError, json.JSONDecodeError):
             pass
 
-    # Auto-harvest bilingual pairs from curated overview pages (e.g. 产品-总览.md tables/bullets).
-    overview_dir = vault / "03_正式知识/10_客户知识/20_产品介绍"
-    if overview_dir.is_dir():
+    # Auto-harvest bilingual pairs across both 10_客户知识 and 20_外部公共知识.
+    paren_re = re.compile(r"([\u4e00-\u9fff]{2,14})\s*[（(]\s*([A-Za-z][A-Za-z0-9\s\-&/]{2,42})\s*[）)]")
+    for root_rel in ("03_正式知识/10_客户知识", "03_正式知识/20_外部公共知识"):
+        root_dir = vault / root_rel
+        if not root_dir.is_dir():
+            continue
         md_files = sorted(
-            overview_dir.glob("*.md"),
-            key=lambda p: (0 if ("总览" in p.stem or "导航" in p.stem) else 1, p.stem),
+            root_dir.rglob("*.md"),
+            key=lambda p: (0 if ("总览" in p.stem or "速查卡" in p.stem or "导航" in p.stem) else 1, p.stem),
         )
-        for md in md_files[:8]:
+        for md in md_files[:20]:
             try:
                 text = md.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
             for line in text.splitlines():
-                # Match markdown table rows or bullet items containing both Chinese and English phrases.
                 if line.lstrip().startswith("|"):
                     cells = [re.sub(r"\[\[([^\]]+?)\]\]", lambda m: m.group(1).split("|")[-1], c).strip(" *`")
                              for c in line.strip().strip("|").split("|")]
@@ -460,6 +462,10 @@ def _load_vault_bilingual_groups(vault: Path) -> list[dict[str, list[str]]]:
                         en_links = re.findall(r"\[\[[^|\]]*?-([A-Za-z][A-Za-z0-9\s&/\-]{2,40})(?:\s*[–—-]|\||\])", right)
                         if re.search(r"[\u4e00-\u9fff]", left) and en_links:
                             groups.append({"zh": [left], "en": [e.strip() for e in en_links if e.strip()]})
+                for pm in paren_re.finditer(line):
+                    zh_t, en_t = pm.group(1).strip(), pm.group(2).strip()
+                    if en_t.casefold() not in {"rc", "b2b", "ok", "vs"}:
+                        groups.append({"zh": [zh_t], "en": [en_t]})
     return groups
 
 
