@@ -536,18 +536,97 @@ def _merge_candidate_lists(*lists: list[dict[str, Any]]) -> list[dict[str, Any]]
     return list(merged.values())
 
 
-def _select_with_source_quota(citable: list[dict[str, Any]], limit: int, min_source_slots: int = 3) -> list[dict[str, Any]]:
-    """Ensure curated pages do not crowd out qualified customer source evidence."""
+GENERIC_QUERY_TERMS = {
+    "多肽", "产品", "系列", "有哪些", "是什么", "怎么", "如何", "提供", "需要", "信息", "说明", "介绍",
+    "官网", "目录", "客户", "资料", "参数", "规格", "要求", "包括", "包含", "代表", "常见", "问题",
+    "peptide", "peptides", "product", "products", "series", "catalog", "catalogue", "information",
+    "specification", "specifications", "specs", "details", "overview", "related", "compounds",
+}
+
+
+def _extract_focus_terms(query_text: str, translated_query: str = "") -> tuple[list[str], list[str]]:
+    """Return (distinctive_terms, ascii_series_terms) after stripping generic domain stopwords."""
+    combined = f"{query_text} {translated_query}"
+    ascii_raw = re.findall(r"[A-Za-z][A-Za-z0-9\-]{1,24}", query_text)
+    ascii_series = [w for w in dict.fromkeys(ascii_raw) if w.casefold() not in GENERIC_QUERY_TERMS and len(w) >= 2]
+
+    terms: list[str] = []
+    for w in re.findall(r"[A-Za-z][A-Za-z0-9\-]{1,24}", combined):
+        low = w.casefold()
+        if low not in GENERIC_QUERY_TERMS and len(low) >= 2 and low not in terms:
+            terms.append(low)
+    for run in re.findall(r"[\u4e00-\u9fff]{2,}", query_text):
+        cleaned = run
+        for stop in ("有哪些", "是什么", "需要提供", "提供哪些", "包含哪些", "怎么", "如何", "什么", "哪些", "信息", "产品", "多肽", "系列", "官网", "目录", "资料", "客户", "代表"):
+            cleaned = cleaned.replace(stop, " ")
+        for part in cleaned.split():
+            part = part.strip()
+            if len(part) >= 2 and part not in GENERIC_QUERY_TERMS and part not in terms:
+                terms.append(part)
+    return terms, ascii_series
+
+
+def _ev_matches_term(ev: dict[str, Any], term: str) -> bool:
+    hay = f"{ev.get('title', '')} {ev.get('section', '')} {ev.get('path', '')} {ev.get('exact_text', '')}".casefold()
+    if term.isascii():
+        return bool(re.search(rf"(?<![a-z0-9]){re.escape(term.casefold())}(?![a-z0-9])", hay))
+    return term.casefold() in hay
+
+
+def _filter_by_relevance(
+    candidates: list[dict[str, Any]],
+    focus_terms: list[str],
+    ascii_series: list[str],
+    explicit_models: list[str],
+) -> list[dict[str, Any]]:
+    """Drop irrelevant candidates pulled in only via generic terms like '多肽' or 'peptide'."""
+    if not candidates or explicit_models:
+        return candidates
+    kept: list[dict[str, Any]] = []
+    for ev in candidates:
+        if ev.get("layer") == "客户确认" or ev.get("match_mode") in {"exact_model", "alias_model", "vector", "fts5+vector"}:
+            kept.append(ev)
+            continue
+        # If the query names a specific Latin series/brand token (e.g. GLP, CJC, BPC, Semax), require it.
+        if ascii_series and not any(_ev_matches_term(ev, s) for s in ascii_series):
+            continue
+        # Otherwise require at least one distinctive focus term when any exist.
+        if focus_terms and not any(_ev_matches_term(ev, t) for t in focus_terms):
+            continue
+        kept.append(ev)
+    return kept
+
+
+def _select_with_source_quota(
+    citable: list[dict[str, Any]],
+    limit: int,
+    focus_terms: list[str] | None = None,
+    min_source_slots: int = 3,
+) -> list[dict[str, Any]]:
+    """Prefer keeping relevant source evidence alongside curated pages, NEVER padding with irrelevant items."""
     if len(citable) <= limit:
         return citable
     top = list(citable[:limit])
     source_in_top = sum(1 for ev in top if ev.get("layer") == "原文")
     if source_in_top >= min_source_slots:
         return top
-    extra_sources = [ev for ev in citable[limit:] if ev.get("layer") == "原文"][: max(0, min_source_slots - source_in_top)]
+    top_score = max((float(ev.get("score") or 0.0) for ev in top), default=0.0)
+    min_rel_score = top_score * 0.55 if top_score > 0 else 0.0
+
+    def is_strong_source(ev: dict[str, Any]) -> bool:
+        if ev.get("layer") != "原文":
+            return False
+        if ev.get("match_mode") in {"exact_model", "fts5+vector"}:
+            return True
+        if float(ev.get("score") or 0.0) < min_rel_score:
+            return False
+        if focus_terms and not any(_ev_matches_term(ev, t) for t in focus_terms):
+            return False
+        return True
+
+    extra_sources = [ev for ev in citable[limit:] if is_strong_source(ev)][: max(0, min_source_slots - source_in_top)]
     if not extra_sources:
         return top
-    # Replace lowest-ranked non-confirmation curated items from the tail of `top`.
     kept = list(top)
     for src_ev in extra_sources:
         replace_idx = next((i for i in range(len(kept) - 1, -1, -1) if kept[i].get("layer") == "客户知识"), None)
@@ -656,6 +735,9 @@ def retrieve_for_questions(
         if explicit_models:
             candidates = _strict_model_filter(candidates, explicit_models)
 
+        focus_terms, ascii_series = _extract_focus_terms(query_text, translated_query)
+        candidates = _filter_by_relevance(candidates, focus_terms, ascii_series, explicit_models)
+
         # Priority sort: 客户确认 always first; exact/alias model match next; then BM25 relevance.
         def sort_key(ev: dict[str, Any]) -> tuple[int, int, float]:
             is_confirm = 0 if ev.get("layer") == "客户确认" else 1
@@ -691,7 +773,7 @@ def retrieve_for_questions(
 
         # Optional model selection verification: model may only choose from this question's valid citable candidates.
         valid_ids = {ev["evidence_id"]: ev for ev in citable}
-        selected_citable = _select_with_source_quota(citable, limit_per_question, min_source_slots=3)
+        selected_citable = _select_with_source_quota(citable, limit_per_question, focus_terms=focus_terms, min_source_slots=3)
         selection_status = ""
         if selections and qid in selections:
             sel = selections[qid]

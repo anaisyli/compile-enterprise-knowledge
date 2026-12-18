@@ -559,6 +559,47 @@ YFD71F 扭矩曲线最高值 420 Nm ⚠。
         self.assertIn("Semaglutide", md)
         self.assertIn("RC 详情页", md)
 
+    def test_22_category_not_guessed_from_nav_footer_and_no_irrelevant_source_padding(self) -> None:
+        import build_source_map
+
+        vault = self.root / "strict_cat_vault"
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/官网页面/产品分类/产品分类-Cosmetic peptides – Research Catalog.md",
+            {"doc_id": '"WEB-CAT-COS"', "title": '"Cosmetic peptides"', "status": '"有效"', "module": '"20_产品介绍"'},
+            "# Cosmetic peptides\n\n## SNAP-8\n\nCosmetic peptide.\n",
+        )
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/官网页面/产品分类/产品分类-GLP peptide series – Research Catalog.md",
+            {"doc_id": '"WEB-CAT-GLP"', "title": '"GLP peptide series"', "status": '"有效"', "module": '"20_产品介绍"'},
+            "# GLP peptide series\n\n## Tirzepatide\n\nGLP peptide.\n",
+        )
+        # Tirzepatide mentions Cosmetic peptides in nav/footer BEFORE its real `Category: GLP peptide series`
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/官网页面/单品目录/单品目录-Tirzepatide – Research Catalog.md",
+            {"doc_id": '"WEB-TIR"', "title": '"Tirzepatide"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"', "module": '"20_产品介绍"'},
+            "# Tirzepatide\n\n## Nav\n\nCosmetic peptides | BPC & TB series\n\n## Tirzepatide\n\nTirzepatide · GLP peptide series\nSKU: RCAT-004 Category: GLP peptide series\n",
+        )
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/官网页面/单品目录/单品目录-SNAP-8 – Research Catalog.md",
+            {"doc_id": '"WEB-SNAP"', "title": '"SNAP-8"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"', "module": '"20_产品介绍"'},
+            "# SNAP-8\n\n## SNAP-8\n\nSNAP-8 · Cosmetic peptides\nCategory: Cosmetic peptides\nPeptides catalog item.\n",
+        )
+        data = build_source_map.scan_product_sources(vault)
+        by_name = {p["name"]: p["category"] for p in data["products"]}
+        self.assertEqual(by_name["Tirzepatide"], "GLP peptide series")
+        self.assertEqual(by_name["SNAP-8"], "Cosmetic peptides")
+
+        # Querying GLP series must NOT pad with SNAP-8 even though fewer than 3 GLP sources exist.
+        kb_index.build(vault)
+        q = [{"question_id": "Q1", "question": "GLP 多肽系列有哪些产品？", "subject": "GLP 多肽系列"}]
+        res = kb_lookup.pack(vault, [], [], None, False, True, brief=False, questions=q, source_evidence=True)
+        self.assertTrue(any("Tirzepatide" in f["text"] or "GLP" in f["text"] for f in res["facts"]))
+        self.assertFalse(any("SNAP-8" in f["text"] for f in res["facts"]))
+
 
 if __name__ == "__main__":
     unittest.main()
