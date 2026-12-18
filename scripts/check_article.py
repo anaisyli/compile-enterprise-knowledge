@@ -357,14 +357,25 @@ def split_zones(pack: str) -> dict[str, str]:
     """The pack's facts, and the two zones the writer must not lean on."""
     zones = {"资料": [], "需核实": [], "未整理": []}
     current = "资料"
+    in_blocked_quote = False
     for line in pack.splitlines():
         if line.startswith("## ") or line.startswith("### "):
+            in_blocked_quote = False
             heading = line.lstrip("#").strip()
             hit = next((zone for marker, zone in ZONES if marker in heading), None)
             if hit:
                 current = hit
             elif line.startswith("## "):
                 current = "资料"
+        elif line.startswith("> **核对区（已拦截"):
+            in_blocked_quote = True
+            zones["需核实"].append(line)
+            continue
+        elif in_blocked_quote:
+            if line.startswith(">"):
+                zones["需核实"].append(line)
+                continue
+            in_blocked_quote = False
         zones[current].append(line)
     return {k: norm("\n".join(v)) for k, v in zones.items()}
 
@@ -521,12 +532,24 @@ def load_pack_facts(pack_paths: list[Path]) -> dict[str, dict[str, Any]]:
 
 
 def check_citations(article: str, citation_rows: list[tuple[str, list[str]]], fact_index: dict[str, dict[str, Any]],
-                    prefixes: list[str], own_terms: list[str], rules: dict[str, list[str]] | None = None) -> dict[str, Any]:
+                    prefixes: list[str], own_terms: list[str], rules: dict[str, list[str]] | None = None,
+                    vault: Path | None = None) -> dict[str, Any]:
     """Verify each row in 引用表.md against the article and its specific cited K# facts."""
     article_norm = norm(article)
     all_facts = facts(article, prefixes, rules)
     own_patterns = [t.casefold() for t in own_terms if len(t) >= 2]
     client_claim = re.compile(r"(?i)\b(?:we|our|us)\b|我们|本公司|我司")
+    live_evidence: dict[str, dict[str, Any]] = {}
+    live_index_info: dict[str, Any] = {}
+    has_current_index = False
+    if vault:
+        from kb_index import SCHEMA_VERSION, get_evidence, index_info
+        live_index_info = index_info(vault, verify_sources=True)
+        if live_index_info.get("exists") and live_index_info.get("schema_version") == SCHEMA_VERSION:
+            has_current_index = True
+            all_eids = [str(it["evidence_id"]) for it in fact_index.values() if it.get("evidence_id")]
+            if all_eids and not live_index_info.get("needs_rebuild"):
+                live_evidence = get_evidence(vault, list(dict.fromkeys(all_eids)))
     checked_rows: list[dict[str, Any]] = []
     covered_keys: set[str] = set()
     verified_keys: set[str] = set()
@@ -552,6 +575,42 @@ def check_citations(article: str, citation_rows: list[tuple[str, list[str]]], fa
             if client_claim.search(quote) or any(t in folded for t in own_patterns):
                 warnings.append("引用了外部公共知识但句子像在写客户自身能力，请确认")
         has_risky = any(item.get("risky") for item in cited_items)
+        invalid_status = [
+            f"{item.get('id', '?')}({item.get('status', '')})"
+            for item in cited_items
+            if str(item.get("status") or "") in {"已失效", "已替代", "待客户确认", "待重整", "作废"}
+            or item.get("citable") is False
+        ]
+        if invalid_status:
+            issues.append(f"引用了不可用于公开文章的失效/受限证据：{'、'.join(invalid_status)}")
+        version_status = ""
+        v2_items = [it for it in cited_items if it.get("evidence_id")]
+        if v2_items and vault:
+            if not has_current_index or live_index_info.get("needs_rebuild"):
+                reason = live_index_info.get("reason") or "当前知识库没有可用于校验的新版索引"
+                issues.append(f"无法验证引用证据的当前状态和版本（{reason}）")
+                version_status = "当前来源无法验证"
+            else:
+                stale_ids: list[str] = []
+                for it in v2_items:
+                    eid = str(it["evidence_id"])
+                    live = live_evidence.get(eid)
+                    if not live:
+                        stale_ids.append(f"{it.get('id', eid)}（源内容已变更或已移出索引）")
+                    elif live.get("status") not in {"有效", "已核实", "已确认"}:
+                        stale_ids.append(f"{it.get('id', eid)}（当前状态：{live.get('status')}）")
+                    elif "article" not in {str(use).casefold() for use in (live.get("uses") or [])}:
+                        stale_ids.append(f"{it.get('id', eid)}（当前用途不允许文章引用）")
+                    elif str(live.get("visibility") or "").casefold() not in {"public", "internal"}:
+                        stale_ids.append(f"{it.get('id', eid)}（当前可见范围未授权）")
+                    elif it.get("content_sha256") and live.get("content_sha256") and it["content_sha256"] != live["content_sha256"]:
+                        stale_ids.append(f"{it.get('id', eid)}（源文件版本已更新）")
+                if stale_ids:
+                    version_status = "按旧版本追溯成功，但当前来源已更新或失效"
+                    warnings.append(f"按旧版本追溯成功，但当前来源已更新/失效：{'、'.join(stale_ids)}，请重取资料包复核")
+                    issues.append(f"引用证据已更新、失效或不再允许使用：{'、'.join(stale_ids)}")
+                else:
+                    version_status = "当前版本仍有效"
         if has_risky:
             warnings.append("所引条目含 ⚠（未核对原件或待确认），发版前请人工对照原件确认")
         for _, ftext in quote_facts:
@@ -560,6 +619,17 @@ def check_citations(article: str, citation_rows: list[tuple[str, list[str]]], fa
             if not issues and not unsupported:
                 verified_keys.add(fkey)
         is_customer_layer = any(item.get("layer") != "外部公共知识" for item in cited_items)
+
+        def fmt_source(item: dict[str, Any]) -> list[str]:
+            srcs = list(item.get("sources") or [])
+            if item.get("evidence_id"):
+                ver = item.get("source_version") or ""
+                tag = f"[{item['evidence_id']}" + (f"@{ver[:8]}" if ver else "") + "]"
+                if srcs:
+                    return [f"{srcs[0]} {tag}", *srcs[1:]]
+                return [f"{item.get('source_path', '')} {tag}".strip()]
+            return srcs
+
         checked_rows.append({
             "quote": quote,
             "ids": ids,
@@ -571,14 +641,16 @@ def check_citations(article: str, citation_rows: list[tuple[str, list[str]]], fa
             # Plain counts such as "4 factories" are not hard facts, but the express checklist still lists them.
             "has_hard_facts": bool(quote_facts) or bool(re.search(r"\d", quote)),
             "kb_refs": list(dict.fromkeys(f"{i['page']}#{i['section']}（{i['layer']}）" for i in cited_items)),
-            "sources": list(dict.fromkeys(s for i in cited_items for s in (i.get("sources") or []))),
+            "sources": list(dict.fromkeys(s for i in cited_items for s in fmt_source(i))),
             "source_links": list(dict.fromkeys(t for i in cited_items for t in (i.get("source_links") or []))),
+            "evidence_ids": list(dict.fromkeys(str(i["evidence_id"]) for i in cited_items if i.get("evidence_id"))),
+            "version_status": version_status,
         })
     uncovered = [{"kind": kind, "text": text} for kind, text in all_facts if norm(text) not in covered_keys]
     total = len(all_facts)
     cited_count = sum(1 for _, text in all_facts if norm(text) in covered_keys)
     verified_count = sum(1 for _, text in all_facts if norm(text) in verified_keys)
-    rate = f"{round(verified_count / total * 100)}%" if total else "100%"
+    rate = f"{round(verified_count / total * 100)}%" if total else "未识别到可统计硬事实"
     verified_quotes = [r["quote"] for r in checked_rows if r["ok"]]
     body_stats = body_word_citation_stats(article, verified_quotes)
     return {
@@ -798,7 +870,7 @@ def main() -> int:
         cit_path = Path(args.citations).resolve()
         fact_index = load_pack_facts(pack_paths)
         cit_result = check_citations(article_text, parse_citations(cit_path.read_text(encoding="utf-8")),
-                                     fact_index, prefixes, list(config.get("own_terms") or []), rules)
+                                     fact_index, prefixes, list(config.get("own_terms") or []), rules, vault=vault)
         result["citations"] = cit_result
         trace_path = Path(args.trace_output).resolve() if args.trace_output else (cit_path.parent / "引用追溯.md")
         title = ""

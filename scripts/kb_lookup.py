@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from kb_common import parse_frontmatter, vault_lock, write_json, write_text
+from kb_evidence import evidence_to_fact_record, parse_questions, retrieve_for_questions
 from kb_index import aliases_of, search, tokens
 from sections import keyword_pattern
 
@@ -560,7 +561,8 @@ def parse_task(path: Path) -> dict[str, Any]:
     gaps = [re.sub(r"^\s*[-*+]\s+", "", line).strip()
             for line in buckets.get("缺口", [])
             if line.strip() and not line.strip().startswith(("<!--", "|"))]
-    return {"fields": fields, "outline": outline, "mapping": mapping, "gaps": [g for g in gaps if g]}
+    questions = parse_questions(buckets.get("知识检索问题", []))
+    return {"fields": fields, "outline": outline, "mapping": mapping, "gaps": [g for g in gaps if g], "questions": questions}
 
 
 def resolve_vault(vault_arg: str | None, task_path: Path | None, fields: dict[str, str]) -> Path:
@@ -729,13 +731,24 @@ def apply_guards(vault: Path, pages: list[Page]) -> list[dict[str, Any]]:
 
 def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with_sources: bool, full_tables: bool,
          brief: bool = True, budget: int | None = None, task_groups: list[tuple[str, list[str]]] | None = None,
-         id_prefix: str = "K") -> dict[str, Any]:
+         id_prefix: str = "K", questions: list[dict[str, Any]] | None = None,
+         source_evidence: bool | None = None,
+         selections: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     pages = load_pages(vault)
     disputed = apply_guards(vault, pages)
     rules = load_rules(vault)
+    config_path = vault / STATE / "kb-config.json"
+    vcfg = json.loads(config_path.read_text(encoding="utf-8")) if config_path.is_file() else {}
+    use_source_evidence = bool(vcfg.get("pilot_source_evidence", False)) if source_evidence is None else bool(source_evidence)
     chosen: list[Section] = []
     problems: list[str] = []
     grouped: list[tuple[str, list[Section]]] = []
+    evidence_bundle: dict[str, Any] | None = None
+    if use_source_evidence and questions:
+        evidence_bundle = retrieve_for_questions(vault, questions, selections=selections)
+        if evidence_bundle.get("status") != "ok":
+            problems.append(f"源资料索引不可用（{evidence_bundle.get('reason', '')}），已回退到旧页/小节路径；请先运行 kb_index.py build")
+            evidence_bundle = None
     if task_groups:
         for heading, group_specs in task_groups:
             group_sections: list[Section] = []
@@ -842,6 +855,36 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
 
             zone("一、客户专属事实（可以代表公司写）", "客户知识")
             zone("二、行业公共知识（只作背景和论据，不能写成客户的能力、承诺或认证）", "外部公共知识")
+        if evidence_bundle and evidence_bundle.get("questions"):
+            lines.extend(["## 按问题检索的验证证据（含合格原文直取与客户确认）", ""])
+            for qr in evidence_bundle["questions"]:
+                q = qr["question"]
+                q_title = q.get("question") or q.get("subject") or q["question_id"]
+                lines.extend([f"### {q['question_id']}：{q_title}（状态：{qr['status']}）", ""])
+                if qr["citable"]:
+                    for ev in qr["citable"]:
+                        counter[0] += 1
+                        fid = f"{id_prefix}{counter[0]}"
+                        fact_rec = evidence_to_fact_record(ev, fid, outline=q.get("outline") or q_title)
+                        facts.append(fact_rec)
+                        ext_tag = "【行业公共知识：只作背景和论据，不能写成客户能力】" if fact_rec["layer"] == "外部公共知识" else ""
+                        risk_tag = " ⚠（来源提取需人工核对）" if fact_rec["risky"] else ""
+                        loc_str = fact_rec["sources"][0] if fact_rec["sources"] else fact_rec["source_path"]
+                        cond_str = f"；条件：{'；'.join(fact_rec['conditions'])}" if fact_rec["conditions"] else ""
+                        lines.append(f"- [{fid}] {fact_rec['text']}{ext_tag}{risk_tag}（出处：{loc_str}；状态：{fact_rec['status_label']}{cond_str}）")
+                    lines.append("")
+                else:
+                    if qr["explicit_models"]:
+                        lines.append(f"- 未找到：当前客户库中未检索到型号 {'、'.join(qr['explicit_models'])} 的有效证据，不得借用相近型号。")
+                    else:
+                        lines.append("- 未找到有效可引用证据，请按缺口处理或向客户确认。")
+                    lines.append("")
+                if qr["blocked"]:
+                    lines.append("> **核对区（已拦截，不发 K 编号，不可作为公开事实引用）**：")
+                    for bev in qr["blocked"]:
+                        snippet = re.sub(r"\s+", " ", bev.get("exact_text", "")).strip()[:180]
+                        lines.append(f"> - {bev['status_label']}｜{Path(bev['path']).name}：{snippet}")
+                    lines.append("")
         all_picked_codes: set[str] = set()
         for s in chosen:
             all_picked_codes |= item_codes(f"{s.page.stem}\n{s.name}\n{s.text}")
@@ -897,8 +940,6 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
         if not budget or len(body) <= budget:
             break
         applied.append(rows)
-    config_path = vault / STATE / "kb-config.json"
-    vcfg = json.loads(config_path.read_text(encoding="utf-8")) if config_path.is_file() else {}
     express_mode = bool(vcfg.get("express_mode"))
     page_check_skipped = bool((vcfg.get("page_check") or {}).get("skip"))
     limit = budget or WARN_CHARS
@@ -918,7 +959,32 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
     return {"text": "\n".join(head) + "\n\n" + body, "sections": [f"{s.page.stem}#{s.name}" for s in chosen],
             "gaps": gap_rows, "problems": problems, "characters": len(body), "facts": facts,
             "vault_express_mode": express_mode, "page_check_skipped": page_check_skipped,
-            "disputed_values": [d for d in disputed if d["page"] in {p.stem for p in used_pages}]}
+            "disputed_values": [d for d in disputed if d["page"] in {p.stem for p in used_pages}],
+            "schema_version": 2 if evidence_bundle else 1,
+            "source_evidence_enabled": use_source_evidence,
+            "questions": [
+                {
+                    "question_id": qr["question"]["question_id"],
+                    "question": qr["question"].get("question", ""),
+                    "status": qr["status"],
+                    "citable_ids": [ev["evidence_id"] for ev in qr["citable"]],
+                    "candidates": [
+                        {
+                            "evidence_id": ev["evidence_id"],
+                            "layer": ev["layer"],
+                            "source_path": ev["path"],
+                            "section": ev["section"],
+                            "page": ev["page_label"],
+                            "status_label": ev["status_label"],
+                            "snippet": ev["exact_text"][:260],
+                        }
+                        for ev in qr["all_citable_candidates"]
+                    ],
+                }
+                for qr in (evidence_bundle["questions"] if evidence_bundle else [])
+            ],
+            "audit_rejected": evidence_bundle.get("audit_rejected", []) if evidence_bundle else [],
+            "rejected_selections": evidence_bundle.get("rejected_selections", []) if evidence_bundle else []}
 
 
 def split_list(values: list[str]) -> list[str]:
@@ -943,6 +1009,10 @@ def main() -> int:
     two.add_argument("--id-prefix", default="K", help="Prefix for fact IDs (default K; use R for 补读 packs)")
     two.add_argument("--budget", type=int, help="Aim for this many characters: fold tables over 10 rows, then drop "
                                                 "uncurated source hits; never drop a fact")
+    two.add_argument("--source-evidence", action="store_true", default=None,
+                     help="Enable pilot question-driven source-evidence retrieval with K-ID qualification")
+    two.add_argument("--dump-candidates", help="Write filtered per-question candidate evidence_ids to this JSON file")
+    two.add_argument("--select-evidence", help="JSON file of model-selected {question_id, evidence_ids, status} entries")
     two.add_argument("--json", action="store_true")
     two.add_argument("--output", help="Write the pack to this file instead of printing it")
     three = sub.add_parser("archive", help="Archive a withdrawn/invalid/superseded article task into 04_文章任务/90_归档/ and update 00_文章台账.md")
@@ -969,16 +1039,31 @@ def main() -> int:
         if status and status not in CONFIRMED_OUTLINE:
             raise SystemExit(f"大纲尚未确认（outline_status={status}），请先确认大纲并标为“已确认”再取资料。")
     vault = resolve_vault(args.vault, task_path, task["fields"] if task else {})
+    selections_map: dict[str, dict[str, Any]] | None = None
+    if args.select_evidence:
+        raw_sel = json.loads(Path(args.select_evidence).read_text(encoding="utf-8"))
+        entries = raw_sel if isinstance(raw_sel, list) else (raw_sel.get("selections") if isinstance(raw_sel, dict) else [])
+        selections_map = {str(item["question_id"]).upper(): item for item in entries if isinstance(item, dict) and item.get("question_id")}
     gaps = [*(task["gaps"] if task else []), *split_list(args.gaps)]
     result = pack(vault, split_list(args.sections), gaps, args.query, args.with_sources, args.full_tables,
                   brief=not args.no_brief, budget=args.budget,
-                  task_groups=task["mapping"] if task else None, id_prefix=args.id_prefix)
+                  task_groups=task["mapping"] if task else None, id_prefix=args.id_prefix,
+                  questions=task.get("questions") if task else None,
+                  source_evidence=True if args.source_evidence else None,
+                  selections=selections_map)
+    if args.dump_candidates:
+        write_json(Path(args.dump_candidates).resolve(), {
+            "vault": str(vault),
+            "questions": result.get("questions", []),
+        })
     output_path = Path(args.output).resolve() if args.output else (task_path.parent / "资料包.md" if task_path else None)
     meta_path = None
     if output_path:
         write_text(output_path, result["text"])
         meta_path = output_path.with_suffix(".json")
         write_json(meta_path, {
+            "schema_version": result.get("schema_version", 1),
+            "source_evidence_enabled": result.get("source_evidence_enabled", False),
             "vault": str(vault),
             "task": str(task_path) if task_path else "",
             "task_key": task["fields"].get("task_key", "") if task else "",
@@ -989,6 +1074,8 @@ def main() -> int:
             "facts": result["facts"],
             # check_article.py reads these first: a value waiting for the client is flagged even if the pack shows it.
             "disputed_values": result.get("disputed_values", []),
+            "audit_rejected": result.get("audit_rejected", []),
+            "rejected_selections": result.get("rejected_selections", []),
         })
     if task and task_path:
         task_key = task["fields"].get("task_key") or task_path.parent.name

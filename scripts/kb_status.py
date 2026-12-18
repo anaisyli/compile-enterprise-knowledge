@@ -455,9 +455,12 @@ def gather_articles(vault: Path, month: str) -> dict[str, Any]:
                 continue
             task_key, when, title, skill, status, cov, link = cells[:7]
             bucket = classify_article_status(status, link)
-            fact_m = re.search(r"硬事实\s*\d+/\d+[（(](\d+(?:\.\d+)?)%[）)]", cov)
-            if not fact_m and cov not in {"", "-"}:
-                fact_m = re.search(r"(\d+(?:\.\d+)?)%", cov)
+            if re.search(r"硬事实\s*0/0|未识别到可统计硬事实", cov):
+                fact_m = None
+            else:
+                fact_m = re.search(r"硬事实\s*\d+/\d+[（(](\d+(?:\.\d+)?)%[）)]", cov)
+                if not fact_m and cov not in {"", "-"} and "硬事实" not in cov and "正文" not in cov:
+                    fact_m = re.search(r"(\d+(?:\.\d+)?)%", cov)
             word_m = re.search(r"正文\s*\d+/\d+词[（(](\d+(?:\.\d+)?)%[）)]", cov)
             trace_file = vault / "04_文章任务/10_写作记录" / task_key / "引用追溯.md"
             archive_trace = vault / "04_文章任务/90_归档" / task_key / "引用追溯.md"
