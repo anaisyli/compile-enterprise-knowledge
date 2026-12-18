@@ -408,23 +408,19 @@ def _strict_model_filter(items: list[dict[str, Any]], explicit_models: list[str]
     return kept
 
 
-def _load_bilingual_groups(vault: Path) -> list[dict[str, list[str]]]:
-    """Load shared B2B bilingual synonym groups plus vault-specific product aliases from kb-config.json."""
-    global _BILINGUAL_CACHE
-    if _BILINGUAL_CACHE is None:
-        if BILINGUAL_TERMS_PATH.is_file():
-            try:
-                raw = json.loads(BILINGUAL_TERMS_PATH.read_text(encoding="utf-8"))
-                _BILINGUAL_CACHE = [g for g in (raw.get("groups") or []) if isinstance(g, dict)]
-            except (OSError, json.JSONDecodeError):
-                _BILINGUAL_CACHE = []
-        else:
-            _BILINGUAL_CACHE = []
-    groups = list(_BILINGUAL_CACHE)
+def _load_vault_bilingual_groups(vault: Path) -> list[dict[str, list[str]]]:
+    """Build vault-specific ZH <-> EN term groups from kb-config.json and curated overview tables."""
+    groups: list[dict[str, list[str]]] = []
     cfg_path = vault / CONFIG_PATH
     if cfg_path.is_file():
         try:
             cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            for entry in cfg.get("bilingual_terms") or []:
+                if isinstance(entry, dict) and entry.get("zh") and entry.get("en"):
+                    zh = entry["zh"] if isinstance(entry["zh"], list) else [str(entry["zh"])]
+                    en = entry["en"] if isinstance(entry["en"], list) else [str(entry["en"])]
+                    groups.append({"zh": [str(x).strip() for x in zh if str(x).strip()],
+                                   "en": [str(x).strip() for x in en if str(x).strip()]})
             for prod in cfg.get("products") or []:
                 if not isinstance(prod, dict):
                     continue
@@ -435,35 +431,127 @@ def _load_bilingual_groups(vault: Path) -> list[dict[str, list[str]]]:
                     groups.append({"zh": zh, "en": en})
         except (OSError, json.JSONDecodeError):
             pass
+
+    # Auto-harvest bilingual pairs from curated overview pages (e.g. 产品-总览.md tables/bullets).
+    overview_dir = vault / "03_正式知识/10_客户知识/20_产品介绍"
+    if overview_dir.is_dir():
+        for md in sorted(overview_dir.glob("*.md"))[:4]:
+            try:
+                text = md.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for line in text.splitlines():
+                # Match markdown table rows or bullet items containing both Chinese and English phrases.
+                if line.lstrip().startswith("|"):
+                    cells = [re.sub(r"\[\[([^\]]+?)\]\]", lambda m: m.group(1).split("|")[-1], c).strip(" *`")
+                             for c in line.strip().strip("|").split("|")]
+                    zh_cells = [c for c in cells if re.search(r"[\u4e00-\u9fff]", c) and 2 <= len(c) <= 24]
+                    en_cells = [c for c in cells if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9\s\-&/()+.,]{2,48}", c)]
+                    if zh_cells and en_cells:
+                        groups.append({"zh": zh_cells[:2], "en": en_cells[:2]})
+                elif line.lstrip().startswith("- **"):
+                    m = re.match(r"^\s*-\s+\*\*([^*]+)\*\*[：:]\s*(.+)$", line)
+                    if m:
+                        left, right = m.group(1).strip(), m.group(2)
+                        en_links = re.findall(r"\[\[[^|\]]*?-([A-Za-z][A-Za-z0-9\s&/\-]{2,40})(?:\s*[–—-]|\||\])", right)
+                        if re.search(r"[\u4e00-\u9fff]", left) and en_links:
+                            groups.append({"zh": [left], "en": [e.strip() for e in en_links if e.strip()]})
     return groups
 
 
-def expand_bilingual_query(vault: Path, query_text: str) -> str:
-    """Bidirectionally expand B2B terms (ZH <-> EN) for FTS5 lexical recall.
+def _load_global_bilingual_groups() -> list[dict[str, list[str]]]:
+    global _BILINGUAL_CACHE
+    if _BILINGUAL_CACHE is None:
+        if BILINGUAL_TERMS_PATH.is_file():
+            try:
+                raw = json.loads(BILINGUAL_TERMS_PATH.read_text(encoding="utf-8"))
+                _BILINGUAL_CACHE = [g for g in (raw.get("groups") or []) if isinstance(g, dict)]
+            except (OSError, json.JSONDecodeError):
+                _BILINGUAL_CACHE = []
+        else:
+            _BILINGUAL_CACHE = []
+    return list(_BILINGUAL_CACHE)
 
-    Never used for explicit model/SKU extraction.
+
+def translate_bilingual_query(vault: Path, query_text: str) -> str:
+    """Produce a focused cross-lingual query (separate from raw query, never one giant OR blob).
+
+    Prioritizes vault-specific dictionary entries first; falls back to compact B2B terms (capped).
     """
     if not query_text.strip():
-        return query_text
+        return ""
     low = query_text.casefold()
     extras: list[str] = []
     seen: set[str] = set()
-    for group in _load_bilingual_groups(vault):
-        zh_terms = [str(t) for t in (group.get("zh") or []) if str(t).strip()]
-        en_terms = [str(t) for t in (group.get("en") or []) if str(t).strip()]
-        zh_hit = any(t.casefold() in low for t in zh_terms)
-        en_hit = any(re.search(rf"(?<![a-z0-9]){re.escape(t.casefold())}(?![a-z0-9])", low) for t in en_terms)
-        if zh_hit:
-            for t in en_terms:
-                if t.casefold() not in low and t.casefold() not in seen:
-                    seen.add(t.casefold())
-                    extras.append(t)
-        if en_hit:
-            for t in zh_terms:
-                if t.casefold() not in low and t.casefold() not in seen:
-                    seen.add(t.casefold())
-                    extras.append(t)
-    return f"{query_text} {' '.join(extras)}".strip() if extras else query_text
+
+    def collect(groups: list[dict[str, list[str]]], max_per_group: int) -> None:
+        for group in groups:
+            zh_terms = [str(t) for t in (group.get("zh") or []) if str(t).strip()]
+            en_terms = [str(t) for t in (group.get("en") or []) if str(t).strip()]
+            zh_hit = any(t.casefold() in low for t in zh_terms)
+            en_hit = any(re.search(rf"(?<![a-z0-9]){re.escape(t.casefold())}(?![a-z0-9])", low) for t in en_terms)
+            if zh_hit:
+                added = 0
+                for t in en_terms:
+                    if t.casefold() not in low and t.casefold() not in seen:
+                        seen.add(t.casefold())
+                        extras.append(t)
+                        added += 1
+                        if added >= max_per_group:
+                            break
+            if en_hit:
+                added = 0
+                for t in zh_terms:
+                    if t.casefold() not in low and t.casefold() not in seen:
+                        seen.add(t.casefold())
+                        extras.append(t)
+                        added += 1
+                        if added >= max_per_group:
+                            break
+
+    # Vault-specific dictionary takes priority, then concise B2B terms (cap at 3 per matched group).
+    collect(_load_vault_bilingual_groups(vault), max_per_group=4)
+    collect(_load_global_bilingual_groups(), max_per_group=3)
+    return " ".join(extras[:10]).strip()
+
+
+def expand_bilingual_query(vault: Path, query_text: str) -> str:
+    """Backward-compatible helper returning raw query plus focused cross-lingual terms."""
+    extra = translate_bilingual_query(vault, query_text)
+    return f"{query_text} {extra}".strip() if extra else query_text
+
+
+def _merge_candidate_lists(*lists: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge ranked candidate lists preserving highest score per evidence_id."""
+    merged: dict[str, dict[str, Any]] = {}
+    for items in lists:
+        for ev in items:
+            eid = ev["evidence_id"]
+            if eid not in merged or float(ev.get("score") or 0.0) > float(merged[eid].get("score") or 0.0):
+                merged[eid] = dict(ev)
+    return list(merged.values())
+
+
+def _select_with_source_quota(citable: list[dict[str, Any]], limit: int, min_source_slots: int = 3) -> list[dict[str, Any]]:
+    """Ensure curated pages do not crowd out qualified customer source evidence."""
+    if len(citable) <= limit:
+        return citable
+    top = list(citable[:limit])
+    source_in_top = sum(1 for ev in top if ev.get("layer") == "原文")
+    if source_in_top >= min_source_slots:
+        return top
+    extra_sources = [ev for ev in citable[limit:] if ev.get("layer") == "原文"][: max(0, min_source_slots - source_in_top)]
+    if not extra_sources:
+        return top
+    # Replace lowest-ranked non-confirmation curated items from the tail of `top`.
+    kept = list(top)
+    for src_ev in extra_sources:
+        replace_idx = next((i for i in range(len(kept) - 1, -1, -1) if kept[i].get("layer") == "客户知识"), None)
+        if replace_idx is not None:
+            kept[replace_idx] = src_ev
+        else:
+            break
+    return kept
 
 
 def _rrf_fuse(lexical: list[dict[str, Any]], semantic: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -522,17 +610,29 @@ def retrieve_for_questions(
         query_text = " ".join(x for x in (q.get("subject"), q.get("question"), q.get("needs"), q.get("conditions"), q.get("keywords")) if x)
         # Extract explicit models BEFORE bilingual expansion so synonyms never become strict model filters.
         explicit_models = extract_models(f"{q.get('subject', '')} {q.get('question', '')}")
-        expanded_query = expand_bilingual_query(vault, query_text)
+        translated_query = translate_bilingual_query(vault, query_text)
         scope_hint = (q.get("scope") or "").strip().casefold()
 
+        # Run original query and focused cross-lingual query separately, then merge (avoid noisy giant OR queries).
         raw_res = search_evidence(
             vault,
-            expanded_query,
+            query_text,
             models=explicit_models,
             layers=["客户确认", "客户知识", "原文", "外部公共知识", "外部证据"],
             limit=limit_per_question * 3,
         )
-        candidates = raw_res.get("items") or []
+        raw_items = raw_res.get("items") or []
+        trans_items: list[dict[str, Any]] = []
+        if translated_query and not explicit_models:
+            trans_res = search_evidence(
+                vault,
+                translated_query,
+                models=[],
+                layers=["客户确认", "客户知识", "原文", "外部公共知识", "外部证据"],
+                limit=limit_per_question * 2,
+            )
+            trans_items = trans_res.get("items") or []
+        candidates = _merge_candidate_lists(raw_items, trans_items)
 
         # Layer 3 (optional): multilingual prose vector recall + RRF fusion when no strict model filter applies.
         if not explicit_models:
@@ -587,7 +687,7 @@ def retrieve_for_questions(
 
         # Optional model selection verification: model may only choose from this question's valid citable candidates.
         valid_ids = {ev["evidence_id"]: ev for ev in citable}
-        selected_citable = citable[:limit_per_question]
+        selected_citable = _select_with_source_quota(citable, limit_per_question, min_source_slots=3)
         selection_status = ""
         if selections and qid in selections:
             sel = selections[qid]

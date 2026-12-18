@@ -500,6 +500,35 @@ YFD71F 扭矩曲线最高值 420 Nm ⚠。
         self.assertIn("DOC-VEC-OK", citable_docs)
         self.assertNotIn("DOC-VEC-PENDING", citable_docs)
 
+    def test_20_vault_bilingual_dictionary_and_source_quota(self) -> None:
+        vault = self.root / "vault_dict"
+        # Curated overview table supplies vault-specific bilingual pair: "超低温系列" <-> "CryoUltra Series"
+        _write_md(
+            vault,
+            "03_正式知识/10_客户知识/20_产品介绍/产品-总览.md",
+            {"doc_id": '"KNOW-OV"', "title": '"产品总览"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"'},
+            "# 产品总览\n\n## 分类\n\n| 中文类别 | 官网分类 |\n| --- | --- |\n| 超低温系列 | CryoUltra Series |\n",
+        )
+        # Several curated pages that might otherwise crowd out source evidence
+        for i in range(6):
+            _write_md(
+                vault,
+                f"03_正式知识/10_客户知识/20_产品介绍/专题-{i}.md",
+                {"doc_id": f'"KNOW-T{i}"', "title": f'"超低温系列说明{i}"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"'},
+                f"# 超低温系列说明{i}\n\n## 概述\n\n超低温系列应用说明 {i}。\n",
+            )
+        # Pure English source page using "CryoUltra Series" (not in global B2B dictionary!)
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/官网页面/CryoUltra.md",
+            {"doc_id": '"DOC-CRYO-EN"', "title": '"CryoUltra Series"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"'},
+            "# CryoUltra Series\n\n## Overview\n\nCryoUltra Series supports -196C cryogenic operation.\n",
+        )
+        kb_index.build(vault)
+        q = [{"question_id": "Q1", "question": "超低温系列支持什么工况？", "subject": "超低温系列"}]
+        res = kb_lookup.pack(vault, [], [], None, False, True, brief=False, questions=q, source_evidence=True)
+        self.assertTrue(any(f["doc_id"] == "DOC-CRYO-EN" and f["evidence_type"] == "customer_source" for f in res["facts"]))
+
 
 if __name__ == "__main__":
     unittest.main()
