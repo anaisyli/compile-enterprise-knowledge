@@ -600,6 +600,45 @@ YFD71F 扭矩曲线最高值 420 Nm ⚠。
         self.assertTrue(any("Tirzepatide" in f["text"] or "GLP" in f["text"] for f in res["facts"]))
         self.assertFalse(any("SNAP-8" in f["text"] for f in res["facts"]))
 
+    def test_23_unrelated_client_confirmation_filtered_while_relevant_stays_top(self) -> None:
+        vault = self.root / "confirm_rel_vault"
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/官网页面/Custom-Enquiry.md",
+            {"doc_id": '"DOC-CUSTOM"', "title": '"Custom Enquiries"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"'},
+            "# Custom Enquiries\n\n## Process\n\nSubmit custom product enquiries with compound name and quantity.\n",
+        )
+        notes = vault / kb_index.CLIENT_NOTES
+        notes.parent.mkdir(parents=True, exist_ok=True)
+        notes.write_text(
+            json.dumps({
+                "id": "P-019-CUS-001.1",
+                "question": "常规产品的样品政策与运费怎么说明？",
+                "answer": "常规产品可提供付费样品，高价值产品与VIP客户按单议价。",
+                "from": "客户确认表",
+                "at": "2026-12-17T10:00:00",
+            }, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        kb_index.build(vault)
+
+        # Asking about custom enquiry must NOT pull in unrelated sample-policy client confirmation.
+        res_inquiry = kb_lookup.pack(
+            vault, [], [], None, False, True, brief=False, source_evidence=True,
+            questions=[{"question_id": "Q1", "question": "定制询价流程是什么？", "subject": "定制询价"}],
+        )
+        self.assertTrue(any(f["doc_id"] == "DOC-CUSTOM" for f in res_inquiry["facts"]))
+        self.assertFalse(any("样品" in f["text"] for f in res_inquiry["facts"]))
+
+        # Asking about sample policy MUST still prioritize the relevant client confirmation at the top.
+        res_sample = kb_lookup.pack(
+            vault, [], [], None, False, True, brief=False, source_evidence=True,
+            questions=[{"question_id": "Q1", "question": "样品政策和运费怎么收费？", "subject": "样品政策"}],
+        )
+        self.assertTrue(res_sample["facts"])
+        self.assertEqual(res_sample["facts"][0]["evidence_type"], "client_confirmation")
+        self.assertIn("付费样品", res_sample["facts"][0]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

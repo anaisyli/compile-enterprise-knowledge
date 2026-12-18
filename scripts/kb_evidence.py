@@ -584,9 +584,10 @@ def _filter_by_relevance(
         return candidates
     kept: list[dict[str, Any]] = []
     for ev in candidates:
-        if ev.get("layer") == "客户确认" or ev.get("match_mode") in {"exact_model", "alias_model", "vector", "fts5+vector"}:
+        if ev.get("match_mode") in {"exact_model", "alias_model", "vector", "fts5+vector"}:
             kept.append(ev)
             continue
+        # Client confirmations keep highest sort priority, but must still be relevant to this question.
         # If the query names a specific Latin series/brand token (e.g. GLP, CJC, BPC, Semax), require it.
         if ascii_series and not any(_ev_matches_term(ev, s) for s in ascii_series):
             continue
