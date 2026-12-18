@@ -668,6 +668,42 @@ YFD71F 扭矩曲线最高值 420 Nm ⚠。
         self.assertTrue(r2["default_source_evidence_enabled"])
         self.assertFalse(r2["index"]["needs_rebuild"])
 
+    def test_25_cross_format_section_outline_and_map_section_skip(self) -> None:
+        import build_source_map
+
+        vault = self.root / "outline_vault"
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/其他/综合手册-Word.md",
+            {"doc_id": '"DOC-WORD"', "title": '"综合手册-Word"', "status": '"有效"', "module": '"70_其他"'},
+            "# 综合手册-Word\n\n## 公司简介\n\n成立于 2015 年，专注精密传动配件。\n\n## 耐酸碱解决方案\n\n采用 PVDF 与钛合金组件。\n",
+        )
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/产品画册/画册-2025.md",
+            {"doc_id": '"DOC-PDF"', "title": '"画册-2025"', "status": '"有效"', "module": '"20_产品介绍"'},
+            "# 画册-2025\n\n## 第 8 页\n\nPin Gear C104 C203 PVDF.\n",
+        )
+        _write_md(
+            vault,
+            "03_正式知识/10_客户知识/30_解决方案/方案-耐酸碱传动.md",
+            {"doc_id": '"KNOW-SOL"', "title": '"方案-耐酸碱传动"', "status": '"有效"', "module": '"30_解决方案"'},
+            "# 方案-耐酸碱传动\n\n## 方案要点\n\n适用于湿制程电镀线。\n\n## 本方案原件地图\n\n- UNIQUE_NAV_TOKEN_XYZ [[综合手册-Word#耐酸碱解决方案]]\n",
+        )
+
+        outline = build_source_map.scan_section_outline(vault)
+        self.assertEqual(len(outline), 2)
+        md_out = build_source_map.render_section_outline(outline)
+        self.assertIn("综合手册-Word · 公司简介", md_out)
+        self.assertIn("综合手册-Word · 耐酸碱解决方案", md_out)
+        self.assertIn("画册-2025 · 第 8 页", md_out)
+        self.assertIn("C203", md_out)
+
+        # Pure navigation `## 本方案原件地图` must NOT be indexed or leaked into search results.
+        kb_index.build(vault)
+        res = kb_index.search_evidence(vault, "UNIQUE_NAV_TOKEN_XYZ")
+        self.assertEqual(res["items"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

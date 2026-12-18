@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from kb_common import parse_frontmatter
+from kb_index import extract_models
 
 
 SOURCE_ROOT = Path("02_源资料/10_净化原文")
@@ -256,15 +257,126 @@ def update_overview_file(vault: Path, data: dict[str, Any]) -> Path:
     return ov
 
 
+def _clean_snippet(lines: list[str], max_chars: int = 90) -> str:
+    """Extract a concise, readable first-line summary from a section body."""
+    cleaned: list[str] = []
+    for raw in lines:
+        s = raw.strip()
+        if not s or s.startswith((">", "![[", "---", "<!--")):
+            continue
+        s = re.sub(r"!\[\[[^\]]+\]\]", "", s)
+        s = re.sub(r"\[\[([^\]|]+)\|([^\]]+)\]\]", r"\2", s)
+        s = re.sub(r"\[\[([^\]]+)\]\]", r"\1", s)
+        s = re.sub(r"</?[A-Za-z][^>]*>", " ", s)
+        s = re.sub(r"\s+", " ", s).strip(" |-•*")
+        if not s or s.lower() in {"request information", "read more", "description", "additional information"}:
+            continue
+        cleaned.append(s)
+        if sum(len(x) for x in cleaned) >= max_chars:
+            break
+    joined = " / ".join(cleaned)
+    return (joined[:max_chars].rstrip() + "…") if len(joined) > max_chars else joined
+
+
+def scan_section_outline(vault: Path) -> list[dict[str, Any]]:
+    """Extract per-section / per-page / per-slide / per-sheet outline entries across ALL source formats.
+
+    Covers Word, Excel, PPT, PDF catalogs, website pages, and local docs uniformly so an agent
+    can group cross-file sections (e.g. Word section 3 + PPT slide 12 + PDF page 8) by topic
+    using minimal tokens.
+    """
+    src_root = vault / SOURCE_ROOT
+    if not src_root.is_dir():
+        return []
+    entries: list[dict[str, Any]] = []
+    for md in sorted(src_root.rglob("*.md")):
+        if md.name.startswith("00_"):
+            continue
+        raw = md.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+        fm = parse_frontmatter(raw)
+        if fm.get("status", "有效") in {"已失效", "待重整"}:
+            continue
+        rel_no_ext = md.relative_to(vault).with_suffix("").as_posix()
+        rel_folder = md.relative_to(src_root).parent.as_posix()
+        module = fm.get("module", "") or "70_其他"
+        title = fm.get("title") or md.stem
+        body = raw.split("\n---\n", 1)[-1] if raw.startswith("---\n") else raw
+
+        sections_list: list[tuple[str, list[str]]] = []
+        cur_head = "正文"
+        cur_lines: list[str] = []
+        for line in body.splitlines():
+            if line.startswith("## "):
+                if cur_lines and cur_head not in SKIP_HEADINGS:
+                    sections_list.append((cur_head, cur_lines))
+                cur_head = line[3:].strip()
+                cur_lines = []
+            elif not line.startswith("# "):
+                cur_lines.append(line)
+        if cur_lines and cur_head not in SKIP_HEADINGS:
+            sections_list.append((cur_head, cur_lines))
+
+        sec_summaries = []
+        for head, lines in sections_list:
+            text_blob = "\n".join(lines)
+            snippet = _clean_snippet(lines)
+            models = extract_models(f"{head}\n{text_blob}")[:6]
+            if not snippet and not models:
+                continue
+            sec_summaries.append({
+                "heading": head,
+                "link": f"[[{rel_no_ext}#{head}|{title} · {head}]]",
+                "snippet": snippet,
+                "models": models,
+            })
+        if sec_summaries:
+            entries.append({
+                "title": title,
+                "path": rel_no_ext,
+                "folder": rel_folder,
+                "module": module,
+                "section_count": len(sec_summaries),
+                "sections": sec_summaries,
+            })
+    return entries
+
+
+def render_section_outline(entries: list[dict[str, Any]]) -> str:
+    """Render compact cross-format section outline grouped by folder/document."""
+    lines = [
+        "# 全库跨格式小节清单（供轻归类连线用）",
+        "",
+        f"> 共扫描 **{len(entries)}** 份有效源文档（覆盖 Word / Excel / PPT / PDF 画册 / 官网 / 本地资料）。",
+        "",
+    ]
+    for doc in entries:
+        lines.append(f"## {doc['title']}（`{doc['folder']}`｜模块：`{doc['module']}`｜共 {doc['section_count']} 节/页）")
+        lines.append("")
+        for sec in doc["sections"]:
+            m_str = f"｜型号：{', '.join(sec['models'])}" if sec["models"] else ""
+            lines.append(f"- {sec['link']}：{sec['snippet']}{m_str}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build a zero-token category -> product -> source file map.")
+    parser = argparse.ArgumentParser(description="Build a zero-token source map or cross-format section outline.")
     parser.add_argument("--vault", required=True, help="Knowledge base vault folder")
+    parser.add_argument("--outline", action="store_true", help="Export cross-format per-section/page/slide/sheet outline across all source files")
     parser.add_argument("--all-modules", action="store_true", help="Also include non-product module source maps")
     parser.add_argument("--update-overview", action="store_true", help="Update 03_正式知识/10_客户知识/20_产品介绍/产品-总览.md in place")
     parser.add_argument("--json", action="store_true", help="Print JSON instead of Markdown")
     parser.add_argument("--output", help="Write Markdown/JSON to this file path")
     args = parser.parse_args()
     vault = Path(args.vault).resolve()
+    if args.outline:
+        entries = scan_section_outline(vault)
+        out = json.dumps(entries, ensure_ascii=False, indent=2) if args.json else render_section_outline(entries)
+        if args.output:
+            Path(args.output).resolve().write_text(out, encoding="utf-8")
+        else:
+            print(out)
+        return 0
     data = scan_product_sources(vault)
     if args.update_overview:
         target = update_overview_file(vault, data)

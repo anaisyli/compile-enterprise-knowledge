@@ -82,8 +82,8 @@ def _audit_curated_pages(vault: Path) -> tuple[list[str], list[str]]:
     for md in pages:
         rel = md.relative_to(root).as_posix()
         txt = md.read_text(encoding="utf-8", errors="replace")
-        # Strip navigation map section before scanning for meta-instructions
-        body = re.split(r"(?m)^## (?:二、)?各大类具体单品原件地图", txt, maxsplit=1)[0]
+        # Strip any pure navigation `原件地图` section before scanning for meta-instructions
+        body = re.split(r"(?m)^## [^\n]*原件地图", txt, maxsplit=1)[0]
         hits = sorted({m.group(0) for m in META_INSTRUCTION_RE.finditer(body)})
         if hits:
             warnings.append(f"{rel} 包含给 AI 看的内部操作说明词（{'、'.join(hits)}），建议删去只留业务干货")

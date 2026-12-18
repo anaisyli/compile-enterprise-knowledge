@@ -131,12 +131,16 @@ def uses_of(fields: dict[str, str]) -> list[str]:
     return [str(u).strip() for u in value if str(u).strip()]
 
 
+def _is_skipped_section(heading: str) -> bool:
+    return heading in SKIP_SECTIONS or "原件地图" in heading
+
+
 def sections(body: str) -> list[tuple[str, str]]:
     """(heading, text) per ## section and per ### inside it; a ### chunk is named "parent > child"."""
     found, parent, title, lines = [], "正文", "正文", []
 
     def flush() -> None:
-        if lines and parent not in SKIP_SECTIONS:
+        if lines and not _is_skipped_section(parent):
             found.append((title, "\n".join(lines).strip()))
 
     for line in body.splitlines():

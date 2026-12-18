@@ -134,7 +134,7 @@ def parse_page(path: Path, layer: str) -> Page | None:
     h2, h3, lines = None, None, []
 
     def flush() -> None:
-        if h2 and h2 not in SKIP:
+        if h2 and h2 not in SKIP and "原件地图" not in h2:
             content = "\n".join(lines).strip()
             if content or h3 is None:
                 page.sections.append(Section(page, h2, h3, content))
