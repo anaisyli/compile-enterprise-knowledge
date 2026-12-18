@@ -571,6 +571,7 @@ def build(project: Path) -> dict[str, Any]:
         doc_count = 0
         evidence_count = 0
         checksum_hasher = hashlib.sha256()
+        file_hashes: dict[str, str] = {}
 
         def insert_evidence(ev: dict[str, Any]) -> None:
             nonlocal evidence_count
@@ -620,6 +621,7 @@ def build(project: Path) -> dict[str, Any]:
             connection.execute("insert or replace into doc_meta values (?,?,?,?,?,?)",
                                (fields["doc_id"], source_sha256, content_sha256,
                                 json.dumps(uses, ensure_ascii=False), doc_flags, fields.get("source_item_id", "")))
+            file_hashes[relative] = content_sha256
             doc_count += 1
             if status in {"已失效", "待重整"}:
                 continue
@@ -651,6 +653,7 @@ def build(project: Path) -> dict[str, Any]:
             "evidence_count": str(evidence_count),
             "checksum": checksum,
             "client_notes_sha256": notes_hash,
+            "file_hashes": json.dumps(file_hashes, ensure_ascii=False, sort_keys=True),
         }
         connection.executemany("insert or replace into meta values (?,?)", list(meta_rows.items()))
         connection.commit()
@@ -726,13 +729,16 @@ def index_info(project: Path, *, verify_sources: bool = False) -> dict[str, Any]
             "checksum": meta.get("checksum", ""),
         }
         if verify_sources and not result["needs_rebuild"]:
-            indexed_docs = {
-                row[0]: row[1]
-                for row in connection.execute(
-                    "select d.path, m.content_sha256 from docs d "
-                    "join doc_meta m on m.doc_id = d.doc_id"
-                ).fetchall()
-            }
+            if meta.get("file_hashes"):
+                indexed_docs = json.loads(meta["file_hashes"])
+            else:
+                indexed_docs = {
+                    row[0]: row[1]
+                    for row in connection.execute(
+                        "select d.path, m.content_sha256 from docs d "
+                        "join doc_meta m on m.doc_id = d.doc_id"
+                    ).fetchall()
+                }
             current_docs: dict[str, str] = {}
             for layer in LAYERS:
                 for page in (project / layer).rglob("*.md"):

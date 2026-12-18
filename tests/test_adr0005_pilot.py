@@ -639,6 +639,35 @@ YFD71F 扭矩曲线最高值 420 Nm ⚠。
         self.assertEqual(res_sample["facts"][0]["evidence_type"], "client_confirmation")
         self.assertIn("付费样品", res_sample["facts"][0]["text"])
 
+    def test_24_light_mode_finalize_enables_config_checks_meta_and_rebuilds(self) -> None:
+        import light_mode
+
+        vault = self.root / "finalize_vault"
+        _write_md(
+            vault,
+            "03_正式知识/10_客户知识/20_产品介绍/产品-总览.md",
+            {"doc_id": '"KNOW-OV"', "title": '"产品-总览"', "status": '"有效"'},
+            "# 产品-总览\n\n## 产品大类\n\n| 中文类别 | 官网分类 |\n| --- | --- |\n| 齿轮 | Transmission Gears |\n\n写文章时用 kb_lookup.py。\n",
+        )
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/官网页面/Gears.md",
+            {"doc_id": '"DOC-GEAR"', "title": '"Transmission Gears"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"'},
+            "# Transmission Gears\n\n## Overview\n\nPrecision gears.\n",
+        )
+        # Strict mode catches the meta-instruction warning (`kb_lookup.py`)
+        r1 = light_mode.finalize(vault, strict=True)
+        self.assertFalse(r1["ok"])
+        self.assertTrue(any("kb_lookup.py" in w for w in r1["warnings"]))
+
+        # After removing meta-instruction, strict finalize passes and enables default source evidence.
+        ov = vault / "03_正式知识/10_客户知识/20_产品介绍/产品-总览.md"
+        ov.write_text(ov.read_text(encoding="utf-8").replace("写文章时用 kb_lookup.py。", ""), encoding="utf-8")
+        r2 = light_mode.finalize(vault, strict=True)
+        self.assertTrue(r2["ok"], r2)
+        self.assertTrue(r2["default_source_evidence_enabled"])
+        self.assertFalse(r2["index"]["needs_rebuild"])
+
 
 if __name__ == "__main__":
     unittest.main()
