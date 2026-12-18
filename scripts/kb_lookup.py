@@ -38,7 +38,15 @@ TASK_LEDGER = Path("04_文章任务/00_文章台账.md")
 RULES = Path(__file__).resolve().parents[1] / "assets" / "research-rules.json"
 BRIEF_STEM = "公司-速查卡"
 CHECK_HEADING = "需核实"
-SKIP = {"来源", "另见"}
+SKIP = {
+    "来源", "另见",
+    "各大类具体单品原件地图（点击直达具体产品页）",
+    "二、各大类具体单品原件地图（点击直达具体产品页）",
+    "各大类具体单品原件地图",
+    "二、各大类具体单品原件地图",
+    "其他模块原件地图（按模块列出文件与主要小节）",
+    "其他模块原件地图",
+}
 TABLE_ROWS = 25
 WARN_CHARS = 15000
 # With --budget, tables longer than this fold too.

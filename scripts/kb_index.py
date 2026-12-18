@@ -64,7 +64,15 @@ UNRESOLVED_NOTE_RE = re.compile(
 )
 PAGE_LABEL_RE = re.compile(r"(?:第\s*\d+\s*(?:页|张幻灯片|张|节)|Page\s*\d+|Slide\s*\d+|Sheet\s*\S+)", re.I)
 FOOTNOTE_RE = re.compile(r"^(?:\*+|注[：:]|备注[：:]|说明[：:]|Note[s]?[：:]|表格出处[：:]|\(\d+\))", re.I)
-SKIP_SECTIONS = {"来源", "另见"}
+SKIP_SECTIONS = {
+    "来源", "另见",
+    "各大类具体单品原件地图（点击直达具体产品页）",
+    "二、各大类具体单品原件地图（点击直达具体产品页）",
+    "各大类具体单品原件地图",
+    "二、各大类具体单品原件地图",
+    "其他模块原件地图（按模块列出文件与主要小节）",
+    "其他模块原件地图",
+}
 REPLACE_TRIES = 5
 
 
