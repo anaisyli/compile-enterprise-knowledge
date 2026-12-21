@@ -92,7 +92,14 @@ class MonthlyAuditTests(unittest.TestCase):
     def test_batch_vault_root_monthly_audit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            make_vault(root, "P-001_正常项目知识库", pid="P-001", company="正常科技", website_date="2026-11-20")
+            green = make_vault(root, "P-001_正常项目知识库", pid="P-001", company="正常科技", website_date="2026-11-20")
+            # Only a refreshed vault (customer dictionary + passing light finalize) can be green.
+            state = green / "05_数据与审核/70_构建状态"
+            write(state / "客户词典.json", json.dumps({"headings": {}, "documents": {}}, ensure_ascii=False))
+            write(state / "light-finalize.json", json.dumps({
+                "ok": True, "strict": True, "ledger": {"totals": {"未归类": 0}},
+                "self_test": {"sections": 10, "found": 10}, "section_counts": {"有": 5, "待整理": 0},
+                "dictionary_pending": 0}, ensure_ascii=False))
             make_vault(root, "P-002_红灯项目知识库", pid="P-002", company="红灯工业",
                        unhandled=3, broken_link=True, with_index=False, website_date="2026-08-01")
             # Non-KB folder and hidden folder should be skipped cleanly without failing.

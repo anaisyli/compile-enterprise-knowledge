@@ -1059,6 +1059,7 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
         and receipt.get("build_id") == checkpoint["build_id"]
         and vault_cfg.get("pilot_source_evidence")
         and light_fin.get("ok") is True
+        and light_fin.get("strict") is True
         and (vault / "05_数据与审核/70_构建状态/客户词典.json").is_file()
         and (vault / "05_数据与审核/70_构建状态/source-ledger.json").is_file()
     )
