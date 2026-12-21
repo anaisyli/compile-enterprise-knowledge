@@ -20,7 +20,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sqlite3
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -63,17 +65,111 @@ def _enable_light_config(vault: Path) -> Path:
 
 
 def _refresh_light_coverage_report(vault: Path) -> bool:
+    """Rebuild 01_知识库覆盖与缺口.md from live curated pages + v3 index subsection tags."""
     cov_path = vault / COVERAGE_REL
-    if not cov_path.is_file():
-        return False
-    txt = cov_path.read_text(encoding="utf-8")
-    if "## 整理覆盖账本" not in txt:
-        return False
-    updated = re.sub(r"## 整理覆盖账本.*?(?=## 10_公司概述)", LIGHT_NOTICE, txt, flags=re.S)
-    if updated != txt:
-        cov_path.write_text(updated, encoding="utf-8")
-        return True
-    return False
+    cov_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg_path = vault / CONFIG_REL
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+    sec_rules = load_sections(cfg)
+
+    # Scan live curated pages and their H2 headings per module.
+    cur_root = vault / CUSTOMER_DIR
+    curated_pages: dict[str, list[tuple[str, str]]] = {}
+    curated_h2: dict[str, set[str]] = {}
+    if cur_root.is_dir():
+        for md in sorted(cur_root.rglob("*.md")):
+            parts = md.relative_to(cur_root).parts
+            if len(parts) < 2:
+                continue
+            mod = parts[0]
+            rel_no_ext = md.relative_to(vault).with_suffix("").as_posix()
+            curated_pages.setdefault(mod, []).append((rel_no_ext, md.stem))
+            txt = md.read_text(encoding="utf-8", errors="replace")
+            for line in txt.splitlines():
+                if line.startswith("## "):
+                    curated_h2.setdefault(mod, set()).add(line[3:].strip())
+
+    # Query v3 index for live source doc counts and per-subsection source evidence stats.
+    mod_docs_total: dict[str, int] = {}
+    mod_docs_valid: dict[str, int] = {}
+    sub_ev_count: dict[tuple[str, str], int] = {}
+    sub_doc_ids: dict[tuple[str, str], set[str]] = {}
+    if (vault / kb_index.INDEX).is_file():
+        conn = sqlite3.connect(kb_index.local_copy(vault))
+        try:
+            for mod, status in conn.execute("select module, status from docs where layer = '原文'").fetchall():
+                m_top = str(mod or "").split("/")[0]
+                if not m_top:
+                    continue
+                mod_docs_total[m_top] = mod_docs_total.get(m_top, 0) + 1
+                if status == "有效":
+                    mod_docs_valid[m_top] = mod_docs_valid.get(m_top, 0) + 1
+            for mk, sub, doc_id in conn.execute(
+                "select s.module_key, s.subsection, e.doc_id from evidence_subsections s "
+                "join evidence e on e.evidence_id = s.evidence_id where e.layer = '原文' and e.status = '有效'"
+            ).fetchall():
+                key = (mk, sub)
+                sub_ev_count[key] = sub_ev_count.get(key, 0) + 1
+                sub_doc_ids.setdefault(key, set()).add(doc_id)
+        except sqlite3.OperationalError:
+            pass
+        finally:
+            conn.close()
+
+    status_counts = {"有": 0, "已入索引（可直取）": 0, "薄弱（已入索引）": 0, "缺": 0}
+    module_blocks: list[str] = []
+    for mod_folder, sec_key in MODULE_TO_SECTION_KEY.items():
+        pages = curated_pages.get(mod_folder, [])
+        h2_set = curated_h2.get(mod_folder, set())
+        page_links = "、".join(f"[[{rel}|{stem}]]" for rel, stem in pages) if pages else "无"
+        block = [
+            f"## {mod_folder}",
+            "",
+            f"- 整理页：{page_links}",
+            f"- 来源文档：{mod_docs_total.get(mod_folder, 0)} 份，其中有效 {mod_docs_valid.get(mod_folder, 0)} 份",
+            "",
+            "| 小板块 | 原文证据 | 来源 | 状态 | 怎么补 |",
+            "| --- | ---: | ---: | --- | --- |",
+        ]
+        for sec in sec_rules.get(sec_key, []):
+            name = sec["name"]
+            ev_n = sub_ev_count.get((sec_key, name), 0)
+            doc_n = len(sub_doc_ids.get((sec_key, name), set()))
+            in_curated = name in h2_set
+            if in_curated:
+                st = "有"
+                how = ""
+            elif ev_n == 0:
+                st = "缺"
+                how = sec.get("how", "")
+            elif ev_n < 3 or doc_n <= 1:
+                st = "薄弱（已入索引）"
+                how = sec.get("how", "")
+            else:
+                st = "已入索引（可直取）"
+                how = "正式页未单写，写作时从索引按问题直取"
+            status_counts[st] = status_counts.get(st, 0) + 1
+            block.append(f"| {name} | {ev_n} 条 | {doc_n} 份 | {st} | {how} |")
+        block.append("")
+        module_blocks.extend(block)
+
+    summary = "，".join(f"{k} {v}" for k, v in status_counts.items() if v)
+    lines = [
+        "# 知识库覆盖与缺口",
+        "",
+        "<!-- compile-enterprise-knowledge -->",
+        f"更新于 {datetime.now():%Y-%m-%d %H:%M}。",
+        "",
+        f"小板块状态：{summary}。",
+        "“有”= 正式知识页已写该标准小项；“已入索引（可直取）”= 源资料已有足够内容并已入检索索引，轻量正式页未重复抄写，写作时按问题直取；"
+        "“薄弱（已入索引）”= 源资料少于 3 条或仅 1 份来源；“缺”= 正式页与源资料均无该小项。小项分类按关键词自动做，分错了改 kb-config.json 的 sections。",
+        "",
+        LIGHT_NOTICE.strip(),
+        "",
+        *module_blocks,
+    ]
+    cov_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    return True
 
 
 def _audit_curated_pages(vault: Path) -> tuple[list[str], list[str]]:
@@ -136,11 +232,11 @@ def _audit_curated_pages(vault: Path) -> tuple[list[str], list[str]]:
 def finalize(vault: Path, *, strict: bool = False) -> dict[str, Any]:
     vault = vault.resolve()
     cfg_path = _enable_light_config(vault)
-    cov_updated = _refresh_light_coverage_report(vault)
     errors, warnings = _audit_curated_pages(vault)
 
-    # Always rebuild index LAST after config and pages are settled.
+    # Always rebuild index LAST after config and pages are settled, then refresh live coverage report.
     idx_build = kb_index.build(vault)
+    cov_updated = _refresh_light_coverage_report(vault)
     cat_path = kb_lookup.write_catalog(vault)
     idx_check = kb_index.index_info(vault, verify_sources=True)
     if idx_check.get("needs_rebuild"):
