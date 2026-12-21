@@ -1628,7 +1628,7 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
         <h3 id="skill-4-maint">3. 日常维护（含建立月度审核）</h3>
         <div class="callout warn" style="margin-top:8px">
           <strong>客户补充资料怎么放（务必照做）：</strong><br />
-          ✅ <strong>正确做法</strong>：在 <code>原始资料\&lt;项目名&gt;\</code> 的<strong>第一层新建一个日期文件夹</strong>（如 <code>20261216补充\</code>）把新资料放进去，再发下表「补并新资料」Prompt 做增量更新——这样<strong>治理看板日常刷新就能立刻自动发现新增资料</strong>并提醒更新。<br />
+          ✅ <strong>正确做法</strong>：在 <code>原始资料\&lt;项目名&gt;\</code> 的<strong>第一层新建一个日期文件夹</strong>（如 <code>20261216补充\</code>）把新资料放进去即可——<strong>默认无需再发 Prompt</strong>，治理看板日常刷新会自动发现新增资料并归入「专员处理」堆，由专员统一做增量更新。若急需当场立刻进库，再发下表「补并新资料」Prompt 自助更新。<br />
           ❌ <strong>不要这样做</strong>：① 不要把新文件直接塞进已有深层子文件夹（看板日常快速扫描只比对第一层，深层改动容易漏掉）；② 不要直接拖进已发布的知识库目录（手塞进去不会进检索索引和整理页，看板也监测不到）。
         </div>
         <p>知识库上线后，日常迭代直接复制下表对应 Prompt（<strong>长期只需保存原始资料、初筛记录和知识库三样，本地运行目录随时可删</strong>）：</p>
@@ -1650,7 +1650,7 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
                 <td><div class="prompt-cell"><pre class="inline-tpl" data-template="把 &lt;知识库路径&gt; 里暂缓的画册、看图核对和待办治理补全（kb_next.py resume-full）。">把 &lt;知识库路径&gt; 里暂缓的画册、看图核对和待办治理补全（kb_next.py resume-full）。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
               </tr>
               <tr>
-                <td><strong>补并新资料 / 邮箱初筛包</strong></td>
+                <td><strong>补并新资料 / 邮箱初筛包</strong><br /><span style="font-size:12px;color:var(--muted)">（急需当场更新时用）</span></td>
                 <td><div class="prompt-cell"><pre class="inline-tpl" data-template="我已把新资料（或邮箱初筛包）放进 &lt;原始资料路径&gt;\，请重新扫描 02_初筛记录 并增量更新 &lt;知识库路径&gt; 发布。">我已把新资料（或邮箱初筛包）放进 &lt;原始资料路径&gt;\，请重新扫描 02_初筛记录 并增量更新 &lt;知识库路径&gt; 发布。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
               </tr>
               <tr>
