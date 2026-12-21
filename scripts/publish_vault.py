@@ -477,6 +477,14 @@ def main() -> int:
     receipt = load_json(receipt_path) if receipt_path.is_file() else {}
     previous: dict[str, str] = receipt.get("files", {})
     legacy = receipt.get("hash_mode") != HASH_MODE
+    vault_cfg_path = vault / STATE / "kb-config.json"
+    vault_cfg = load_json(vault_cfg_path) if vault_cfg_path.is_file() else {}
+    light_mode_vault = (
+        (isinstance(vault_cfg.get("curation"), dict) and str(vault_cfg["curation"].get("mode") or "").casefold() == "light")
+        or bool(vault_cfg.get("pilot_source_evidence"))
+    )
+    formal = "03_正式知识/10_客户知识/"
+    cov_root = "05_数据与审核/20_知识库覆盖与缺口/"
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     archived: list[str] = []
     warnings: list[str] = []
@@ -485,6 +493,8 @@ def main() -> int:
     for key, digest in previous.items():
         target = vault / key
         if not target.is_file() or key.startswith(LEDGER_ROOT) or key == PLAN_PAGE or normalized_hash(target) == digest:
+            continue
+        if light_mode_vault and (key.startswith(formal) or key.startswith(cov_root)):
             continue
         if not legacy and archived_status_timestamp_drift(vault, key, digest):
             warnings.append(f"旧收据仅遗漏自动更新时间，已用匹配收据的归档逐字核实：{key}")
@@ -502,9 +512,11 @@ def main() -> int:
     if obsidian_prefix(vault) and checkpoint.get("normalization_vault") != str(vault):
         raise SystemExit("知识库位于 Obsidian 库的子目录，校验时需用 --vault 指定该知识库，以核对完整路径的链接。")
     planned = planned_files(run)
-    if args.sources_only:
-        formal = "03_正式知识/10_客户知识/"
+    if args.sources_only or light_mode_vault:
         planned = {key: path for key, path in planned.items() if not key.startswith(formal)}
+    if light_mode_vault:
+        planned = {key: path for key, path in planned.items() if not key.startswith(cov_root)}
+        warnings.append("检测到目标库为轻量模式：已自动保留既有 03_正式知识/10_客户知识 与轻量缺口/词典报告不被旧整理产物覆盖；发布后请运行 light_mode.py finalize --vault <库> --strict 刷新程序表、客户确认口径与索引。")
     validated_files = checkpoint.get("validated_files")
     if not isinstance(validated_files, dict):
         raise SystemExit("本次构建没有校验后的发布文件清单。请重跑 run_pipeline.py 再发布。")
@@ -656,7 +668,8 @@ def main() -> int:
             archive(vault, key, stamp, archived, move=True)
             continue
         if (key.startswith(ASSETS.as_posix()) or key.startswith(LEDGER_ROOT) or key in STATUS_PAGES
-                or (args.sources_only and key.startswith(formal))):
+                or ((args.sources_only or light_mode_vault) and key.startswith(formal))
+                or (light_mode_vault and key.startswith(cov_root))):
             # Pictures and ledgers are never removed; kb_status rewrites the overview pages right after.
             written[key] = normalized_hash(target)
             continue

@@ -680,15 +680,31 @@ def main() -> int:
             "unmatched_ids": unmatched,
         },
     }
+    is_light_mode = (
+        (isinstance(config.get("curation"), dict) and str(config["curation"].get("mode") or "").casefold() == "light")
+        or bool(config.get("pilot_source_evidence"))
+    )
     if whole_item_changed or cache_cleanup["removed_files"] or cache_cleanup["removed_page_checks"]:
         recommended_action = "full_pipeline"
-        next_step = "涉及许可/入库去向变更，请重跑 run_pipeline.py，再按 resolution_summary 落实整理页修订与护栏后发布"
+        next_step = (
+            "轻量库：涉及许可/入库去向变更，请重跑 run_pipeline.py 并用 publish_vault.py --sources-only 同步来源与台账（保护 10_客户知识），再运行 light_mode.py finalize --vault <库> --strict 自动更新《客户确认口径》与索引"
+            if is_light_mode else
+            "涉及许可/入库去向变更，请重跑 run_pipeline.py，再按 resolution_summary 落实整理页修订与护栏后发布"
+        )
     elif unit_changed or source_review_diff or changed:
         recommended_action = "from_guard"
-        next_step = "涉及片段级/来源块答复，可用 run_pipeline.py --from guard 轻量刷新，再落实受影响整理页修订后发布"
+        next_step = (
+            "轻量库：涉及片段级/来源块答复，可用 run_pipeline.py --from guard 并用 publish_vault.py --sources-only 同步，再运行 light_mode.py finalize --vault <库> --strict 自动更新《客户确认口径》与索引"
+            if is_light_mode else
+            "涉及片段级/来源块答复，可用 run_pipeline.py --from guard 轻量刷新，再落实受影响整理页修订后发布"
+        )
     elif facts_for_curation or omitted_or_unavailable:
-        recommended_action = "curate_and_guard"
-        next_step = "无文件去向变更；请按 resolution_summary 落实整理页新口径与不采用项护栏，关闭对应 CUS 后 --from curate 发布"
+        recommended_action = "light_finalize" if is_light_mode else "curate_and_guard"
+        next_step = (
+            "轻量库：无文件去向变更；请同步 client-notes.jsonl 与台账（或 publish_vault.py --sources-only），仅当答复推翻正式页手写句时修订该句，然后运行 light_mode.py finalize --vault <库> --strict 自动更新《客户确认口径》与索引（不要跑旧 --from curate）"
+            if is_light_mode else
+            "无文件去向变更；请按 resolution_summary 落实整理页新口径与不采用项护栏，关闭对应 CUS 后 --from curate 发布"
+        )
     else:
         recommended_action = "none"
         next_step = "没有新的配置或整理层变更，无需重跑"
