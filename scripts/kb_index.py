@@ -32,12 +32,23 @@ from pathlib import Path
 from typing import Any
 
 from kb_common import parse_frontmatter
+from sections import classify as classify_subsections, load_sections
 
 
 LAYERS = [Path("03_正式知识/10_客户知识"), Path("03_正式知识/20_外部公共知识"), Path("02_源资料/10_净化原文"),
           Path("02_源资料/50_外部调研证据")]
 INDEX = Path("02_源资料/knowledge-index.sqlite")
 CLIENT_NOTES = Path("05_数据与审核/70_构建状态/client-notes.jsonl")
+CONFIG_REL = Path("05_数据与审核/70_构建状态/kb-config.json")
+MODULE_TO_SECTION_KEY = {
+    "10_公司概述": "company",
+    "20_产品介绍": "product",
+    "30_解决方案": "solution",
+    "40_合作案例": "case",
+    "50_行业知识与洞察": "industry",
+    "60_FAQ": "faq",
+    "70_其他": "other",
+}
 SCHEMA_VERSION = 3
 CJK = re.compile(r"[一-鿿]+")
 WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9\-._/]*")
@@ -544,6 +555,44 @@ def _client_note_evidences(project: Path) -> list[dict[str, Any]]:
     return found
 
 
+def _load_vault_section_rules(project: Path) -> dict[str, list[dict[str, Any]]]:
+    cfg_path = project / CONFIG_REL
+    cfg: dict[str, Any] = {}
+    if cfg_path.is_file():
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            cfg = {}
+    return load_sections(cfg)
+
+
+def classify_query_subsections(project: Path, query: str) -> list[str]:
+    """Identify standard subsections (from sections-default.json + kb-config) matching a query."""
+    rules = _load_vault_section_rules(project)
+    hits: list[str] = []
+    for sec_list in rules.values():
+        for name in classify_subsections(query, sec_list):
+            if name not in hits:
+                hits.append(name)
+    return hits
+
+
+def _classify_evidence_subsections(ev: dict[str, Any], rules: dict[str, list[dict[str, Any]]]) -> list[tuple[str, str]]:
+    """Assign (module_key, subsection_name) tags to one evidence record using canonical section rules."""
+    mod_key = MODULE_TO_SECTION_KEY.get(str(ev.get("module") or "").split("/")[0], "")
+    blob = f"{ev.get('title', '')} {ev.get('section', '')} {ev.get('exact_text', '')}"
+    found: list[tuple[str, str]] = []
+    if mod_key and mod_key in rules:
+        for name in classify_subsections(blob, rules[mod_key]):
+            found.append((mod_key, name))
+    else:
+        for mk, sec_list in rules.items():
+            for name in classify_subsections(blob, sec_list):
+                if (mk, name) not in found:
+                    found.append((mk, name))
+    return found
+
+
 def build(project: Path) -> dict[str, Any]:
     path = project / INDEX
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -565,12 +614,16 @@ def build(project: Path) -> dict[str, Any]:
             "exact_text text, context_text text, table_headers text, footnotes text, risk_flags text, models text)"
         )
         connection.execute("create table model_aliases (norm_code text, raw_code text, evidence_id text, doc_id text)")
+        connection.execute("create table evidence_subsections (evidence_id text, module_key text, subsection text)")
         connection.execute("create index idx_model_aliases_norm on model_aliases(norm_code)")
         connection.execute("create index idx_model_aliases_raw on model_aliases(raw_code)")
         connection.execute("create index idx_evidence_doc on evidence(doc_id)")
         connection.execute("create index idx_evidence_layer_status on evidence(layer, status)")
+        connection.execute("create index idx_ev_sub_eid on evidence_subsections(evidence_id)")
+        connection.execute("create index idx_ev_sub_name on evidence_subsections(subsection)")
         connection.execute("create virtual table evidence_fts using fts5(evidence_id unindexed, tokens)")
 
+        section_rules = _load_vault_section_rules(project)
         count = 0
         doc_count = 0
         evidence_count = 0
@@ -595,6 +648,11 @@ def build(project: Path) -> dict[str, Any]:
                 connection.execute(
                     "insert into model_aliases values (?,?,?,?)",
                     (norm_model(raw_code), raw_code, ev["evidence_id"], ev["doc_id"]),
+                )
+            for mk, sub_name in _classify_evidence_subsections(ev, section_rules):
+                connection.execute(
+                    "insert into evidence_subsections values (?,?,?)",
+                    (ev["evidence_id"], mk, sub_name),
                 )
             checksum_hasher.update(ev["evidence_id"].encode("utf-8"))
             evidence_count += 1
@@ -780,6 +838,29 @@ def _hydrate_evidence(row: tuple[Any, ...]) -> dict[str, Any]:
     return item
 
 
+def _attach_subsections(connection: sqlite3.Connection, items: list[dict[str, Any]]) -> None:
+    if not items:
+        return
+    try:
+        eids = [it["evidence_id"] for it in items]
+        placeholders = ",".join("?" * len(eids))
+        rows = connection.execute(
+            f"select evidence_id, subsection from evidence_subsections where evidence_id in ({placeholders})",
+            eids,
+        ).fetchall()
+    except sqlite3.OperationalError:
+        for it in items:
+            it.setdefault("subsections", [])
+        return
+    by_eid: dict[str, list[str]] = {}
+    for eid, sub in rows:
+        lst = by_eid.setdefault(eid, [])
+        if sub not in lst:
+            lst.append(sub)
+    for it in items:
+        it["subsections"] = by_eid.get(it["evidence_id"], [])
+
+
 def get_evidence(project: Path, evidence_ids: list[str]) -> dict[str, dict[str, Any]]:
     """Fetch evidence records by stable evidence_id."""
     if not evidence_ids:
@@ -791,7 +872,9 @@ def get_evidence(project: Path, evidence_ids: list[str]) -> dict[str, dict[str, 
     try:
         placeholders = ",".join("?" * len(evidence_ids))
         rows = connection.execute(f"select * from evidence where evidence_id in ({placeholders})", evidence_ids).fetchall()
-        return {ev["evidence_id"]: ev for ev in (_hydrate_evidence(r) for r in rows)}
+        items = [_hydrate_evidence(r) for r in rows]
+        _attach_subsections(connection, items)
+        return {ev["evidence_id"]: ev for ev in items}
     finally:
         connection.close()
 
@@ -880,6 +963,7 @@ def search_evidence(
                 add_hit(ev, "fts5", -bm25_val)
 
         items = [results[eid] for eid in order[:limit]]
+        _attach_subsections(connection, items)
         return {"status": "ok", "schema_version": info["schema_version"], "items": items}
     finally:
         connection.close()

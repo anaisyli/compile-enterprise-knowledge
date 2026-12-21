@@ -704,6 +704,36 @@ YFD71F 扭矩曲线最高值 420 Nm ⚠。
         res = kb_index.search_evidence(vault, "UNIQUE_NAV_TOKEN_XYZ")
         self.assertEqual(res["items"], [])
 
+    def test_26_standard_subsection_tagging_and_soft_boost(self) -> None:
+        vault = self.root / "subsection_vault"
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/公司资料/公司认证与历程.md",
+            {"doc_id": '"DOC-CERT"', "title": '"公司认证与历程"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"', "module": '"10_公司概述"'},
+            "# 公司认证与历程\n\n## 发展历程\n\n公司成立于 2011 年。\n\n## 资质认证\n\n已通过 ISO 9001 质量管理体系认证并持有实用新型专利证书。\n",
+        )
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/其他/包装物流说明.md",
+            {"doc_id": '"DOC-PACK"', "title": '"包装物流说明"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"', "module": '"70_其他"'},
+            "# 包装物流说明\n\n## 发货\n\n常规采用出口木箱包装与海运/空运物流。\n",
+        )
+        kb_index.build(vault)
+
+        # Verify evidence automatically carries canonical subsection tags from sections-default.json.
+        cert_hits = kb_index.search_evidence(vault, "ISO 9001 认证")["items"]
+        self.assertTrue(any("资质认证" in (ev.get("subsections") or []) for ev in cert_hits))
+
+        pack_hits = kb_index.search_evidence(vault, "木箱包装 海运")["items"]
+        self.assertTrue(any("包装运输" in (ev.get("subsections") or []) for ev in pack_hits))
+
+        # Pack facts expose `subsections` metadata.
+        res = kb_lookup.pack(
+            vault, [], [], None, False, True, brief=False, source_evidence=True,
+            questions=[{"question_id": "Q1", "question": "公司有哪些资质认证和专利？", "subject": "资质认证"}],
+        )
+        self.assertTrue(any("资质认证" in (f.get("subsections") or []) for f in res["facts"]))
+
 
 if __name__ == "__main__":
     unittest.main()

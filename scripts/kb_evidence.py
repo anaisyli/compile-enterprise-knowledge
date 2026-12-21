@@ -12,7 +12,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from kb_index import CLIENT_NOTES, extract_models, get_evidence, index_info, is_unresolved_client_note, norm_model, search_evidence
+from kb_index import (CLIENT_NOTES, classify_query_subsections, extract_models, get_evidence, index_info,
+                      is_unresolved_client_note, norm_model, search_evidence)
 from kb_vectors import search_vectors
 
 
@@ -744,17 +745,20 @@ def retrieve_for_questions(
 
         focus_terms, ascii_series = _extract_focus_terms(query_text, translated_query)
         candidates = _filter_by_relevance(candidates, focus_terms, ascii_series, explicit_models)
+        query_subsections = set(classify_query_subsections(vault, f"{query_text} {translated_query}"))
 
-        # Priority sort: 客户确认 always first; exact/alias model match next; then BM25 relevance.
+        # Priority sort: 客户确认 always first; exact/alias model match next; then BM25 relevance + soft subsection boost.
         def sort_key(ev: dict[str, Any]) -> tuple[int, int, float]:
             is_confirm = 0 if ev.get("layer") == "客户确认" else 1
             m_pri = {"exact_model": 0, "alias_model": 1, "fts5": 2}.get(ev.get("match_mode", "fts5"), 2)
-            # Slight boost for table_row and customer layers without overriding strong BM25 relevance.
+            # Slight boost for table_row, customer layers, and matching canonical subsection (soft boost, never hard-drop).
             boost = 0.0
             if ev.get("kind") == "table_row":
                 boost += 0.3
             if ev.get("layer") in {"客户知识", "原文"}:
                 boost += 0.2
+            if query_subsections and (set(ev.get("subsections") or []) & query_subsections):
+                boost += 0.8
             return (is_confirm, m_pri, -(float(ev.get("score") or 0.0) + boost))
 
         candidates.sort(key=sort_key)
@@ -917,6 +921,7 @@ def evidence_to_fact_record(ev: dict[str, Any], citation_id: str, outline: str =
         "status_label": ev.get("status_label", "可引用"),
         "visibility": ev.get("visibility", ""),
         "allowed_use": ev.get("uses") or [],
+        "subsections": ev.get("subsections") or [],
         "risk_flags": risk_flags,
         "supersedes": ev.get("supersedes") or [],
     }
