@@ -647,7 +647,7 @@ YFD71F 扭矩曲线最高值 420 Nm ⚠。
             vault,
             "03_正式知识/10_客户知识/20_产品介绍/产品-总览.md",
             {"doc_id": '"KNOW-OV"', "title": '"产品-总览"', "status": '"有效"'},
-            "# 产品-总览\n\n## 产品大类\n\n| 中文类别 | 官网分类 |\n| --- | --- |\n| 齿轮 | Transmission Gears |\n\n写文章时用 kb_lookup.py。\n",
+            "# 产品-总览\n\n## 产品大类\n\n| 中文类别 | 官网分类 | 出处 |\n| --- | --- | --- |\n| 齿轮 | Transmission Gears | [[02_源资料/10_净化原文/官网页面/Gears#Overview|官网]] |\n\n写文章时用 kb_lookup.py。\n",
         )
         _write_md(
             vault,
@@ -746,23 +746,29 @@ YFD71F 扭矩曲线最高值 420 Nm ⚠。
             {"doc_id": '"DOC-CAT"', "title": '"产品画册"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"', "module": '"20_产品介绍"'},
             "# 产品画册\n\n## 公司简介\n\n启星源专注于湿制程设备配件。\n\n## 齿轮规格\n\nPin Gear PVDF。\n",
         )
+        dict_path = vault / "05_数据与审核/70_构建状态/客户词典.json"
+        dict_path.parent.mkdir(parents=True, exist_ok=True)
+        dict_path.write_text(
+            json.dumps({"headings": {"公司简介": "company/公司介绍"}, "documents": {}}, ensure_ascii=False),
+            encoding="utf-8",
+        )
         _write_md(
             vault,
             "03_正式知识/10_客户知识/20_产品介绍/产品-总览.md",
             {"doc_id": '"KNOW-OV"', "title": '"产品-总览"', "status": '"有效"', "module": '"20_产品介绍"'},
-            "# 产品-总览\n\n## 产品介绍\n\n| 中文 | 英文 |\n| --- | --- |\n| 传动齿轮 | Transmission Gears |\n",
+            "# 产品-总览\n\n## 产品介绍\n\n| 中文 | 英文 | 出处 |\n| --- | --- | --- |\n| 传动齿轮 | Transmission Gears | [[02_源资料/10_净化原文/产品画册/画册#齿轮规格|画册]] |\n",
         )
         _write_md(
             vault,
             "03_正式知识/10_客户知识/20_产品介绍/传动齿轮.md",
             {"doc_id": '"KNOW-GEAR"', "title": '"传动齿轮"', "status": '"有效"', "module": '"20_产品介绍"'},
-            "# 传动齿轮\n\n## 产品介绍\n\nPVDF 齿轮。\n\n## 参数\n\n耐酸碱。\n\n## 本类原件地图\n\n- [[02_源资料/10_净化原文/产品画册/画册|画册]]\n",
+            "# 传动齿轮\n\n## 产品介绍\n\nPVDF 齿轮（[[02_源资料/10_净化原文/产品画册/画册#齿轮规格|画册]]）。\n\n## 参数\n\nPin Gear 采用 PVDF 材质（[[02_源资料/10_净化原文/产品画册/画册#齿轮规格|画册]]）。\n\n## 本类原件地图\n\n- [[02_源资料/10_净化原文/产品画册/画册#齿轮规格|画册]]\n",
         )
         _write_md(
             vault,
             "03_正式知识/10_客户知识/60_FAQ/FAQ-常见问题.md",
             {"doc_id": '"KNOW-FAQ"', "title": '"FAQ-常见问题"', "status": '"有效"', "module": '"60_FAQ"'},
-            "# FAQ-常见问题\n\n## 产品问题\n\n常见材质为 PVDF 与 PP。\n",
+            "# FAQ-常见问题\n\n## 产品问题\n\nPin Gear 常见材质为 PVDF（[[02_源资料/10_净化原文/产品画册/画册#齿轮规格|画册]]）。\n",
         )
         r = light_mode.finalize(vault, strict=True)
         self.assertTrue(r["ok"], r)
@@ -771,9 +777,9 @@ YFD71F 扭矩曲线最高值 420 Nm ⚠。
         self.assertNotIn("从纱线到成衣", cov)
         self.assertNotIn("从面料、工艺", cov)
         # Cross-module `## 公司简介` inside a `20_产品介绍` file is counted under `公司介绍`.
-        self.assertRegex(cov, r"\| 公司介绍 \| 未单写 \| [1-9]\d* 条（1 份） \|")
-        # FAQ curated page shows `已整理（FAQ-常见问题）` rather than contradictory `0 条 | 0 份 | 有`.
-        self.assertIn("| 产品问题 | 已整理（FAQ-常见问题） | 散见于其他源文档 | 有 |", cov)
+        self.assertRegex(cov, r"\| 公司介绍 \| 未写 \| [1-9]\d* 段（1 份） \| 薄弱 \|")
+        # FAQ curated page with cited positive content shows `已整理（FAQ-常见问题）` and status `有`.
+        self.assertIn("| 产品问题 | 已整理（FAQ-常见问题） | 0 段 | 有 |", cov)
         # Per-category product breakdown table exists.
         self.assertIn("### 分产品大类覆盖情况", cov)
         self.assertIn("| [[03_正式知识/10_客户知识/20_产品介绍/传动齿轮|传动齿轮]] | 有 | — | 有 | — | 有 |", cov)

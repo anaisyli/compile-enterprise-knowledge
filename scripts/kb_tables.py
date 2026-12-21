@@ -275,7 +275,7 @@ def replace_block(text: str, kind: str, content: str, *, before: str = "原件�
     at = next((i for i, l in enumerate(lines) if l.startswith("## ") and before in l), None)
     if at is None:
         at = next((i for i, l in enumerate(lines) if l.startswith("## ") and l[3:].strip() in {"来源", "主要来源"}), len(lines))
-    return "\n".join([*lines[:at], "", block, "", *lines[at:]]).replace("\n\n\n\n", "\n\n").rstrip() + "\n"
+    return re.sub(r"\n{3,}", "\n\n", "\n".join([*lines[:at], "", block, "", *lines[at:]])).rstrip() + "\n"
 
 
 def generate(vault: Path) -> dict[str, Any]:

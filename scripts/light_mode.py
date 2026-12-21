@@ -119,9 +119,7 @@ def _refresh_light_coverage_report(vault: Path, audits: list[page_audit.PageAudi
     # product catalog or FAQ inside a Word doc) are not missed under 10_公司概述 / 60_FAQ.
     mod_docs_total: dict[str, int] = {}
     mod_docs_valid: dict[str, int] = {}
-    sub_ev_ids: dict[tuple[str, str], set[str]] = {}
-    sub_doc_ids: dict[tuple[str, str], set[str]] = {}
-    sub_texts: dict[tuple[str, str], set[str]] = {}
+    sub_text_docs: dict[tuple[str, str], dict[str, str]] = {}
     if (vault / kb_index.INDEX).is_file():
         conn = sqlite3.connect(kb_index.local_copy(vault))
         try:
@@ -134,25 +132,26 @@ def _refresh_light_coverage_report(vault: Path, audits: list[page_audit.PageAudi
                     mod_docs_valid[m_top] = mod_docs_valid.get(m_top, 0) + 1
             for mk, sub, eid, doc_id, text in conn.execute(
                 "select s.module_key, s.subsection, e.evidence_id, e.doc_id, e.exact_text from evidence_subsections s "
-                "join evidence e on e.evidence_id = s.evidence_id where e.layer = '原文' and e.status = '有效'"
+                "join evidence e on e.evidence_id = s.evidence_id where e.layer = '原文' and e.status = '有效' "
+                "order by e.doc_id, e.rowid"
             ).fetchall():
                 key = (mk, sub)
-                sub_ev_ids.setdefault(key, set()).add(eid)
-                sub_doc_ids.setdefault(key, set()).add(doc_id)
-                sub_texts.setdefault(key, set()).add(re.sub(r"\s+", " ", str(text or "")).strip().casefold())
+                norm_t = re.sub(r"\s+", " ", str(text or "")).strip().casefold() or eid
+                sub_text_docs.setdefault(key, {}).setdefault(norm_t, doc_id)
             faq_marker_re = re.compile(r"faq|常见问题|问答|q&a", re.I)
             # With a 客户词典 every heading is already tagged across modules at index time.
             cross_rows = [] if dictionary else conn.execute(
-                "select evidence_id, doc_id, module, title, section from evidence "
-                "where layer = '原文' and status = '有效'"
+                "select evidence_id, doc_id, module, title, section, exact_text from evidence "
+                "where layer = '原文' and status = '有效' order by doc_id, rowid"
             ).fetchall()
             generic_sec_re = re.compile(r"^(?:第\s*\d+\s*页|正文|overview|intro|page\s*\d+)$", re.I)
-            for eid, doc_id, mod, title, section in cross_rows:
+            for eid, doc_id, mod, title, section, text in cross_rows:
                 own_mk = MODULE_TO_SECTION_KEY.get(str(mod or "").split("/")[0], "")
                 sec_clean = str(section or "").strip()
                 heading_blob = sec_clean if (sec_clean and not generic_sec_re.match(sec_clean)) else f"{title or ''} {sec_clean}".strip()
                 if not heading_blob:
                     continue
+                norm_t = re.sub(r"\s+", " ", str(text or "")).strip().casefold() or eid
                 for mk in ("company", "solution", "case", "industry", "faq"):
                     if mk == own_mk:
                         continue
@@ -160,9 +159,7 @@ def _refresh_light_coverage_report(vault: Path, audits: list[page_audit.PageAudi
                         continue
                     for sub_name in classify_subsections(heading_blob, sec_rules.get(mk, [])):
                         key = (mk, sub_name)
-                        sub_ev_ids.setdefault(key, set()).add(eid)
-                        sub_doc_ids.setdefault(key, set()).add(doc_id)
-                        sub_texts.setdefault(key, set()).add(eid)
+                        sub_text_docs.setdefault(key, {}).setdefault(norm_t, doc_id)
         except sqlite3.OperationalError:
             pass
         finally:
@@ -184,8 +181,9 @@ def _refresh_light_coverage_report(vault: Path, audits: list[page_audit.PageAudi
         ]
         for sec in sec_rules.get(sec_key, []):
             name = sec["name"]
-            ev_n = len(sub_texts.get((sec_key, name), set()))  # Identical passages count once.
-            doc_n = len(sub_doc_ids.get((sec_key, name), set()))
+            dedup_map = sub_text_docs.get((sec_key, name), {})
+            ev_n = len(dedup_map)  # Identical passages count once.
+            doc_n = len(set(dedup_map.values()))  # Count distinct source docs after text dedup.
             matched_pages = covering.get((mod_folder, name), [])
             hollow = written_only.get((mod_folder, name), [])
             idx_col = f"{ev_n} 段（{doc_n} 份）" if ev_n else "0 段"
