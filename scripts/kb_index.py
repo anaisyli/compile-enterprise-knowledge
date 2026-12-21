@@ -566,6 +566,16 @@ def _load_vault_section_rules(project: Path) -> dict[str, list[dict[str, Any]]]:
     return load_sections(cfg, load_dictionary(project))
 
 
+def _superseded_names(project: Path) -> set[str]:
+    """Titles / doc_ids / file names of documents kb-config.json `superseded_docs` replaces with newer ones."""
+    cfg_path = project / CONFIG_REL
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+    except (OSError, json.JSONDecodeError):
+        cfg = {}
+    return {str(k).strip().casefold() for k in (cfg.get("superseded_docs") or {}) if str(k).strip()}
+
+
 def classify_query_subsections(project: Path, query: str) -> list[str]:
     """Identify standard subsections (from sections-default.json + kb-config) matching a query."""
     rules = _load_vault_section_rules(project)
@@ -619,6 +629,7 @@ def build(project: Path) -> dict[str, Any]:
 
         section_rules = _load_vault_section_rules(project)
         dictionary = load_dictionary(project)
+        superseded = _superseded_names(project)
         count = 0
         doc_count = 0
         evidence_count = 0
@@ -660,6 +671,9 @@ def build(project: Path) -> dict[str, Any]:
                 continue  # Hand-written notes are the reader's own; they are not indexed.
             status = "待重整" if fields.get("source_refresh_required", "").casefold() == "true" else fields.get("status", "有效")
             relative = page.relative_to(project).as_posix()
+            if superseded and status == "有效" and {fields["doc_id"].casefold(), page.stem.casefold(),
+                                                    fields.get("title", "").casefold()} & superseded:
+                status = "已替代"
             aliases = aliases_of(fields)
             uses = uses_of(fields)
             layer = layer_of(relative)

@@ -148,7 +148,7 @@ class DictionaryWorkflowTests(unittest.TestCase):
         # Not-applicable sub-sections are not reported as gaps.
         light_mode._refresh_light_coverage_report(self.vault)
         report = (self.vault / light_mode.COVERAGE_REL).read_text(encoding="utf-8")
-        self.assertIn("| 销售市场 | — | 0 条 | 不适用 | 测试 |", report)
+        self.assertIn("| 销售市场 | — | 0 段 | 不适用 | 测试 |", report)
 
         # Aliases, client terms and hard-fact formats reach retrieval, research and checking.
         self.assertIn("CNC core", kb_evidence.translate_bilingual_query(self.vault, "Ceramic Nozzle Core wear"))

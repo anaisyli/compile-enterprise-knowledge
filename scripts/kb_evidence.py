@@ -15,7 +15,7 @@ from typing import Any
 from kb_index import (CLIENT_NOTES, classify_query_subsections, extract_models, get_evidence, index_info,
                       is_unresolved_client_note, norm_model, search_evidence)
 from kb_vectors import search_vectors
-from sections import load_dictionary
+from sections import heading_key, load_dictionary, parse_tags
 
 
 GUARDS_PATH = Path("05_数据与审核/70_构建状态/writing-guards.json")
@@ -715,6 +715,9 @@ def retrieve_for_questions(
 
     corrections = load_client_corrections(vault)
     guards = load_writing_guards(vault)
+    dictionary = load_dictionary(vault)
+    noise_keys = {(where, key) for where in ("headings", "titles")
+                  for key, tags in (dictionary.get(where) or {}).items() if parse_tags(tags) == []}
     confirmed_aliases = load_confirmed_model_aliases(vault)
     q_results: list[dict[str, Any]] = []
     audit_rejected: list[dict[str, Any]] = []
@@ -762,6 +765,11 @@ def retrieve_for_questions(
                       or scope_hint in str(ev.get("section", "")).casefold()]
             if scoped:
                 candidates = scoped
+
+        # Navigation the 客户词典 marks as noise (页脚、"Skip to content"…) is never material.
+        if noise_keys:
+            candidates = [ev for ev in candidates if ev.get("layer") != "原文" or heading_key(
+                str(ev.get("title") or ""), str(ev.get("parent_section") or ""), str(ev.get("section") or "")) not in noise_keys]
 
         # Strict model discipline: when explicit model/SKU is requested, never borrow a different model.
         if explicit_models:

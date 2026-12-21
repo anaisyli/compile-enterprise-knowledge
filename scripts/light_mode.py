@@ -28,6 +28,9 @@ from typing import Any
 
 import kb_index
 import kb_lookup
+import kb_tables
+import page_audit
+import source_ledger
 from sections import classify as classify_subsections, load_dictionary, load_sections, not_applicable
 
 
@@ -39,7 +42,7 @@ LIGHT_NOTICE = (
     "写作时按问题直取；正式知识层仅保留高复用纯业务干货页与原件地图，不再要求把全部原文段重抄进整理页。\n\n"
 )
 META_INSTRUCTION_RE = re.compile(r"kb_lookup\.py|knowledge-index\.sqlite|本页不收录全量\s*SKU", re.I)
-ALLOWED_SYSTEM_H2 = {"来源", "主要来源", "另见", "需核实", "公开表达限制", "使用限制", "通用口径与边界"}
+ALLOWED_SYSTEM_H2 = {"来源", "主要来源", "另见", "需核实", "公开表达限制", "使用限制", "通用口径与边界", "客户确认口径"}
 MODULE_TO_SECTION_KEY = {
     "10_公司概述": "company",
     "20_产品介绍": "product",
@@ -64,8 +67,24 @@ def _enable_light_config(vault: Path) -> Path:
     return cfg_path
 
 
-def _refresh_light_coverage_report(vault: Path) -> bool:
-    """Rebuild 01_知识库覆盖与缺口.md from live curated pages + v3 index subsection tags."""
+def _refresh_light_coverage_report(vault: Path, audits: list[page_audit.PageAudit] | None = None,
+                                   ledger: dict[str, Any] | None = None) -> bool:
+    """Rebuild 01_知识库覆盖与缺口.md from what the pages really say + v3 index subsection tags."""
+    if audits is None:
+        audits = page_audit.audit_vault(vault)
+    covering: dict[tuple[str, str], list[str]] = {}
+    written_only: dict[tuple[str, str], list[str]] = {}
+    for audit in audits:
+        if audit.empty:
+            continue
+        rel_parts = audit.path.relative_to(vault / CUSTOMER_DIR).parts
+        if len(rel_parts) < 2:
+            continue
+        for sec in audit.sections:
+            target = covering if sec.covers else written_only
+            names = target.setdefault((rel_parts[0], sec.h2), [])
+            if audit.path.stem not in names:
+                names.append(audit.path.stem)
     cov_path = vault / COVERAGE_REL
     cov_path.parent.mkdir(parents=True, exist_ok=True)
     cfg_path = vault / CONFIG_REL
@@ -82,7 +101,7 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
     if cur_root.is_dir():
         for md in sorted(cur_root.rglob("*.md")):
             parts = md.relative_to(cur_root).parts
-            if len(parts) < 2:
+            if len(parts) < 2 or not md.stat().st_size:
                 continue
             mod = parts[0]
             rel_no_ext = md.relative_to(vault).with_suffix("").as_posix()
@@ -102,6 +121,7 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
     mod_docs_valid: dict[str, int] = {}
     sub_ev_ids: dict[tuple[str, str], set[str]] = {}
     sub_doc_ids: dict[tuple[str, str], set[str]] = {}
+    sub_texts: dict[tuple[str, str], set[str]] = {}
     if (vault / kb_index.INDEX).is_file():
         conn = sqlite3.connect(kb_index.local_copy(vault))
         try:
@@ -112,13 +132,14 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
                 mod_docs_total[m_top] = mod_docs_total.get(m_top, 0) + 1
                 if status == "有效":
                     mod_docs_valid[m_top] = mod_docs_valid.get(m_top, 0) + 1
-            for mk, sub, eid, doc_id in conn.execute(
-                "select s.module_key, s.subsection, e.evidence_id, e.doc_id from evidence_subsections s "
+            for mk, sub, eid, doc_id, text in conn.execute(
+                "select s.module_key, s.subsection, e.evidence_id, e.doc_id, e.exact_text from evidence_subsections s "
                 "join evidence e on e.evidence_id = s.evidence_id where e.layer = '原文' and e.status = '有效'"
             ).fetchall():
                 key = (mk, sub)
                 sub_ev_ids.setdefault(key, set()).add(eid)
                 sub_doc_ids.setdefault(key, set()).add(doc_id)
+                sub_texts.setdefault(key, set()).add(re.sub(r"\s+", " ", str(text or "")).strip().casefold())
             faq_marker_re = re.compile(r"faq|常见问题|问答|q&a", re.I)
             # With a 客户词典 every heading is already tagged across modules at index time.
             cross_rows = [] if dictionary else conn.execute(
@@ -141,12 +162,13 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
                         key = (mk, sub_name)
                         sub_ev_ids.setdefault(key, set()).add(eid)
                         sub_doc_ids.setdefault(key, set()).add(doc_id)
+                        sub_texts.setdefault(key, set()).add(eid)
         except sqlite3.OperationalError:
             pass
         finally:
             conn.close()
 
-    status_counts = {"有": 0, "已入索引（可直取）": 0, "薄弱（已入索引）": 0, "缺": 0, "不适用": 0}
+    status_counts = {"有": 0, "待整理": 0, "薄弱": 0, "缺": 0, "不适用": 0}
     module_blocks: list[str] = []
     for mod_folder, sec_key in MODULE_TO_SECTION_KEY.items():
         pages = curated_pages.get(mod_folder, [])
@@ -162,35 +184,30 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
         ]
         for sec in sec_rules.get(sec_key, []):
             name = sec["name"]
-            ev_n = len(sub_ev_ids.get((sec_key, name), set()))
+            ev_n = len(sub_texts.get((sec_key, name), set()))  # Identical passages count once.
             doc_n = len(sub_doc_ids.get((sec_key, name), set()))
-            matched_pages = curated_h2_pages.get((mod_folder, name), [])
-            in_curated = bool(matched_pages)
+            matched_pages = covering.get((mod_folder, name), [])
+            hollow = written_only.get((mod_folder, name), [])
+            idx_col = f"{ev_n} 段（{doc_n} 份）" if ev_n else "0 段"
             if (sec_key, name) in skipped_subs:
                 curated_col = "、".join(matched_pages[:2]) if matched_pages else "—"
-                idx_col = f"{ev_n} 条（{doc_n} 份）" if ev_n else "0 条"
                 st = "不适用"
                 how = skipped_subs[(sec_key, name)] or "客户词典标为不适用"
-            elif in_curated:
+            elif matched_pages:
                 curated_col = "已整理（" + "、".join(matched_pages[:2]) + ("等" if len(matched_pages) > 2 else "") + "）"
-                idx_col = f"{ev_n} 条（{doc_n} 份）" if ev_n else "散见于其他源文档"
                 st = "有"
                 how = ""
-            elif ev_n == 0:
-                curated_col = "未单写"
-                idx_col = "0 条"
-                st = "缺"
-                how = sec.get("how", "")
-            elif ev_n < 3 or doc_n <= 1:
-                curated_col = "未单写"
-                idx_col = f"{ev_n} 条（{doc_n} 份）"
-                st = "薄弱（已入索引）"
-                how = sec.get("how", "")
             else:
-                curated_col = "未单写"
-                idx_col = f"{ev_n} 条（{doc_n} 份）"
-                st = "已入索引（可直取）"
-                how = "写作时从索引按问题直取"
+                curated_col = ("写了但无实际内容（" + "、".join(hollow[:2]) + "：只有否定句或没有出处）") if hollow else "未写"
+                if ev_n >= 3 and doc_n >= 2:
+                    st = "待整理"
+                    how = "原文里已有，整理进正式页；写作时也可按问题从原文直取"
+                elif ev_n:
+                    st = "薄弱"
+                    how = sec.get("how", "")
+                else:
+                    st = "缺"
+                    how = sec.get("how", "")
             status_counts[st] = status_counts.get(st, 0) + 1
             block.append(f"| {name} | {curated_col} | {idx_col} | {st} | {how} |")
         if mod_folder == "20_产品介绍":
@@ -206,7 +223,8 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
                 ])
                 for rel, stem in cat_pages:
                     h2s = page_h2_map.get(rel, set())
-                    cells = ["有" if sub in h2s else "—" for sub in prod_subs]
+                    stem = Path(rel).name
+                    cells = ["有" if stem in covering.get(("20_产品介绍", sub), []) else ("空" if sub in h2s else "—") for sub in prod_subs]
                     has_map = "有" if any("原件地图" in h for h in h2s) else "—"
                     block.append(f"| [[{rel}|{stem}]] | " + " | ".join(cells) + f" | {has_map} |")
         block.append("")
@@ -220,8 +238,11 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
         f"更新于 {datetime.now():%Y-%m-%d %H:%M}。",
         "",
         f"小板块状态：{summary}。",
-        "“有”= 正式知识页已写该标准小项；“已入索引（可直取）”= 源资料已有足够内容并已入检索索引，轻量正式页未重复抄写，写作时按问题直取；"
-        "“薄弱（已入索引）”= 源资料少于 3 条或仅 1 份来源；“缺”= 正式页与源资料均无该小项。小项分类按本库《客户词典》（[[05_数据与审核/20_知识库覆盖与缺口/02_客户词典|客户词典]]）给标题归类，分错了改词典答案后重跑 `kb_dictionary.py apply`；还没有词典时只用通用兜底词，结果仅供参考。",
+        *([f"原文去向：全库 {ledger['passages']} 段，" + "，".join(f"{k} {v}" for k, v in ledger['totals'].items() if v)
+           + (f"；可找回自测 {ledger['self_test']['found']}/{ledger['self_test']['sections']} 节" if ledger.get('self_test', {}).get('ran') else "")
+           + "。明细见 [[05_数据与审核/20_知识库覆盖与缺口/03_原文去向与自测|原文去向与自测]]。"] if ledger else []),
+        "“有”= 正式页在这个小项下写了带出处的实际内容（只写“没有/不得”、没有出处的不算）；“待整理”= 正式页没写，但原文里已有 3 段以上、来自 2 份以上资料；"
+        "“薄弱”= 原文里只有零星内容；“缺”= 正式页和原文都没有；“不适用”= 客户词典标明这个客户没有这一项。原文段数相同文字只算一次。小项分类按本库《客户词典》（[[05_数据与审核/20_知识库覆盖与缺口/02_客户词典|客户词典]]）给标题归类，分错了改词典答案后重跑 `kb_dictionary.py apply`；还没有词典时只用通用兜底词，结果仅供参考。",
         "",
         LIGHT_NOTICE.strip(),
         "",
@@ -288,14 +309,60 @@ def _audit_curated_pages(vault: Path) -> tuple[list[str], list[str]]:
     return errors, warnings
 
 
+MAX_MODEL_CHARS = 4000
+
+
+def _audit_page_content(vault: Path, audits: list[page_audit.PageAudit]) -> tuple[list[str], list[str]]:
+    """What the model wrote: citations, numbers that match the source, no hollow sections."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    for audit in audits:
+        rel = audit.path.relative_to(vault / CUSTOMER_DIR).as_posix()
+        if audit.empty:
+            errors.append(f"{rel} 是空文件，删掉或写上内容")
+            continue
+        for sec in audit.sections:
+            bad = [(f.text[:40], m) for f in sec.facts for m in f.mismatches]
+            for text, token in bad[:5]:
+                errors.append(f"{rel}「{sec.h2}」：“{token}”在所引原文里找不到（{text}…），按原文改正或换出处")
+            uncited = [f.text for f in sec.facts if not f.cited]
+            if uncited:
+                warnings.append(f"{rel}「{sec.h2}」有 {len(uncited)} 行没有出处（如：{uncited[0][:40]}…），每条事实要链到原文小节")
+            if sec.facts and not sec.program and all(f.negative for f in sec.facts) and sec.h2 not in page_audit.UNCHECKED_H2:
+                warnings.append(f"{rel}「{sec.h2}」只写了“没有/不得”，缺口页按没写算；限制写进“需核实”或“公开表达限制”")
+        if audit.model_chars > MAX_MODEL_CHARS:
+            warnings.append(f"{rel} 模型写的正文约 {audit.model_chars} 字，超过 {MAX_MODEL_CHARS} 字；只留高复用结论，细节留在原文")
+        if not any(s.covers for s in audit.sections):
+            warnings.append(f"{rel} 没有一节带出处的实际内容，只有导航或空话")
+        h2_counts: dict[str, int] = {}
+        for sec in audit.sections:
+            h2_counts[sec.h2] = h2_counts.get(sec.h2, 0) + 1
+        if h2_counts.get("参数", 0) > 1:
+            warnings.append(f"{rel} 有两个“参数”节：参数表由程序生成，不要再手写")
+        if audit.links_to_superseded:
+            warnings.append(f"{rel} 链接了已被替代的文档：{'、'.join(audit.links_to_superseded[:3])}，改链到新版本")
+    return errors, warnings
+
+
 def finalize(vault: Path, *, strict: bool = False) -> dict[str, Any]:
     vault = vault.resolve()
     cfg_path = _enable_light_config(vault)
+    kb_index.build(vault)
+    tables = kb_tables.generate(vault)  # Program-written 参数 / 客户确认口径 blocks first, from the fresh index.
     errors, warnings = _audit_curated_pages(vault)
+    replaced = source_ledger.superseded_docs(vault)
+    audits = page_audit.audit_vault(vault, replaced)
+    page_errors, page_warnings = _audit_page_content(vault, audits)
+    errors += page_errors
+    warnings += page_warnings
 
-    # Always rebuild index LAST after config and pages are settled, then refresh live coverage report.
+    # Always rebuild index LAST after config and pages are settled, then refresh ledger and coverage report.
     idx_build = kb_index.build(vault)
-    cov_updated = _refresh_light_coverage_report(vault)
+    audits = page_audit.audit_vault(vault, replaced)
+    ledger = source_ledger.build(vault, audits=audits)
+    if ledger["totals"].get("未归类"):
+        warnings.append(f"{ledger['totals']['未归类']} 段原文没有去处（多为客户词典没判过的新标题），运行 kb_dictionary.py draft 补判")
+    cov_updated = _refresh_light_coverage_report(vault, audits, ledger)
     cat_path = kb_lookup.write_catalog(vault)
     idx_check = kb_index.index_info(vault, verify_sources=True)
     if idx_check.get("needs_rebuild"):
@@ -325,6 +392,9 @@ def finalize(vault: Path, *, strict: bool = False) -> dict[str, Any]:
             "needs_rebuild": idx_check.get("needs_rebuild"),
         },
         "default_source_evidence_enabled": bool(probe.get("source_evidence_enabled")),
+        "program_tables": tables,
+        "ledger": {"passages": ledger["passages"], "totals": ledger["totals"],
+                   "self_test": {k: ledger["self_test"].get(k) for k in ("sections", "found")}},
         "errors": errors,
         "warnings": warnings,
     }
