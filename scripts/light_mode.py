@@ -224,7 +224,7 @@ def _refresh_light_coverage_report(vault: Path, audits: list[page_audit.PageAudi
                     stem = Path(rel).name
                     cells = ["有" if stem in covering.get(("20_产品介绍", sub), []) else ("空" if sub in h2s else "—") for sub in prod_subs]
                     has_map = "有" if any("原件地图" in h for h in h2s) else "—"
-                    block.append(f"| [[{rel}|{stem}]] | " + " | ".join(cells) + f" | {has_map} |")
+                    block.append(f"| [[{rel}\\|{stem}]] | " + " | ".join(cells) + f" | {has_map} |")
         block.append("")
         module_blocks.extend(block)
 

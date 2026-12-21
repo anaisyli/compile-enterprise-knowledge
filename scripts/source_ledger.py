@@ -201,7 +201,7 @@ def render(result: dict[str, Any]) -> str:
             lines += ["找不回的节（多半是标题太笼统或只有一种语言；补客户词典的别名，或把内容写进正式页）：", "",
                       "| 文档 | 节 | 试搜用的问题 |", "| --- | --- | --- |"]
             for m in test["missed"][:200]:
-                lines.append(f"| {m['title']} | [[{str(m['path'])[:-3]}#{m['section'].split(' > ')[0]}|{m['section']}]] | {m['question']} |")
+                lines.append(f"| {m['title']} | [[{str(m['path'])[:-3]}#{m['section'].split(' > ')[0]}\\|{m['section']}]] | {m['question']} |")
             if len(test["missed"]) > 200:
                 lines.append(f"| …… | 另有 {len(test['missed']) - 200} 节 | 见 source-ledger.json |")
             lines.append("")

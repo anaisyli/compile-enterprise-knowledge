@@ -782,7 +782,7 @@ YFD71F 扭矩曲线最高值 420 Nm ⚠。
         self.assertIn("| 产品问题 | 已整理（FAQ-常见问题） | 0 段 | 有 |", cov)
         # Per-category product breakdown table exists.
         self.assertIn("### 分产品大类覆盖情况", cov)
-        self.assertIn("| [[03_正式知识/10_客户知识/20_产品介绍/传动齿轮|传动齿轮]] | 有 | — | 有 | — | 有 |", cov)
+        self.assertIn("| [[03_正式知识/10_客户知识/20_产品介绍/传动齿轮\\|传动齿轮]] | 有 | — | 有 | — | 有 |", cov)
 
 
 if __name__ == "__main__":

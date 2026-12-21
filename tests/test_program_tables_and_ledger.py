@@ -53,6 +53,18 @@ class TestSection10ProgramTablesAuditLedger(unittest.TestCase):
         self.assertEqual(len(rows), 3)
         self.assertEqual(rows[1]["SN"], "C102")
 
+        # Inline multi-key OCR lines (e.g. `SN: D001 Size: 20W*49L` on one line) split into separate columns.
+        inline_text = "\n".join([
+            "SN: D001 Size: 20W*49L", "Name: 25Bracket Material: PP/PVDF", "",
+            "SN: D002 Size: 15W*49L", "Name: 22Bracket Material: PP", "",
+            "SN: D003 Size: 20W*55L", "Name: 30Bracket Material: PEEK",
+        ])
+        icols, irows = kb_tables.parse_cards(inline_text)
+        self.assertEqual(icols, ["SN", "Size", "Name", "Material"])
+        self.assertEqual(irows[0]["SN"], "D001")
+        self.assertEqual(irows[0]["Size"], "20W*49L")
+        self.assertEqual(irows[0]["Material"], "PP/PVDF")
+
         # Prose paragraphs with long values must not be turned into a card table.
         prose_text = "\n".join([
             "优势: 这是一段非常长的营销描述文本，用来说明产品在高温强酸强碱环境下具有极佳的稳定性与使用寿命。",
@@ -146,10 +158,11 @@ class TestSection10ProgramTablesAuditLedger(unittest.TestCase):
         self.assertIn("P-006-CUS-001", cat_text)
         self.assertNotIn("P-006-CUS-004", cat_text)
 
-        # Merged 型号总表 (1 row for GHK-Cu with both PEP-881 & PEP-882 and CAS 49557-75-7) + Z999 confirmation on 产品-总览
+        # Merged 型号总表 (1 row for GHK-Cu with both PEP-881 & PEP-882 and CAS 49557-75-7) + escaped \| wikilinks
         self.assertIn("**型号总表**", ov_text)
         self.assertIn("PEP-881、PEP-882", ov_text)
         self.assertIn("49557-75-7", ov_text)
+        self.assertIn("\\|GHK-Cu – SiteA]]", ov_text)
         self.assertIn("P-006-CUS-002", ov_text)
 
         # General confirmation without model landed on 公司-速查卡

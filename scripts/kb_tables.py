@@ -37,6 +37,10 @@ MAX_ROWS = 400
 MIN_TABLE_ROWS = 4
 MIN_CARDS = 3
 KEY_LINE_RE = re.compile(r"^([A-Za-z\u4e00-\u9fff][A-Za-z0-9 \u4e00-\u9fff/()（）.#&+-]{0,24}?)\s*[:：]\s*(.*)$")
+INLINE_KEY_RE = re.compile(
+    r"\s+(?=(?:SN|Name|Size|Material|Specification|Features|Hardness|Color|Surface|Heat\s+resistance|Radial\s+runout)\s*[:：])",
+    re.I,
+)
 
 
 def _clean_line(line: str) -> str:
@@ -57,15 +61,19 @@ def parse_cards(text: str) -> tuple[list[str], list[dict[str, str]]]:
     """Repeated “Key: Value” cards in one passage -> (columns, rows); ([], []) when there are none."""
     pairs: list[tuple[str, str] | None] = []
     for raw in text.splitlines():
-        line = _clean_line(raw)
-        if not line:
+        cleaned = _clean_line(raw)
+        if not cleaned:
             pairs.append(None)
             continue
-        m = KEY_LINE_RE.match(line)
-        if m and not re.match(r"https?$", m.group(1), re.I):
-            pairs.append((m.group(1).strip(), m.group(2).strip()))
-        else:
-            pairs.append(("", line))
+        for line in INLINE_KEY_RE.split(cleaned):
+            line = line.strip()
+            if not line:
+                continue
+            m = KEY_LINE_RE.match(line)
+            if m and not re.match(r"https?$", m.group(1), re.I):
+                pairs.append((m.group(1).strip(), m.group(2).strip()))
+            else:
+                pairs.append(("", line))
     counts: dict[str, int] = {}
     for p in pairs:
         if p and p[0]:
@@ -221,7 +229,7 @@ def build_parameter_block(page_text: str, src: SourceIndex, dictionary: dict[str
         row = summary.setdefault(key, {"name": name, "codes": [], "facts": [], "links": []})
         row["codes"] = list(dict.fromkeys([*row["codes"], *codes]))
         row["facts"] = list(dict.fromkeys([*row["facts"], *facts]))
-        link = f"[[{doc.get('path')}{'#' + _anchor(anchor) if anchor else ''}|{_cell(doc.get('title', ''))}]]"
+        link = f"[[{doc.get('path')}{'#' + _anchor(anchor) if anchor else ''}\\|{_cell(doc.get('title', ''))}]]"
         if link not in row["links"]:
             row["links"].append(link)
         used.update(p["evidence_id"] for p in [*(main if main is not passages else []), *fact_passages])
