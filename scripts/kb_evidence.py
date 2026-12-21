@@ -316,7 +316,9 @@ def evaluate_evidence(
     Returns (allowed, status_label, superseded_ids_or_reasons).
     """
     status = str(ev.get("status") or "").strip()
-    if status not in VALID_SOURCE_STATUSES or status in BLOCKED_STATUSES:
+    layer = str(ev.get("layer") or "").strip()
+    allowed_statuses = VALID_SOURCE_STATUSES | ({"待抽检"} if layer in {"外部公共知识", "外部证据"} else set())
+    if status not in allowed_statuses or status in BLOCKED_STATUSES:
         return False, f"不可引用（状态：{status or '未知'}）", [f"status:{status}"]
 
     exact = str(ev.get("exact_text") or "")

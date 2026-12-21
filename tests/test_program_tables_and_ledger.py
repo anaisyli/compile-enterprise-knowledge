@@ -320,6 +320,29 @@ class TestSection10ProgramTablesAuditLedger(unittest.TestCase):
         self.assertIn("| 客户案例 | 未写 | 1 段（1 份） | 薄弱 |", cov)
         self.assertNotIn("空文件", cov)
 
+    def test_06_external_pending_spotcheck_reusable_and_ledger_escapes_title_pipe(self) -> None:
+        vault = self.root / "ext_pipe_vault"
+        _write_md(
+            vault, "02_源资料/10_净化原文/伞齿轮.md",
+            {"doc_id": '"DOC-PIPE"', "title": '"伞齿轮-18T | Angle-Drive Bevel Gear"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"', "module": '"20_产品介绍"'},
+            "# 伞齿轮-18T | Angle-Drive Bevel Gear\n\n## 产品介绍\n\nSUS316 伞齿轮。\n",
+        )
+        _write_md(
+            vault, "03_正式知识/20_外部公共知识/50_行业知识与洞察/外部-浮球开关触点与液位动作逻辑.md",
+            {"doc_id": '"EXT-FLOAT"', "title": '"外部-浮球开关触点与液位动作逻辑"', "visibility": '"public"', "uses": '["article"]', "status": '"待抽检"', "module": '"50_行业知识与洞察"'},
+            "# 外部-浮球开关触点与液位动作逻辑\n\n## 触点动作逻辑\n\n干簧管常开与常闭触点随浮球液位升降切换状态。\n",
+        )
+        kb_index.build(vault)
+        pack = kb_lookup.pack(
+            vault, [], [], None, False, True, brief=False, source_evidence=True,
+            questions=[{"question_id": "Q1", "question": "浮球开关常开常闭触点液位动作逻辑是什么？", "subject": "浮球开关"}],
+        )
+        self.assertTrue(any(f.get("doc_id") == "EXT-FLOAT" and f.get("layer") == "外部公共知识" for f in pack["facts"]))
+
+        ledger = source_ledger.build(vault, self_test=False)
+        report = source_ledger.render(ledger)
+        self.assertIn("| 伞齿轮-18T ／ Angle-Drive Bevel Gear |", report)
+
 
 if __name__ == "__main__":
     unittest.main()

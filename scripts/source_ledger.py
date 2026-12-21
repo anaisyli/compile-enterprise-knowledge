@@ -177,6 +177,10 @@ def self_check(vault: Path, items: list[dict[str, Any]], dictionary: dict[str, A
     return {"ran": True, "sections": len(items), "found": found, "missed": missed}
 
 
+def _cell(text: Any) -> str:
+    return str(text or "").replace("|", "／").replace("\n", " ").strip()
+
+
 def render(result: dict[str, Any]) -> str:
     t = result["totals"]
     test = result["self_test"]
@@ -201,7 +205,8 @@ def render(result: dict[str, Any]) -> str:
             lines += ["找不回的节（多半是标题太笼统或只有一种语言；补客户词典的别名，或把内容写进正式页）：", "",
                       "| 文档 | 节 | 试搜用的问题 |", "| --- | --- | --- |"]
             for m in test["missed"][:200]:
-                lines.append(f"| {m['title']} | [[{str(m['path'])[:-3]}#{m['section'].split(' > ')[0]}\\|{m['section']}]] | {m['question']} |")
+                sec_anchor = m["section"].split(" > ")[0].replace("|", " ").strip()
+                lines.append(f"| {_cell(m['title'])} | [[{str(m['path'])[:-3]}#{sec_anchor}\\|{_cell(m['section'])}]] | {_cell(m['question'])} |")
             if len(test["missed"]) > 200:
                 lines.append(f"| …… | 另有 {len(test['missed']) - 200} 节 | 见 source-ledger.json |")
             lines.append("")
@@ -211,5 +216,5 @@ def render(result: dict[str, Any]) -> str:
         lines += ["## 未归类的标题", "", *[f"- {h or '（无标题）'}：{n} 段" for h, n in result["unsorted_headings"]], ""]
     lines += ["## 按文档", "", "| 文档 | " + " | ".join(DESTINATIONS) + " |", "| --- | " + " | ".join("---:" for _ in DESTINATIONS) + " |"]
     for doc in result["documents"]:
-        lines.append(f"| {doc['title']} | " + " | ".join(str(doc[d]) for d in DESTINATIONS) + " |")
+        lines.append(f"| {_cell(doc['title'])} | " + " | ".join(str(doc[d]) for d in DESTINATIONS) + " |")
     return "\n".join(lines).rstrip() + "\n"
