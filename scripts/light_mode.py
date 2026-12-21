@@ -165,7 +165,7 @@ def _refresh_light_coverage_report(vault: Path, audits: list[page_audit.PageAudi
         finally:
             conn.close()
 
-    status_counts = {"有": 0, "可检索（未进正式页）": 0, "薄弱": 0, "缺": 0, "不适用": 0}
+    status_counts = {"有": 0, "待整理": 0, "薄弱": 0, "缺": 0, "不适用": 0}
     module_blocks: list[str] = []
     for mod_folder, sec_key in MODULE_TO_SECTION_KEY.items():
         pages = curated_pages.get(mod_folder, [])
@@ -198,8 +198,8 @@ def _refresh_light_coverage_report(vault: Path, audits: list[page_audit.PageAudi
             else:
                 curated_col = ("写了但无实际内容（" + "、".join(hollow[:2]) + "：只有否定句或没有出处）") if hollow else "未写"
                 if ev_n >= 3 and doc_n >= 2:
-                    st = "可检索（未进正式页）"
-                    how = "写作时按问题从原文直取；高频使用时再按需补进正式页"
+                    st = "待整理"
+                    how = "原文里已有，下次整理时写进正式页（带出处）；整理前写作时也能按问题从原文直取"
                 elif ev_n:
                     st = "薄弱"
                     how = sec.get("how", "")
@@ -239,7 +239,7 @@ def _refresh_light_coverage_report(vault: Path, audits: list[page_audit.PageAudi
         *([f"原文去向：全库 {ledger['passages']} 段，" + "，".join(f"{k} {v}" for k, v in ledger['totals'].items() if v)
            + (f"；可找回自测 {ledger['self_test']['found']}/{ledger['self_test']['sections']} 节" if ledger.get('self_test', {}).get('ran') else "")
            + "。明细见 [[05_数据与审核/20_知识库覆盖与缺口/03_原文去向与自测|原文去向与自测]]。"] if ledger else []),
-        "“有”= 正式页在这个小项下写了带出处的实际内容（只写“没有/不得”、没有出处的不算）；“可检索（未进正式页）”= 正式页未单写，但原文里已有 3 段以上、来自 2 份以上资料，写作时按问题直取；"
+        "“有”= 正式页在这个小项下写了带出处的实际内容（只写“没有/不得”、没有出处的不算）；“待整理”= 正式页还没写，但原文里已有 3 段以上、来自 2 份以上资料，下次整理时补进正式页（整理前写作也能按问题直取）；"
         "“薄弱”= 原文里只有零星内容；“缺”= 正式页和原文都没有；“不适用”= 客户词典标明这个客户没有这一项。原文段数相同文字只算一次。小项分类按本库《客户词典》（[[05_数据与审核/20_知识库覆盖与缺口/02_客户词典|客户词典]]）给标题归类，分错了改词典答案后重跑 `kb_dictionary.py apply`；还没有词典时只用通用兜底词，结果仅供参考。",
         "",
         LIGHT_NOTICE.strip(),
