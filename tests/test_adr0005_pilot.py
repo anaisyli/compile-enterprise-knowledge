@@ -736,6 +736,48 @@ YFD71F 扭矩曲线最高值 420 Nm ⚠。
         )
         self.assertTrue(any("资质认证" in (f.get("subsections") or []) for f in res["facts"]))
 
+    def test_27_light_coverage_report_cross_module_and_per_category_table(self) -> None:
+        import light_mode
+
+        vault = self.root / "cov_vault"
+        _write_md(
+            vault,
+            "02_源资料/10_净化原文/产品画册/画册.md",
+            {"doc_id": '"DOC-CAT"', "title": '"产品画册"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"', "module": '"20_产品介绍"'},
+            "# 产品画册\n\n## 公司简介\n\n启星源专注于湿制程设备配件。\n\n## 齿轮规格\n\nPin Gear PVDF。\n",
+        )
+        _write_md(
+            vault,
+            "03_正式知识/10_客户知识/20_产品介绍/产品-总览.md",
+            {"doc_id": '"KNOW-OV"', "title": '"产品-总览"', "status": '"有效"', "module": '"20_产品介绍"'},
+            "# 产品-总览\n\n## 产品介绍\n\n| 中文 | 英文 |\n| --- | --- |\n| 传动齿轮 | Transmission Gears |\n",
+        )
+        _write_md(
+            vault,
+            "03_正式知识/10_客户知识/20_产品介绍/传动齿轮.md",
+            {"doc_id": '"KNOW-GEAR"', "title": '"传动齿轮"', "status": '"有效"', "module": '"20_产品介绍"'},
+            "# 传动齿轮\n\n## 产品介绍\n\nPVDF 齿轮。\n\n## 参数\n\n耐酸碱。\n\n## 本类原件地图\n\n- [[02_源资料/10_净化原文/产品画册/画册|画册]]\n",
+        )
+        _write_md(
+            vault,
+            "03_正式知识/10_客户知识/60_FAQ/FAQ-常见问题.md",
+            {"doc_id": '"KNOW-FAQ"', "title": '"FAQ-常见问题"', "status": '"有效"', "module": '"60_FAQ"'},
+            "# FAQ-常见问题\n\n## 产品问题\n\n常见材质为 PVDF 与 PP。\n",
+        )
+        r = light_mode.finalize(vault, strict=True)
+        self.assertTrue(r["ok"], r)
+        cov = (vault / "05_数据与审核/20_知识库覆盖与缺口/01_知识库覆盖与缺口.md").read_text(encoding="utf-8")
+        # No textile-specific boilerplate.
+        self.assertNotIn("从纱线到成衣", cov)
+        self.assertNotIn("从面料、工艺", cov)
+        # Cross-module `## 公司简介` inside a `20_产品介绍` file is counted under `公司介绍`.
+        self.assertRegex(cov, r"\| 公司介绍 \| 未单写 \| [1-9]\d* 条（1 份） \|")
+        # FAQ curated page shows `已整理（FAQ-常见问题）` rather than contradictory `0 条 | 0 份 | 有`.
+        self.assertIn("| 产品问题 | 已整理（FAQ-常见问题） | 散见于其他源文档 | 有 |", cov)
+        # Per-category product breakdown table exists.
+        self.assertIn("### 分产品大类覆盖情况", cov)
+        self.assertIn("| [[03_正式知识/10_客户知识/20_产品介绍/传动齿轮|传动齿轮]] | 有 | — | 有 | — | 有 |", cov)
+
 
 if __name__ == "__main__":
     unittest.main()

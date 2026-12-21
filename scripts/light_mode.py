@@ -28,7 +28,7 @@ from typing import Any
 
 import kb_index
 import kb_lookup
-from sections import load_sections
+from sections import classify as classify_subsections, load_sections
 
 
 CONFIG_REL = Path("05_数据与审核/70_构建状态/kb-config.json")
@@ -72,10 +72,11 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
     cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
     sec_rules = load_sections(cfg)
 
-    # Scan live curated pages and their H2 headings per module.
+    # Scan live curated pages and their H2 headings per module & per page.
     cur_root = vault / CUSTOMER_DIR
     curated_pages: dict[str, list[tuple[str, str]]] = {}
-    curated_h2: dict[str, set[str]] = {}
+    curated_h2_pages: dict[tuple[str, str], list[str]] = {}
+    page_h2_map: dict[str, set[str]] = {}
     if cur_root.is_dir():
         for md in sorted(cur_root.rglob("*.md")):
             parts = md.relative_to(cur_root).parts
@@ -85,14 +86,19 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
             rel_no_ext = md.relative_to(vault).with_suffix("").as_posix()
             curated_pages.setdefault(mod, []).append((rel_no_ext, md.stem))
             txt = md.read_text(encoding="utf-8", errors="replace")
-            for line in txt.splitlines():
-                if line.startswith("## "):
-                    curated_h2.setdefault(mod, set()).add(line[3:].strip())
+            h2s = {line[3:].strip() for line in txt.splitlines() if line.startswith("## ")}
+            page_h2_map[rel_no_ext] = h2s
+            for h in h2s:
+                lst = curated_h2_pages.setdefault((mod, h), [])
+                if md.stem not in lst:
+                    lst.append(md.stem)
 
     # Query v3 index for live source doc counts and per-subsection source evidence stats.
+    # Also scan cross-module source titles/headings so multi-topic files (e.g. company intro inside a
+    # product catalog or FAQ inside a Word doc) are not missed under 10_公司概述 / 60_FAQ.
     mod_docs_total: dict[str, int] = {}
     mod_docs_valid: dict[str, int] = {}
-    sub_ev_count: dict[tuple[str, str], int] = {}
+    sub_ev_ids: dict[tuple[str, str], set[str]] = {}
     sub_doc_ids: dict[tuple[str, str], set[str]] = {}
     if (vault / kb_index.INDEX).is_file():
         conn = sqlite3.connect(kb_index.local_copy(vault))
@@ -104,13 +110,33 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
                 mod_docs_total[m_top] = mod_docs_total.get(m_top, 0) + 1
                 if status == "有效":
                     mod_docs_valid[m_top] = mod_docs_valid.get(m_top, 0) + 1
-            for mk, sub, doc_id in conn.execute(
-                "select s.module_key, s.subsection, e.doc_id from evidence_subsections s "
+            for mk, sub, eid, doc_id in conn.execute(
+                "select s.module_key, s.subsection, e.evidence_id, e.doc_id from evidence_subsections s "
                 "join evidence e on e.evidence_id = s.evidence_id where e.layer = '原文' and e.status = '有效'"
             ).fetchall():
                 key = (mk, sub)
-                sub_ev_count[key] = sub_ev_count.get(key, 0) + 1
+                sub_ev_ids.setdefault(key, set()).add(eid)
                 sub_doc_ids.setdefault(key, set()).add(doc_id)
+            faq_marker_re = re.compile(r"faq|常见问题|问答|q&a", re.I)
+            generic_sec_re = re.compile(r"^(?:第\s*\d+\s*页|正文|overview|intro|page\s*\d+)$", re.I)
+            for eid, doc_id, mod, title, section in conn.execute(
+                "select evidence_id, doc_id, module, title, section from evidence "
+                "where layer = '原文' and status = '有效'"
+            ).fetchall():
+                own_mk = MODULE_TO_SECTION_KEY.get(str(mod or "").split("/")[0], "")
+                sec_clean = str(section or "").strip()
+                heading_blob = sec_clean if (sec_clean and not generic_sec_re.match(sec_clean)) else f"{title or ''} {sec_clean}".strip()
+                if not heading_blob:
+                    continue
+                for mk in ("company", "solution", "case", "industry", "faq"):
+                    if mk == own_mk:
+                        continue
+                    if mk == "faq" and not faq_marker_re.search(f"{title or ''} {sec_clean}"):
+                        continue
+                    for sub_name in classify_subsections(heading_blob, sec_rules.get(mk, [])):
+                        key = (mk, sub_name)
+                        sub_ev_ids.setdefault(key, set()).add(eid)
+                        sub_doc_ids.setdefault(key, set()).add(doc_id)
         except sqlite3.OperationalError:
             pass
         finally:
@@ -120,36 +146,60 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
     module_blocks: list[str] = []
     for mod_folder, sec_key in MODULE_TO_SECTION_KEY.items():
         pages = curated_pages.get(mod_folder, [])
-        h2_set = curated_h2.get(mod_folder, set())
         page_links = "、".join(f"[[{rel}|{stem}]]" for rel, stem in pages) if pages else "无"
         block = [
             f"## {mod_folder}",
             "",
             f"- 整理页：{page_links}",
-            f"- 来源文档：{mod_docs_total.get(mod_folder, 0)} 份，其中有效 {mod_docs_valid.get(mod_folder, 0)} 份",
+            f"- 归入本模块的源文档：{mod_docs_total.get(mod_folder, 0)} 份（有效 {mod_docs_valid.get(mod_folder, 0)} 份；综合文档中的跨模块章节也已计入下表）",
             "",
-            "| 小板块 | 原文证据 | 来源 | 状态 | 怎么补 |",
-            "| --- | ---: | ---: | --- | --- |",
+            "| 小板块 | 正式页 | 原文索引 | 状态 | 说明 / 怎么补 |",
+            "| --- | --- | --- | --- | --- |",
         ]
         for sec in sec_rules.get(sec_key, []):
             name = sec["name"]
-            ev_n = sub_ev_count.get((sec_key, name), 0)
+            ev_n = len(sub_ev_ids.get((sec_key, name), set()))
             doc_n = len(sub_doc_ids.get((sec_key, name), set()))
-            in_curated = name in h2_set
+            matched_pages = curated_h2_pages.get((mod_folder, name), [])
+            in_curated = bool(matched_pages)
             if in_curated:
+                curated_col = "已整理（" + "、".join(matched_pages[:2]) + ("等" if len(matched_pages) > 2 else "") + "）"
+                idx_col = f"{ev_n} 条（{doc_n} 份）" if ev_n else "散见于其他源文档"
                 st = "有"
                 how = ""
             elif ev_n == 0:
+                curated_col = "未单写"
+                idx_col = "0 条"
                 st = "缺"
                 how = sec.get("how", "")
             elif ev_n < 3 or doc_n <= 1:
+                curated_col = "未单写"
+                idx_col = f"{ev_n} 条（{doc_n} 份）"
                 st = "薄弱（已入索引）"
                 how = sec.get("how", "")
             else:
+                curated_col = "未单写"
+                idx_col = f"{ev_n} 条（{doc_n} 份）"
                 st = "已入索引（可直取）"
-                how = "正式页未单写，写作时从索引按问题直取"
+                how = "写作时从索引按问题直取"
             status_counts[st] = status_counts.get(st, 0) + 1
-            block.append(f"| {name} | {ev_n} 条 | {doc_n} 份 | {st} | {how} |")
+            block.append(f"| {name} | {curated_col} | {idx_col} | {st} | {how} |")
+        if mod_folder == "20_产品介绍":
+            cat_pages = [(rel, stem) for rel, stem in pages if stem != "产品-总览"]
+            if cat_pages:
+                prod_subs = [s["name"] for s in sec_rules.get("product", [])]
+                block.extend([
+                    "",
+                    "### 分产品大类覆盖情况",
+                    "",
+                    "| 产品大类页 | " + " | ".join(prod_subs) + " | 原件地图 |",
+                    "| --- | " + " | ".join(":---:" for _ in prod_subs) + " | :---: |",
+                ])
+                for rel, stem in cat_pages:
+                    h2s = page_h2_map.get(rel, set())
+                    cells = ["有" if sub in h2s else "—" for sub in prod_subs]
+                    has_map = "有" if any("原件地图" in h for h in h2s) else "—"
+                    block.append(f"| [[{rel}|{stem}]] | " + " | ".join(cells) + f" | {has_map} |")
         block.append("")
         module_blocks.extend(block)
 
