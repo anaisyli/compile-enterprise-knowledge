@@ -15,6 +15,7 @@ from typing import Any
 from kb_index import (CLIENT_NOTES, classify_query_subsections, extract_models, get_evidence, index_info,
                       is_unresolved_client_note, norm_model, search_evidence)
 from kb_vectors import search_vectors
+from sections import load_dictionary
 
 
 GUARDS_PATH = Path("05_数据与审核/70_构建状态/writing-guards.json")
@@ -470,6 +471,18 @@ def _load_vault_bilingual_groups(vault: Path) -> list[dict[str, list[str]]]:
     return groups
 
 
+def _load_dictionary_alias_groups(vault: Path) -> list[dict[str, list[str]]]:
+    """客户词典 aliases: every name of one product or term, in either language."""
+    groups: list[dict[str, list[str]]] = []
+    for entry in load_dictionary(vault).get("aliases") or []:
+        if isinstance(entry, dict):
+            zh = [str(x).strip() for x in (entry.get("zh") or []) if str(x).strip()]
+            en = [str(x).strip() for x in (entry.get("en") or []) if str(x).strip()]
+            if len(zh) + len(en) >= 2:
+                groups.append({"zh": zh, "en": en})
+    return groups
+
+
 def _load_global_bilingual_groups() -> list[dict[str, list[str]]]:
     global _BILINGUAL_CACHE
     if _BILINGUAL_CACHE is None:
@@ -495,12 +508,22 @@ def translate_bilingual_query(vault: Path, query_text: str) -> str:
     extras: list[str] = []
     seen: set[str] = set()
 
-    def collect(groups: list[dict[str, list[str]]], max_per_group: int) -> None:
+    def collect(groups: list[dict[str, list[str]]], max_per_group: int, same_language: bool = False) -> None:
         for group in groups:
             zh_terms = [str(t) for t in (group.get("zh") or []) if str(t).strip()]
             en_terms = [str(t) for t in (group.get("en") or []) if str(t).strip()]
             zh_hit = any(t.casefold() in low for t in zh_terms)
             en_hit = any(re.search(rf"(?<![a-z0-9]){re.escape(t.casefold())}(?![a-z0-9])", low) for t in en_terms)
+            if same_language and (zh_hit or en_hit):
+                added = 0
+                for t in [*en_terms, *zh_terms]:
+                    if t.casefold() not in low and t.casefold() not in seen:
+                        seen.add(t.casefold())
+                        extras.append(t)
+                        added += 1
+                        if added >= max_per_group:
+                            break
+                continue
             if zh_hit:
                 added = 0
                 for t in en_terms:
@@ -521,6 +544,7 @@ def translate_bilingual_query(vault: Path, query_text: str) -> str:
                             break
 
     # Vault-specific dictionary takes priority, then concise B2B terms (cap at 3 per matched group).
+    collect(_load_dictionary_alias_groups(vault), max_per_group=4, same_language=True)
     collect(_load_vault_bilingual_groups(vault), max_per_group=4)
     collect(_load_global_bilingual_groups(), max_per_group=3)
     return " ".join(extras[:10]).strip()

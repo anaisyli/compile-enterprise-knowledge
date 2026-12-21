@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from kb_common import parse_frontmatter
-from sections import classify as classify_subsections, load_sections
+from sections import classify as classify_subsections, classify_evidence, dictionary_sha, load_dictionary, load_sections
 
 
 LAYERS = [Path("03_正式知识/10_客户知识"), Path("03_正式知识/20_外部公共知识"), Path("02_源资料/10_净化原文"),
@@ -563,7 +563,7 @@ def _load_vault_section_rules(project: Path) -> dict[str, list[dict[str, Any]]]:
             cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             cfg = {}
-    return load_sections(cfg)
+    return load_sections(cfg, load_dictionary(project))
 
 
 def classify_query_subsections(project: Path, query: str) -> list[str]:
@@ -577,20 +577,14 @@ def classify_query_subsections(project: Path, query: str) -> list[str]:
     return hits
 
 
-def _classify_evidence_subsections(ev: dict[str, Any], rules: dict[str, list[dict[str, Any]]]) -> list[tuple[str, str]]:
-    """Assign (module_key, subsection_name) tags to one evidence record using canonical section rules."""
-    mod_key = MODULE_TO_SECTION_KEY.get(str(ev.get("module") or "").split("/")[0], "")
-    blob = f"{ev.get('title', '')} {ev.get('section', '')} {ev.get('exact_text', '')}"
-    found: list[tuple[str, str]] = []
-    if mod_key and mod_key in rules:
-        for name in classify_subsections(blob, rules[mod_key]):
-            found.append((mod_key, name))
-    else:
-        for mk, sec_list in rules.items():
-            for name in classify_subsections(blob, sec_list):
-                if (mk, name) not in found:
-                    found.append((mk, name))
-    return found
+def _classify_evidence_subsections(ev: dict[str, Any], rules: dict[str, list[dict[str, Any]]],
+                                   dictionary: dict[str, Any] | None = None) -> list[tuple[str, str]]:
+    """Assign (module_key, subsection_name) tags to one evidence record from its headings and the 客户词典."""
+    return classify_evidence(
+        module=str(ev.get("module") or ""), title=str(ev.get("title") or ""),
+        parent=str(ev.get("parent_section") or ""), section=str(ev.get("section") or ""),
+        kind=str(ev.get("kind") or ""), rules=rules, dictionary=dictionary,
+    )
 
 
 def build(project: Path) -> dict[str, Any]:
@@ -624,6 +618,7 @@ def build(project: Path) -> dict[str, Any]:
         connection.execute("create virtual table evidence_fts using fts5(evidence_id unindexed, tokens)")
 
         section_rules = _load_vault_section_rules(project)
+        dictionary = load_dictionary(project)
         count = 0
         doc_count = 0
         evidence_count = 0
@@ -649,7 +644,7 @@ def build(project: Path) -> dict[str, Any]:
                     "insert into model_aliases values (?,?,?,?)",
                     (norm_model(raw_code), raw_code, ev["evidence_id"], ev["doc_id"]),
                 )
-            for mk, sub_name in _classify_evidence_subsections(ev, section_rules):
+            for mk, sub_name in _classify_evidence_subsections(ev, section_rules, dictionary):
                 connection.execute(
                     "insert into evidence_subsections values (?,?,?)",
                     (ev["evidence_id"], mk, sub_name),
@@ -715,6 +710,7 @@ def build(project: Path) -> dict[str, Any]:
             "evidence_count": str(evidence_count),
             "checksum": checksum,
             "client_notes_sha256": notes_hash,
+            "dictionary_sha256": dictionary_sha(project),
             "file_hashes": json.dumps(file_hashes, ensure_ascii=False, sort_keys=True),
         }
         connection.executemany("insert or replace into meta values (?,?)", list(meta_rows.items()))
@@ -814,6 +810,9 @@ def index_info(project: Path, *, verify_sources: bool = False) -> dict[str, Any]
             if current_docs != indexed_docs or current_notes_hash != meta.get("client_notes_sha256", ""):
                 result["needs_rebuild"] = True
                 result["reason"] = "来源文件或客户确认记录已变化，需运行 kb_index.py build 重建索引"
+            elif dictionary_sha(project) != meta.get("dictionary_sha256", ""):
+                result["needs_rebuild"] = True
+                result["reason"] = "客户词典已变化，需运行 kb_index.py build 重建索引"
         return result
     except sqlite3.DatabaseError as exc:
         return {"exists": True, "schema_version": 0, "needs_rebuild": True, "reason": f"索引损坏或不可读：{exc}"}

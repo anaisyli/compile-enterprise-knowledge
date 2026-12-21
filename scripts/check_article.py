@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from kb_common import write_text
+from sections import load_dictionary
 
 
 ZONES = (("三、口径避坑", "需核实"), ("原文里搜到的", "未整理"))
@@ -119,6 +120,9 @@ def load_rules(config: dict[str, Any] | None = None, vault: Path | None = None) 
     rules = {kind: list(dict.fromkeys([*table["common"].get(kind, []), *(i for group in industries for i in group.get(kind, [])),
                                        *own.get(kind, [])])) for kind in KINDS}
     if vault:
+        dict_check = load_dictionary(vault).get("check") or {}
+        for kind in KINDS:
+            rules[kind] = list(dict.fromkeys([*rules[kind], *(str(v) for v in dict_check.get(kind) or [] if str(v).strip())]))
         learned = sync_learned_rules(vault, rules, config, body=body)
         rules["units"] = list(dict.fromkeys([*rules["units"], *learned["units"]]))
         rules["codes"] = list(dict.fromkeys([*rules["codes"], *learned["codes"]]))

@@ -161,6 +161,7 @@ description: 编译并维护两层企业 Obsidian 知识库（内置客户授权
 
 8. **写整理页**（统一采用轻量整理模式，规则见 ADR-0005）：
    - 配置里 `build_stage` 是 `"sources_only"` 时不写整理页。用户批准写整理页后改成 `"full"`，在 `stage_authorization` 记下批准的原话和范围，再往下做。
+   - **先编本库《客户词典》（每个知识库一份，不用公共关键词表）**：运行 `python scripts/kb_dictionary.py draft --vault "<知识库>"`，按 `05_数据与审核/70_构建状态/dictionary/README.md` 逐批给去重后的标题归小板块（写 `answer-*.jsonl`，导航/页脚写 noise），并填 `draft.json`（一句话行业、本客户归类词、不适用的小板块及理由、中英别名、客户专属说法、硬事实写法）；再运行 `python scripts/kb_dictionary.py apply --vault "<知识库>"`（逐条检查，写出 `客户词典.json` 与《02_客户词典》，并重建索引）。只看标题，不读全文；以后补资料时 `draft` 只列新标题。索引贴小板块标签、缺口页、写作取料的别名扩展、外部调研的客户专属判断和 `check_article.py` 的硬事实格式都读这份词典。`kb_dictionary.py status` 查还有多少新标题没判。
    - **先用脚本 0 Token 抽全库跨格式小节清单**：运行 `python scripts/build_source_map.py --vault "<知识库>" --outline --output <临时清单.md>`，自动抽出所有 Word / Excel / PPT / PDF 画册 / 官网 / 本地资料的每一个 `## 小节 / 页 / 幻灯片 / Sheet` 的首句摘要与型号。
    - **按「各回各家 + 复杂按大类/话题分页」组织 `03_正式知识/10_客户知识/`**（不强求全量抄书，也绝不把全库链接一股脑塞进《产品-总览》）：
      1. `10_公司概述/公司-速查卡.md`（约 1,500 字内：主体与品牌、业务定位、能力边界、公开限制），文末挂 `## 公司信息原件地图`（可汇集 Word、PPT、官网中的公司简介小节）；
@@ -170,7 +171,7 @@ description: 编译并维护两层企业 Obsidian 知识库（内置客户授权
      1. **严禁内部操作说明**：正式页正文禁止出现 `kb_lookup.py`、`knowledge-index.sqlite`、`本页不收录全量 SKU` 等给 AI 看的操作词；
      2. **二级标题必须严格对齐《知识库覆盖与缺口》标准小项名**：公司页用 `公司介绍 / 发展历程 / 主要业务 / 公司能力 / 公司优势 / 生产设备与工艺 / 质量保证 / 资质认证 / 销售市场`，产品页用 `产品介绍 / 特性和优势 / 参数 / 应用`，方案页用 `应用场景 / 行业解决方案 / 定制服务类型`，FAQ 用 `产品问题 / 定制与打样 / 生产与交期 / 质量与认证 / 包装与运输`，其他用 `服务政策 / 包装运输 / 安装维护 / 资料下载`（有资料的小项才写，缺的小项不写；另允许含 `原件地图` 的导航节及 `来源 / 需核实 / 公开表达限制 / 使用限制 / 通用口径与边界` 系统节）。缺资料的模块直接留空目录，严禁生成“本目录暂无资料”占位页；
      3. **必须以 `python scripts/light_mode.py finalize --vault "<知识库>" --strict` 作为最后一步强制收尾**（自动写 `pilot_source_evidence: true` 与 `curation: {"mode": "light", "ledger": "warn"}`、刷新轻量覆盖报表、最后重建 v3 索引与写作目录、强校验标准二级标题/无操作词/有中英表、并实测默认 `pack` 通过；拿到 `"ok": true` 后才可交付）。
-   - **老库翻新正式知识**：先跑 `build_source_map.py --vault "<知识库>" --outline` 摸清全部 Word/PPT/Excel/画册/官网小节 → 清除旧的空壳 `见原文` 指针页、复读页与占位页 → 按上方结构重写精简干货页并挂好各页 `## 原件地图` → 运行 `python scripts/light_mode.py finalize --vault "<知识库>" --strict` 一键收尾自检 → 再用 2–3 道真实业务题（中文大类 + 精确型号/客户确认）验证默认 `kb_lookup.py pack` 结果干净无杂质后交付。
+   - **老库翻新正式知识**：先按上面编好《客户词典》（老库只补词典时，原文和正式页都不动，`apply` 后重跑 `light_mode.py finalize` 即可刷新缺口页）→ 再跑 `build_source_map.py --vault "<知识库>" --outline` 摸清全部 Word/PPT/Excel/画册/官网小节 → 清除旧的空壳 `见原文` 指针页、复读页与占位页 → 按上方结构重写精简干货页并挂好各页 `## 原件地图` → 运行 `python scripts/light_mode.py finalize --vault "<知识库>" --strict` 一键收尾自检 → 再用 2–3 道真实业务题（中文大类 + 精确型号/客户确认）验证默认 `kb_lookup.py pack` 结果干净无杂质后交付。
 
 9. **素材图片**（流水线自动收图、命名、分文件夹，规则见合同“素材图片”）：
    - **`90_素材/` 只保存处理过程中提取或转出的图片**（画册/Word/PPT 内嵌图、官网抓图、PDF 图纸/证书转图），文件放在哪、叫什么按来处生成，不靠猜，也不会因为看过图而改名。说明还空着的库内图，运行 `pictures.py export --out <运行目录>`，按 `04_知识库构建/picture-names/README.md` 逐张看图写说明，再 `pictures.py collect --out <运行目录>`，重跑第 2 步；写的只进“说明”和英文文件名。

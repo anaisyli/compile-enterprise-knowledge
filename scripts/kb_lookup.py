@@ -27,7 +27,7 @@ from typing import Any
 from kb_common import parse_frontmatter, vault_lock, write_json, write_text
 from kb_evidence import evidence_to_fact_record, parse_questions, retrieve_for_questions
 from kb_index import aliases_of, search, tokens
-from sections import keyword_pattern
+from sections import keyword_pattern, load_dictionary
 
 
 CUSTOMER = Path("03_正式知识/10_客户知识")
@@ -120,6 +120,9 @@ def load_rules(vault: Path | None = None) -> dict[str, Any]:
         rules["_deny"] = list(config.get("deny_terms") or [])
         rules["_own"] = list(config.get("own_terms") or [])
         rules["_own_domains"] = list(config.get("own_domains") or [])
+    own_terms = [str(t) for t in (load_dictionary(vault).get("client_terms") or []) if str(t).strip()]
+    if own_terms:
+        rules["client_terms"] = list(dict.fromkeys([*rules.get("client_terms", []), *own_terms]))
     return rules
 
 

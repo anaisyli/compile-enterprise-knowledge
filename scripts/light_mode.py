@@ -28,7 +28,7 @@ from typing import Any
 
 import kb_index
 import kb_lookup
-from sections import classify as classify_subsections, load_sections
+from sections import classify as classify_subsections, load_dictionary, load_sections, not_applicable
 
 
 CONFIG_REL = Path("05_数据与审核/70_构建状态/kb-config.json")
@@ -70,7 +70,9 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
     cov_path.parent.mkdir(parents=True, exist_ok=True)
     cfg_path = vault / CONFIG_REL
     cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
-    sec_rules = load_sections(cfg)
+    dictionary = load_dictionary(vault)
+    sec_rules = load_sections(cfg, dictionary)
+    skipped_subs = not_applicable(dictionary)
 
     # Scan live curated pages and their H2 headings per module & per page.
     cur_root = vault / CUSTOMER_DIR
@@ -118,11 +120,13 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
                 sub_ev_ids.setdefault(key, set()).add(eid)
                 sub_doc_ids.setdefault(key, set()).add(doc_id)
             faq_marker_re = re.compile(r"faq|常见问题|问答|q&a", re.I)
-            generic_sec_re = re.compile(r"^(?:第\s*\d+\s*页|正文|overview|intro|page\s*\d+)$", re.I)
-            for eid, doc_id, mod, title, section in conn.execute(
+            # With a 客户词典 every heading is already tagged across modules at index time.
+            cross_rows = [] if dictionary else conn.execute(
                 "select evidence_id, doc_id, module, title, section from evidence "
                 "where layer = '原文' and status = '有效'"
-            ).fetchall():
+            ).fetchall()
+            generic_sec_re = re.compile(r"^(?:第\s*\d+\s*页|正文|overview|intro|page\s*\d+)$", re.I)
+            for eid, doc_id, mod, title, section in cross_rows:
                 own_mk = MODULE_TO_SECTION_KEY.get(str(mod or "").split("/")[0], "")
                 sec_clean = str(section or "").strip()
                 heading_blob = sec_clean if (sec_clean and not generic_sec_re.match(sec_clean)) else f"{title or ''} {sec_clean}".strip()
@@ -142,7 +146,7 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
         finally:
             conn.close()
 
-    status_counts = {"有": 0, "已入索引（可直取）": 0, "薄弱（已入索引）": 0, "缺": 0}
+    status_counts = {"有": 0, "已入索引（可直取）": 0, "薄弱（已入索引）": 0, "缺": 0, "不适用": 0}
     module_blocks: list[str] = []
     for mod_folder, sec_key in MODULE_TO_SECTION_KEY.items():
         pages = curated_pages.get(mod_folder, [])
@@ -162,7 +166,12 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
             doc_n = len(sub_doc_ids.get((sec_key, name), set()))
             matched_pages = curated_h2_pages.get((mod_folder, name), [])
             in_curated = bool(matched_pages)
-            if in_curated:
+            if (sec_key, name) in skipped_subs:
+                curated_col = "、".join(matched_pages[:2]) if matched_pages else "—"
+                idx_col = f"{ev_n} 条（{doc_n} 份）" if ev_n else "0 条"
+                st = "不适用"
+                how = skipped_subs[(sec_key, name)] or "客户词典标为不适用"
+            elif in_curated:
                 curated_col = "已整理（" + "、".join(matched_pages[:2]) + ("等" if len(matched_pages) > 2 else "") + "）"
                 idx_col = f"{ev_n} 条（{doc_n} 份）" if ev_n else "散见于其他源文档"
                 st = "有"
@@ -212,7 +221,7 @@ def _refresh_light_coverage_report(vault: Path) -> bool:
         "",
         f"小板块状态：{summary}。",
         "“有”= 正式知识页已写该标准小项；“已入索引（可直取）”= 源资料已有足够内容并已入检索索引，轻量正式页未重复抄写，写作时按问题直取；"
-        "“薄弱（已入索引）”= 源资料少于 3 条或仅 1 份来源；“缺”= 正式页与源资料均无该小项。小项分类按关键词自动做，分错了改 kb-config.json 的 sections。",
+        "“薄弱（已入索引）”= 源资料少于 3 条或仅 1 份来源；“缺”= 正式页与源资料均无该小项。小项分类按本库《客户词典》（[[05_数据与审核/20_知识库覆盖与缺口/02_客户词典|客户词典]]）给标题归类，分错了改词典答案后重跑 `kb_dictionary.py apply`；还没有词典时只用通用兜底词，结果仅供参考。",
         "",
         LIGHT_NOTICE.strip(),
         "",
@@ -237,7 +246,7 @@ def _audit_curated_pages(vault: Path) -> tuple[list[str], list[str]]:
 
     cfg_path = vault / CONFIG_REL
     cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
-    sec_rules = load_sections(cfg)
+    sec_rules = load_sections(cfg, load_dictionary(vault))
 
     has_overview = False
     for md in pages:
