@@ -576,9 +576,14 @@ def _superseded_names(project: Path) -> set[str]:
     return {str(k).strip().casefold() for k in (cfg.get("superseded_docs") or {}) if str(k).strip()}
 
 
-def classify_query_subsections(project: Path, query: str) -> list[str]:
+def classify_query_subsections(
+    project: Path,
+    query: str,
+    *,
+    rules: dict[str, list[dict[str, Any]]] | None = None,
+) -> list[str]:
     """Identify standard subsections (from sections-default.json + kb-config) matching a query."""
-    rules = _load_vault_section_rules(project)
+    rules = rules if rules is not None else _load_vault_section_rules(project)
     hits: list[str] = []
     for sec_list in rules.values():
         for name in classify_subsections(query, sec_list):
@@ -902,19 +907,26 @@ def search_evidence(
     allowed_use: str | None = None,
     exclude_statuses: set[str] | None = None,
     limit: int = 20,
+    connection: sqlite3.Connection | None = None,
+    schema_version: int | None = None,
 ) -> dict[str, Any]:
     """Structured search: exact raw model -> normalized alias candidates -> FTS5/BM25.
 
     Returns {"status": "ok"|"needs_rebuild"|"missing_index", "items": [...], "match_modes": {...}}.
     """
-    info = index_info(project)
-    if not info.get("exists"):
-        return {"status": "missing_index", "reason": info.get("reason", ""), "items": []}
-    if info.get("needs_rebuild"):
-        return {"status": "needs_rebuild", "reason": info.get("reason", ""), "items": []}
+    owns_conn = connection is None
+    if owns_conn:
+        info = index_info(project)
+        if not info.get("exists"):
+            return {"status": "missing_index", "reason": info.get("reason", ""), "items": []}
+        if info.get("needs_rebuild"):
+            return {"status": "needs_rebuild", "reason": info.get("reason", ""), "items": []}
+        ver = info["schema_version"]
+        connection = sqlite3.connect(local_copy(project))
+    else:
+        ver = schema_version or SCHEMA_VERSION
 
     blocked_statuses = exclude_statuses if exclude_statuses is not None else {"已失效", "待重整"}
-    connection = sqlite3.connect(local_copy(project))
     try:
         results: dict[str, dict[str, Any]] = {}
         order: list[str] = []
@@ -977,9 +989,10 @@ def search_evidence(
 
         items = [results[eid] for eid in order[:limit]]
         _attach_subsections(connection, items)
-        return {"status": "ok", "schema_version": info["schema_version"], "items": items}
+        return {"status": "ok", "schema_version": ver, "items": items}
     finally:
-        connection.close()
+        if owns_conn:
+            connection.close()
 
 
 def search(project: Path, query: str, limit: int, visibility: str | None, tier: str | None,

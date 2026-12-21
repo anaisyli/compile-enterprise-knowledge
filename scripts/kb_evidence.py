@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 from pathlib import Path
 from typing import Any
 
-from kb_index import (CLIENT_NOTES, classify_query_subsections, extract_models, get_evidence, index_info,
-                      is_unresolved_client_note, norm_model, search_evidence)
-from kb_vectors import search_vectors
+from kb_index import (CLIENT_NOTES, _load_vault_section_rules, classify_query_subsections, extract_models,
+                      get_evidence, index_info, is_unresolved_client_note, local_copy, norm_model, search_evidence)
+from kb_vectors import VECTOR_INDEX, search_vectors
 from sections import heading_key, load_dictionary, parse_tags
 
 
@@ -497,7 +498,12 @@ def _load_global_bilingual_groups() -> list[dict[str, list[str]]]:
     return list(_BILINGUAL_CACHE)
 
 
-def translate_bilingual_query(vault: Path, query_text: str) -> str:
+def translate_bilingual_query(
+    vault: Path,
+    query_text: str,
+    *,
+    cached_groups: tuple[list[dict[str, list[str]]], list[dict[str, list[str]]], list[dict[str, list[str]]]] | None = None,
+) -> str:
     """Produce a focused cross-lingual query (separate from raw query, never one giant OR blob).
 
     Prioritizes vault-specific dictionary entries first; falls back to compact B2B terms (capped).
@@ -544,9 +550,15 @@ def translate_bilingual_query(vault: Path, query_text: str) -> str:
                             break
 
     # Vault-specific dictionary takes priority, then concise B2B terms (cap at 3 per matched group).
-    collect(_load_dictionary_alias_groups(vault), max_per_group=4, same_language=True)
-    collect(_load_vault_bilingual_groups(vault), max_per_group=4)
-    collect(_load_global_bilingual_groups(), max_per_group=3)
+    if cached_groups is not None:
+        dict_groups, vault_groups, global_groups = cached_groups
+    else:
+        dict_groups = _load_dictionary_alias_groups(vault)
+        vault_groups = _load_vault_bilingual_groups(vault)
+        global_groups = _load_global_bilingual_groups()
+    collect(dict_groups, max_per_group=4, same_language=True)
+    collect(vault_groups, max_per_group=4)
+    collect(global_groups, max_per_group=3)
     return " ".join(extras[:10]).strip()
 
 
@@ -719,16 +731,28 @@ def retrieve_for_questions(
     noise_keys = {(where, key) for where in ("headings", "titles")
                   for key, tags in (dictionary.get(where) or {}).items() if parse_tags(tags) == []}
     confirmed_aliases = load_confirmed_model_aliases(vault)
+    # Pre-load vault-wide lookup tables and one local SQLite connection once per batch so large
+    # batches (e.g. source_ledger self-check over SMB) do not repeat thousands of file reads.
+    bilingual_cache = (
+        _load_dictionary_alias_groups(vault),
+        _load_vault_bilingual_groups(vault),
+        _load_global_bilingual_groups(),
+    )
+    section_rules = _load_vault_section_rules(vault)
+    has_vectors = (vault / VECTOR_INDEX).is_file()
+    schema_ver = info["schema_version"]
     q_results: list[dict[str, Any]] = []
     audit_rejected: list[dict[str, Any]] = []
     rejected_selections: list[dict[str, Any]] = []
 
-    for q in questions:
+    conn = sqlite3.connect(local_copy(vault))
+    try:
+      for q in questions:
         qid = q["question_id"]
         query_text = " ".join(x for x in (q.get("subject"), q.get("question"), q.get("needs"), q.get("conditions"), q.get("keywords")) if x)
         # Extract explicit models BEFORE bilingual expansion so synonyms never become strict model filters.
         explicit_models = extract_models(f"{q.get('subject', '')} {q.get('question', '')}")
-        translated_query = translate_bilingual_query(vault, query_text)
+        translated_query = translate_bilingual_query(vault, query_text, cached_groups=bilingual_cache)
         scope_hint = (q.get("scope") or "").strip().casefold()
 
         # Run original query and focused cross-lingual query separately, then merge (avoid noisy giant OR queries).
@@ -738,6 +762,8 @@ def retrieve_for_questions(
             models=explicit_models,
             layers=["客户确认", "客户知识", "原文", "外部公共知识", "外部证据"],
             limit=limit_per_question * 3,
+            connection=conn,
+            schema_version=schema_ver,
         )
         raw_items = raw_res.get("items") or []
         trans_items: list[dict[str, Any]] = []
@@ -748,12 +774,14 @@ def retrieve_for_questions(
                 models=[],
                 layers=["客户确认", "客户知识", "原文", "外部公共知识", "外部证据"],
                 limit=limit_per_question * 2,
+                connection=conn,
+                schema_version=schema_ver,
             )
             trans_items = trans_res.get("items") or []
         candidates = _merge_candidate_lists(raw_items, trans_items)
 
         # Layer 3 (optional): multilingual prose vector recall + RRF fusion when no strict model filter applies.
-        if not explicit_models:
+        if not explicit_models and has_vectors:
             vec_hits = search_vectors(vault, query_text, limit=limit_per_question * 2, embed_fn=embed_fn)
             if vec_hits:
                 candidates = _rrf_fuse(candidates, vec_hits)
@@ -777,7 +805,7 @@ def retrieve_for_questions(
 
         focus_terms, ascii_series = _extract_focus_terms(query_text, translated_query)
         candidates = _filter_by_relevance(candidates, focus_terms, ascii_series, explicit_models)
-        query_subsections = set(classify_query_subsections(vault, f"{query_text} {translated_query}"))
+        query_subsections = set(classify_query_subsections(vault, f"{query_text} {translated_query}", rules=section_rules))
 
         # Priority sort: 客户确认 always first; exact/alias model match next; then BM25 relevance + soft subsection boost.
         def sort_key(ev: dict[str, Any]) -> tuple[int, int, float]:
@@ -859,6 +887,8 @@ def retrieve_for_questions(
             "blocked": blocked[:limit_per_question],
             "explicit_models": explicit_models,
         })
+    finally:
+        conn.close()
 
     return {
         "status": "ok",
