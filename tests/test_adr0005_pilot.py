@@ -655,14 +655,16 @@ YFD71F 扭矩曲线最高值 420 Nm ⚠。
             {"doc_id": '"DOC-GEAR"', "title": '"Transmission Gears"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"'},
             "# Transmission Gears\n\n## Overview\n\nPrecision gears.\n",
         )
-        # Strict mode catches the meta-instruction warning (`kb_lookup.py`)
+        # Strict mode catches BOTH meta-instruction warning (`kb_lookup.py`) AND non-standard H2 (`产品大类`)
         r1 = light_mode.finalize(vault, strict=True)
         self.assertFalse(r1["ok"])
         self.assertTrue(any("kb_lookup.py" in w for w in r1["warnings"]))
+        self.assertTrue(any("非标准二级标题" in w and "产品大类" in w for w in r1["warnings"]))
 
-        # After removing meta-instruction, strict finalize passes and enables default source evidence.
+        # After removing meta-instruction and aligning H2 to canonical `产品介绍`, strict finalize passes.
         ov = vault / "03_正式知识/10_客户知识/20_产品介绍/产品-总览.md"
-        ov.write_text(ov.read_text(encoding="utf-8").replace("写文章时用 kb_lookup.py。", ""), encoding="utf-8")
+        cleaned = ov.read_text(encoding="utf-8").replace("写文章时用 kb_lookup.py。", "").replace("## 产品大类", "## 产品介绍")
+        ov.write_text(cleaned, encoding="utf-8")
         r2 = light_mode.finalize(vault, strict=True)
         self.assertTrue(r2["ok"], r2)
         self.assertTrue(r2["default_source_evidence_enabled"])

@@ -26,6 +26,7 @@ from typing import Any
 
 import kb_index
 import kb_lookup
+from sections import load_sections
 
 
 CONFIG_REL = Path("05_数据与审核/70_构建状态/kb-config.json")
@@ -36,6 +37,16 @@ LIGHT_NOTICE = (
     "写作时按问题直取；正式知识层仅保留高复用纯业务干货页与原件地图，不再要求把全部原文段重抄进整理页。\n\n"
 )
 META_INSTRUCTION_RE = re.compile(r"kb_lookup\.py|knowledge-index\.sqlite|本页不收录全量\s*SKU", re.I)
+ALLOWED_SYSTEM_H2 = {"来源", "主要来源", "另见", "需核实", "公开表达限制", "使用限制", "通用口径与边界"}
+MODULE_TO_SECTION_KEY = {
+    "10_公司概述": "company",
+    "20_产品介绍": "product",
+    "30_解决方案": "solution",
+    "40_合作案例": "case",
+    "50_行业知识与洞察": "industry",
+    "60_FAQ": "faq",
+    "70_其他": "other",
+}
 
 
 def _enable_light_config(vault: Path) -> Path:
@@ -78,15 +89,35 @@ def _audit_curated_pages(vault: Path) -> tuple[list[str], list[str]]:
         errors.append("03_正式知识/10_客户知识 下没有任何正式知识页")
         return errors, warnings
 
+    cfg_path = vault / CONFIG_REL
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+    sec_rules = load_sections(cfg)
+
     has_overview = False
     for md in pages:
         rel = md.relative_to(root).as_posix()
+        mod_folder = md.relative_to(root).parts[0] if len(md.relative_to(root).parts) > 1 else ""
+        sec_key = MODULE_TO_SECTION_KEY.get(mod_folder, "")
+        allowed_h2 = {s["name"] for s in sec_rules.get(sec_key, [])} | ALLOWED_SYSTEM_H2 if sec_key else set()
+
         txt = md.read_text(encoding="utf-8", errors="replace")
         # Strip any pure navigation `原件地图` section before scanning for meta-instructions
         body = re.split(r"(?m)^## [^\n]*原件地图", txt, maxsplit=1)[0]
         hits = sorted({m.group(0) for m in META_INSTRUCTION_RE.finditer(body)})
         if hits:
             warnings.append(f"{rel} 包含给 AI 看的内部操作说明词（{'、'.join(hits)}），建议删去只留业务干货")
+
+        # Validate H2 headings against canonical subsection names for this module.
+        if allowed_h2:
+            h2s = [line[3:].strip() for line in txt.splitlines() if line.startswith("## ")]
+            bad_h2 = [h for h in h2s if h not in allowed_h2 and "原件地图" not in h]
+            if bad_h2:
+                std_names = "、".join(s["name"] for s in sec_rules.get(sec_key, []))
+                warnings.append(
+                    f"{rel} 存在非标准二级标题（{'、'.join(bad_h2)}）；"
+                    f"该模块标准小项为：{std_names}（另允许含“原件地图”的导航节及通用系统节）"
+                )
+
         if md.stem == "产品-总览":
             has_overview = True
             has_bilingual_table = any(
