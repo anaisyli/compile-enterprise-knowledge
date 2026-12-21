@@ -744,6 +744,18 @@ def main() -> int:
     warnings += kept_warnings(state["kept_newer_in_vault"])
     warnings += state["removed"]
     index = build_index(vault)
+    if light_mode_vault:
+        try:
+            import kb_dictionary
+            d_st = kb_dictionary.status(vault)
+            if d_st.get("exists") and int(d_st.get("new_headings") or 0) > 0:
+                warnings.append(
+                    f"发现 {d_st['new_headings']} 个词典未判过的新标题（{d_st.get('new_passages', 0)} 段），"
+                    f"请运行：python scripts/kb_dictionary.py draft --vault \"{vault}\" 补判并执行 "
+                    f"python scripts/light_mode.py finalize --vault \"{vault}\" --strict"
+                )
+        except Exception:
+            pass
     # The writing skills' entry page: every knowledge page, customer and external, with its sections.
     from kb_lookup import write_catalog
     write_catalog(vault)

@@ -539,14 +539,36 @@ def gather_website_vault(vault: Path) -> tuple[int, str | None, bool]:
 
 def gather_coverage_vault(vault: Path) -> dict[str, Any]:
     cov_path = vault / COVERAGE
-    unhandled = 0
+    state_dir = vault / "05_数据与审核/70_构建状态"
+    lf_path = state_dir / "light-finalize.json"
+    has_dict = (state_dir / "客户词典.json").is_file()
     section_summary = ""
-    uncited_docs = 0
     if cov_path.is_file():
         text = cov_path.read_text(encoding="utf-8", errors="replace")
         m_sec = re.search(r"(?m)^小板块状态：(.+?)。?$", text)
         if m_sec:
             section_summary = m_sec.group(1).strip()
+    else:
+        text = ""
+
+    if lf_path.is_file():
+        lf = read(lf_path, {}) or {}
+        totals = ((lf.get("ledger") or {}).get("totals") or {})
+        st = lf.get("self_test") or (lf.get("ledger") or {}).get("self_test") or {}
+        return {
+            "unhandled_segments": int(totals.get("未归类") or 0),
+            "section_summary": section_summary,
+            "uncited_docs": 0,
+            "light_version": bool(has_dict),
+            "finalize_ok": lf.get("ok"),
+            "section_counts": lf.get("section_counts") or {},
+            "self_test": {"sections": int(st.get("sections") or 0), "found": int(st.get("found") or 0)},
+            "dictionary_pending": int(lf.get("dictionary_pending") or 0),
+        }
+
+    unhandled = 0
+    uncited_docs = 0
+    if text:
         m_led = re.search(r"可用原文\s*\d+\s*段要在整理页里有去处：([^\n。]+)", text)
         if m_led:
             m_un = re.search(r"未处理\s*(\d+)", m_led.group(1))
@@ -554,7 +576,16 @@ def gather_coverage_vault(vault: Path) -> dict[str, Any]:
                 unhandled = int(m_un.group(1))
         for m_unc in re.finditer(r"有效但没被整理页引用：(\d+)\s*份", text):
             uncited_docs += int(m_unc.group(1))
-    return {"unhandled_segments": unhandled, "section_summary": section_summary, "uncited_docs": uncited_docs}
+    return {
+        "unhandled_segments": unhandled,
+        "section_summary": section_summary,
+        "uncited_docs": uncited_docs,
+        "light_version": bool(has_dict),
+        "finalize_ok": None,
+        "section_counts": {},
+        "self_test": {},
+        "dictionary_pending": 0,
+    }
 
 
 def gather_vault(vault: Path, month: str, token_info: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -600,9 +631,12 @@ def gather_vault(vault: Path, month: str, token_info: dict[str, Any] | None = No
 def classify_health(vstate: dict[str, Any]) -> tuple[str, list[str]]:
     red: list[str] = []
     yellow: list[str] = []
-    unhandled = vstate["coverage"]["unhandled_segments"]
+    cov = vstate.get("coverage") or {}
+    unhandled = int(cov.get("unhandled_segments") or 0)
+    if cov.get("finalize_ok") is False:
+        red.append("轻量收尾校验未通过（light-finalize.json ok=false）")
     if unhandled:
-        red.append(f"整理未处理段 {unhandled}")
+        red.append(f"原文未归类 {unhandled} 段" if cov.get("light_version") else f"整理未处理段 {unhandled}")
     links = vstate["links"]
     if links["broken"] or links["wiki_broken"]:
         red.append(f"断链（原件 {links['broken']} / Wiki {links['wiki_broken']}）")
@@ -610,6 +644,19 @@ def classify_health(vstate: dict[str, Any]) -> tuple[str, list[str]]:
         red.append("缺少检索索引")
     if vstate["token_days"] is not None and vstate["token_days"] <= 7:
         red.append(f"MinerU Token 剩 {vstate['token_days']} 天")
+
+    if not cov.get("light_version"):
+        yellow.append("旧版库（未建客户词典）")
+    sec_counts = cov.get("section_counts") or {}
+    if int(sec_counts.get("待整理") or 0) > 0:
+        yellow.append(f"待整理小项 {int(sec_counts['待整理'])}")
+    if int(cov.get("dictionary_pending") or 0) > 0:
+        yellow.append(f"新标题待补词典 {int(cov['dictionary_pending'])}")
+    st = cov.get("self_test") or {}
+    st_total = int(st.get("sections") or 0)
+    st_found = int(st.get("found") or 0)
+    if st_total > 0 and (st_found * 100 / st_total) < 80:
+        yellow.append(f"自测找回率低于 80%（{st_found}/{st_total}，{st_found * 100 // st_total}%）")
 
     lc = vstate["ledger_counts"]
     pending_parts = [f"{k} {lc[k]['pending']}" for k in ("CUS", "MAT", "ANM") if lc.get(k, {}).get("pending")]

@@ -1051,12 +1051,14 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
     receipt_ok = bool(verify_ok and checkpoint.get("build_id") and receipt.get("build_id") == checkpoint["build_id"]
                       and receipt.get("build_stage") == "full")
     vault_cfg = load_json(vault / "05_数据与审核/70_构建状态/kb-config.json") if vault and (vault / "05_数据与审核/70_构建状态/kb-config.json").is_file() else {}
+    light_fin = load_json(vault / "05_数据与审核/70_构建状态/light-finalize.json") if vault and (vault / "05_数据与审核/70_构建状态/light-finalize.json").is_file() else {}
     light_done = bool(
         verify_ok
         and vault
         and checkpoint.get("build_id")
         and receipt.get("build_id") == checkpoint["build_id"]
         and vault_cfg.get("pilot_source_evidence")
+        and light_fin.get("ok") is True
         and (vault / "05_数据与审核/70_构建状态/客户词典.json").is_file()
         and (vault / "05_数据与审核/70_构建状态/source-ledger.json").is_file()
     )

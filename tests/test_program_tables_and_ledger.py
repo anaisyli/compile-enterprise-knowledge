@@ -392,6 +392,83 @@ class TestSection10ProgramTablesAuditLedger(unittest.TestCase):
         self.assertEqual(summary["industry"], "PCB 湿制程设备配件制造")
         self.assertEqual(summary["industry_judgment"], "官网明确")
 
+    def test_08_light_finalize_receipt_status_health_and_summary(self) -> None:
+        import kb_status
+        import kb_summary
+
+        vault = self.root / "health_vault"
+        _write_json(vault, "05_数据与审核/70_构建状态/客户词典.json", {
+            "headings": {"公司简介": "company/公司介绍", "核心优势": "company/公司优势"},
+            "documents": {},
+            "industry": "精密制造",
+        })
+        _write_md(
+            vault, "02_源资料/10_净化原文/公司资料.md",
+            {"doc_id": '"DOC-H1"', "title": '"公司资料"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"', "module": '"10_公司概述"'},
+            "# 公司资料\n\n## 公司简介\n\n精密制造企业。\n",
+        )
+        # 3 distinct passages across 2 docs for 公司优势 -> 待整理 1
+        _write_md(
+            vault, "02_源资料/10_净化原文/优势1.md",
+            {"doc_id": '"DOC-A1"', "title": '"优势1"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"', "module": '"10_公司概述"'},
+            "# 优势1\n\n## 核心优势\n\n优势一。\n\n## 核心优势\n\n优势二。\n",
+        )
+        _write_md(
+            vault, "02_源资料/10_净化原文/优势2.md",
+            {"doc_id": '"DOC-A2"', "title": '"优势2"', "visibility": '"public"', "uses": '["article"]', "status": '"有效"', "module": '"10_公司概述"'},
+            "# 优势2\n\n## 核心优势\n\n优势三。\n",
+        )
+        _write_md(
+            vault, "03_正式知识/10_客户知识/10_公司概述/公司-速查卡.md",
+            {"doc_id": '"KNOW-CO"', "title": '"公司-速查卡"', "status": '"有效"', "module": '"10_公司概述"'},
+            "# 公司-速查卡\n\n## 公司介绍\n\n精密制造企业（[[02_源资料/10_净化原文/公司资料#公司简介|公司资料]]）。\n",
+        )
+        _write_md(
+            vault, "03_正式知识/10_客户知识/20_产品介绍/产品-总览.md",
+            {"doc_id": '"KNOW-OV"', "title": '"产品-总览"', "status": '"有效"', "module": '"20_产品介绍"'},
+            "# 产品-总览\n\n## 产品介绍\n\n| 中文 | 英文 | 出处 |\n| --- | --- | --- |\n| 配件 | Parts | [[02_源资料/10_净化原文/公司资料#公司简介|公司资料]] |\n",
+        )
+
+        fin = light_mode.finalize(vault, strict=True)
+        self.assertTrue(fin["ok"], fin)
+        lf_path = vault / light_mode.FINALIZE_REL
+        self.assertTrue(lf_path.is_file())
+        lf = json.loads(lf_path.read_text(encoding="utf-8"))
+        self.assertTrue(lf["ok"])
+        self.assertEqual(lf["section_counts"].get("待整理"), 1)
+        self.assertEqual(lf["dictionary_pending"], 0)
+
+        # kb_status reads light-finalize.json -> yellow because 待整理 > 0
+        cov = kb_status.gather_coverage_vault(vault)
+        self.assertTrue(cov["light_version"])
+        self.assertTrue(cov["finalize_ok"])
+        self.assertEqual(cov["section_counts"].get("待整理"), 1)
+        vstate = {
+            "coverage": cov,
+            "links": {"broken": 0, "wiki_broken": 0},
+            "index_exists": True,
+            "token_days": None,
+            "ledger_counts": {},
+            "website_stale": False,
+            "external": {},
+            "articles": {"missing_trace": 0},
+        }
+        level, reasons = kb_status.classify_health(vstate)
+        self.assertTrue(level.startswith("🟡"), (level, reasons))
+        self.assertTrue(any("待整理小项 1" in r for r in reasons))
+
+        # kb_summary exposes new fields
+        summary = kb_summary.gather(vault, {**vstate, "info": {}}, level, reasons)
+        self.assertTrue(summary["light_version"])
+        self.assertTrue(summary["finalize_ok"])
+        self.assertEqual(summary["section_counts"].get("待整理"), 1)
+        self.assertEqual(summary["industry"], "精密制造")
+
+        # When finalize_ok is False -> red
+        vstate["coverage"]["finalize_ok"] = False
+        level_red, reasons_red = kb_status.classify_health(vstate)
+        self.assertTrue(level_red.startswith("🔴"), (level_red, reasons_red))
+
 
 if __name__ == "__main__":
     unittest.main()

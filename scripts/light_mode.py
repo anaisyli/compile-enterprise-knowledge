@@ -26,15 +26,18 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import kb_dictionary
 import kb_index
 import kb_lookup
 import kb_tables
 import page_audit
 import source_ledger
+from kb_common import write_json
 from sections import classify as classify_subsections, load_dictionary, load_sections, not_applicable
 
 
 CONFIG_REL = Path("05_数据与审核/70_构建状态/kb-config.json")
+FINALIZE_REL = Path("05_数据与审核/70_构建状态/light-finalize.json")
 COVERAGE_REL = Path("05_数据与审核/20_知识库覆盖与缺口/01_知识库覆盖与缺口.md")
 CUSTOMER_DIR = Path("03_正式知识/10_客户知识")
 LIGHT_NOTICE = (
@@ -68,7 +71,7 @@ def _enable_light_config(vault: Path) -> Path:
 
 
 def _refresh_light_coverage_report(vault: Path, audits: list[page_audit.PageAudit] | None = None,
-                                   ledger: dict[str, Any] | None = None) -> bool:
+                                   ledger: dict[str, Any] | None = None) -> dict[str, int]:
     """Rebuild 01_知识库覆盖与缺口.md from what the pages really say + v3 index subsection tags."""
     if audits is None:
         audits = page_audit.audit_vault(vault)
@@ -247,7 +250,7 @@ def _refresh_light_coverage_report(vault: Path, audits: list[page_audit.PageAudi
         *module_blocks,
     ]
     cov_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-    return True
+    return status_counts
 
 
 def _audit_curated_pages(vault: Path) -> tuple[list[str], list[str]]:
@@ -360,7 +363,8 @@ def finalize(vault: Path, *, strict: bool = False) -> dict[str, Any]:
     ledger = source_ledger.build(vault, audits=audits)
     if ledger["totals"].get("未归类"):
         warnings.append(f"{ledger['totals']['未归类']} 段原文没有去处（多为客户词典没判过的新标题），运行 kb_dictionary.py draft 补判")
-    cov_updated = _refresh_light_coverage_report(vault, audits, ledger)
+    section_counts = _refresh_light_coverage_report(vault, audits, ledger)
+    cov_updated = True
     cat_path = kb_lookup.write_catalog(vault)
     idx_check = kb_index.index_info(vault, verify_sources=True)
     if idx_check.get("needs_rebuild"):
@@ -376,9 +380,34 @@ def finalize(vault: Path, *, strict: bool = False) -> dict[str, Any]:
     if probe.get("facts"):
         errors.append("不存在型号自检未返回空，存在错误召回风险")
 
+    dict_status = kb_dictionary.status(vault)
+    dictionary_pending = int(dict_status.get("new_headings") or 0) if dict_status.get("exists") else 0
+    finished_at = datetime.now().isoformat(timespec="seconds")
     ok = not errors and (not warnings if strict else True)
+    ledger_summary = {
+        "passages": ledger["passages"],
+        "totals": ledger["totals"],
+        "self_test": {k: ledger["self_test"].get(k) for k in ("sections", "found")},
+    }
+    receipt_payload = {
+        "ok": ok,
+        "strict": bool(strict),
+        "finished_at": finished_at,
+        "errors": errors,
+        "warnings": warnings,
+        "program_tables": tables,
+        "ledger": ledger_summary,
+        "self_test": ledger_summary["self_test"],
+        "section_counts": section_counts,
+        "dictionary_exists": bool(dict_status.get("exists")),
+        "dictionary_pending": dictionary_pending,
+    }
+    write_json(vault / FINALIZE_REL, receipt_payload)
     return {
         "ok": ok,
+        "strict": bool(strict),
+        "finished_at": finished_at,
+        "finalize_receipt": str(vault / FINALIZE_REL),
         "vault": str(vault),
         "config": str(cfg_path),
         "coverage_report_updated": cov_updated,
@@ -391,8 +420,9 @@ def finalize(vault: Path, *, strict: bool = False) -> dict[str, Any]:
         },
         "default_source_evidence_enabled": bool(probe.get("source_evidence_enabled")),
         "program_tables": tables,
-        "ledger": {"passages": ledger["passages"], "totals": ledger["totals"],
-                   "self_test": {k: ledger["self_test"].get(k) for k in ("sections", "found")}},
+        "ledger": ledger_summary,
+        "section_counts": section_counts,
+        "dictionary_pending": dictionary_pending,
         "errors": errors,
         "warnings": warnings,
     }
