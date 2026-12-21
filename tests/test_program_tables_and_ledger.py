@@ -314,7 +314,7 @@ class TestSection10ProgramTablesAuditLedger(unittest.TestCase):
         cov = (vault / "05_数据与审核/20_知识库覆盖与缺口/01_知识库覆盖与缺口.md").read_text(encoding="utf-8")
         self.assertIn("| 公司介绍 | 已整理（公司-速查卡） |", cov)
         self.assertIn("| 发展历程 | — | 0 段 | 不适用 | 客户无公开发展历程 |", cov)
-        self.assertIn("| 公司优势 | 未写 | 3 段（2 份） | 待整理 |", cov)
+        self.assertIn("| 公司优势 | 未写 | 3 段（2 份） | 可检索（未进正式页） |", cov)
         self.assertIn("| 资质认证 | 写了但无实际内容（公司-速查卡：只有否定句或没有出处） | 0 段 | 缺 |", cov)
         # P1.6: 4 identical template cards across 4 docs count as `1 段（1 份）`, status 薄弱
         self.assertIn("| 客户案例 | 未写 | 1 段（1 份） | 薄弱 |", cov)
