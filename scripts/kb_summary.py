@@ -72,11 +72,27 @@ def gather(vault: Path, vstate: dict[str, Any], level: str = "", reasons: list[s
     info = vstate.get("info") or {}
     receipt = _json(vault / "05_数据与审核/50_运行记录/compile-enterprise-knowledge-receipt.json", {}) or {}
     links = vstate.get("links") or {}
+    dictionary = _json(state / "客户词典.json", {}) or {}
+    wp = config.get("website_profile") if isinstance(config.get("website_profile"), dict) else {}
+    wp_ind = (wp.get("fields") or {}).get("行业或业务类别") if isinstance(wp.get("fields"), dict) else {}
+    industry = str(
+        config.get("industry")
+        or (wp_ind.get("value") if isinstance(wp_ind, dict) and wp_ind.get("judgment") != "官网不足" else "")
+        or dictionary.get("industry")
+        or ""
+    ).strip()
+    industry_judgment = str(
+        config.get("industry_judgment")
+        or (wp_ind.get("judgment") if isinstance(wp_ind, dict) else "")
+        or ("客户词典" if dictionary.get("industry") else "")
+    ).strip()
     return {
         "schema": SCHEMA,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "project_id": config.get("project_id") or card.get("project_id", ""),
         "company": config.get("company") or info.get("项目名称", ""),
+        "industry": industry,
+        "industry_judgment": industry_judgment,
         "group": card.get("group", ""),
         "owner": info.get("内容运营负责人") or card.get("owner", ""),
         "website": info.get("官网", ""),

@@ -136,6 +136,10 @@ def draft(vault: Path, *, everything: bool = False, batch_size: int = BATCH_SIZE
     draft_path = work / "draft.json"
     if not draft_path.is_file():
         seed = {k: (current.get(k) if current.get(k) is not None else v) for k, v in DRAFT_TEMPLATE.items()}
+        if not seed.get("industry"):
+            cfg = read_config(vault)
+            wp_ind = ((cfg.get("website_profile") or {}).get("fields") or {}).get("行业或业务类别") or {}
+            seed["industry"] = str(cfg.get("industry") or (wp_ind.get("value") if wp_ind.get("judgment") != "官网不足" else "") or "").strip()
         write_json(draft_path, seed)
     tags = allowed_tags(vault, json.loads(draft_path.read_text(encoding="utf-8")))
     batches = [items[i:i + batch_size] for i in range(0, len(items), batch_size)] or [[]]

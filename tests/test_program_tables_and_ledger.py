@@ -343,6 +343,55 @@ class TestSection10ProgramTablesAuditLedger(unittest.TestCase):
         report = source_ledger.render(ledger)
         self.assertIn("| 伞齿轮-18T ／ Angle-Drive Bevel Gear |", report)
 
+    def test_07_website_profile_extract_record_and_dictionary_summary_linkage(self) -> None:
+        import kb_dictionary
+        import kb_summary
+        import website_profile
+
+        vault = self.root / "profile_vault"
+        _write_md(
+            vault, "02_源资料/10_净化原文/官网页面/官网-About Us.md",
+            {
+                "doc_id": '"WEB-ABOUT"',
+                "title": '"About Us"',
+                "source_url": '"https://example.com/about"',
+                "visibility": '"public"',
+                "uses": '["article"]',
+                "status": '"有效"',
+                "module": '"10_公司概述"',
+            },
+            "# About Us\n\n## Company Profile\n\nWe manufacture precision PCB wet-process machinery spare parts.\n",
+        )
+        extracted = website_profile.extract_website_snippets(vault)
+        self.assertEqual(extracted["pages_found"], 1)
+        self.assertEqual(extracted["pages"][0]["url"], "https://example.com/about")
+
+        profile = {
+            "profiled_at": "2026-12-21",
+            "website_status": "可访问",
+            "fields": {
+                "项目英文名称": {"value": "Example Parts Co.", "source": "About；https://example.com/about", "evidence": "About Us header", "judgment": "官网明确", "boundary": "不证明法定注册名"},
+                "行业或业务类别": {"value": "PCB 湿制程设备配件制造", "source": "About；https://example.com/about", "evidence": "precision PCB wet-process machinery spare parts", "judgment": "官网明确", "boundary": "仅反映官网定位"},
+                "主要业务与产品": {"value": "PCB 湿制程精密配件", "source": "About；https://example.com/about", "evidence": "machinery spare parts", "judgment": "官网明确", "boundary": "仅保留官网展示范围"},
+                "市场、服务区域与网站语言": {"value": "英语网站；未明确具体区域", "source": "About；https://example.com/about", "evidence": "英文正文", "judgment": "官网明确", "boundary": "不推定出口国家"},
+            },
+        }
+        cfg_path = vault / website_profile.CONFIG_REL
+        rec = website_profile.record_profile(cfg_path, profile_data=profile)
+        self.assertTrue(rec["ok"])
+        self.assertEqual(rec["industry"], "PCB 湿制程设备配件制造")
+
+        # kb_dictionary.draft auto-prefills draft.json["industry"] from website_profile.
+        kb_index.build(vault)
+        kb_dictionary.draft(vault)
+        draft_json = json.loads((vault / kb_dictionary.WORK_REL / "draft.json").read_text(encoding="utf-8"))
+        self.assertEqual(draft_json["industry"], "PCB 湿制程设备配件制造")
+
+        # kb_summary.gather exposes industry & industry_judgment for dashboards.
+        summary = kb_summary.gather(vault, {"info": {}, "links": {}, "articles": {}, "coverage": {}}, "🟢", [])
+        self.assertEqual(summary["industry"], "PCB 湿制程设备配件制造")
+        self.assertEqual(summary["industry_judgment"], "官网明确")
+
 
 if __name__ == "__main__":
     unittest.main()

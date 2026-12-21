@@ -1050,12 +1050,22 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
     receipt = load_json(receipt_path) if receipt_path and receipt_path.is_file() else {}
     receipt_ok = bool(verify_ok and checkpoint.get("build_id") and receipt.get("build_id") == checkpoint["build_id"]
                       and receipt.get("build_stage") == "full")
+    vault_cfg = load_json(vault / "05_数据与审核/70_构建状态/kb-config.json") if vault and (vault / "05_数据与审核/70_构建状态/kb-config.json").is_file() else {}
+    light_done = bool(
+        verify_ok
+        and vault
+        and checkpoint.get("build_id")
+        and receipt.get("build_id") == checkpoint["build_id"]
+        and vault_cfg.get("pilot_source_evidence")
+        and (vault / "05_数据与审核/70_构建状态/客户词典.json").is_file()
+        and (vault / "05_数据与审核/70_构建状态/source-ledger.json").is_file()
+    )
 
     # No topic at all means nothing was read worth organising (often a script-built website):
     # 03_正式知识 would ship as empty folders, which is never a finished knowledge base.
     # Topics skipped on purpose (skip_topics, with a reason) are a decision, not missing input.
     nothing_to_write = topics_path.is_file() and not any(t.get("blocks") for t in topics)
-    if nothing_to_write:
+    if nothing_to_write and not light_done:
         fetch_path = build / "website" / "fetch-report.json"
         return {
             "schema_version": "1.1",
@@ -1075,11 +1085,11 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
             "next_chat_prompt": next_prompt("阶段 5：资料没读到，先补读再整理"),
         }
 
-    if not build_full or not topics_path.is_file() or missing_topics or not verify_ok or not receipt_ok:
+    if not light_done and (not build_full or not topics_path.is_file() or missing_topics or not verify_ok or not receipt_ok):
         return {
             "schema_version": "1.1",
             "stage": "stage5_curate_publish",
-            "stage_name": "阶段 5：整理正式知识、独立通读与发布",
+            "stage_name": "阶段 5：轻量整理、客户词典与发布",
             "gate": "none",
             "curation": {
                 "build_stage": config.get("build_stage", "full"),
@@ -1090,10 +1100,13 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
                 "published": receipt_ok,
             },
             "instruction": (
-                "把 build_stage 设为 full，按主题逐个写完整理页并落盘（最后写速查卡 brief），跑 curate.py check 和 run_pipeline.py "
-                "直到 verified: true；派独立子 Agent 抽样通读；运行 publish_vault.py 发布进知识库，并附上最终未处理/特殊文件清点。"
+                "阶段 5 采用轻量整理流程（ADR-0005）：① 先运行 publish_vault.py --sources-only 发布来源层与台账；"
+                "② 有官网资料时运行 website_profile.py extract/record 从官网识别项目行业并写入 kb-config.json；"
+                "③ 运行 kb_dictionary.py draft/apply 编本库《客户词典》；"
+                "④ 按 SKILL.md 第 8 步写精简正式页与逐页原件地图；"
+                "⑤ 运行 light_mode.py finalize --vault <知识库> --strict 直到 ok: true，并附上最终未处理/特殊文件清点。"
             ),
-            "next_chat_prompt": next_prompt("阶段 5：续跑整理与发布"),
+            "next_chat_prompt": next_prompt("阶段 5：续跑轻量整理与发布"),
         }
 
     return {

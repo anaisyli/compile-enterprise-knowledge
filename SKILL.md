@@ -161,7 +161,8 @@ description: 编译并维护两层企业 Obsidian 知识库（内置客户授权
 
 8. **写整理页**（统一采用轻量整理模式，规则见 ADR-0005）：
    - 配置里 `build_stage` 是 `"sources_only"` 时不写整理页。用户批准写整理页后改成 `"full"`，在 `stage_authorization` 记下批准的原话和范围，再往下做。
-   - **先编本库《客户词典》（每个知识库一份，不用公共关键词表）**：运行 `python scripts/kb_dictionary.py draft --vault "<知识库>"`，按 `05_数据与审核/70_构建状态/dictionary/README.md` 逐批给去重后的标题归小板块（写 `answer-*.jsonl`，导航/页脚写 noise），并填 `draft.json`（一句话行业、本客户归类词、不适用的小板块及理由、中英别名、客户专属说法、硬事实写法）；再运行 `python scripts/kb_dictionary.py apply --vault "<知识库>"`（逐条检查，写出 `客户词典.json` 与《02_客户词典》，并重建索引）。只看标题，不读全文；以后补资料时 `draft` 只列新标题。索引贴小板块标签、缺口页、写作取料的别名扩展、外部调研的客户专属判断和 `check_article.py` 的硬事实格式都读这份词典。`kb_dictionary.py status` 查还有多少新标题没判。
+   - **先根据官网识别项目行业（有官网页面时，零额外抓网）**：运行 `python scripts/website_profile.py extract --vault "<知识库>"` 读取已抓取的首页/About/产品分类页摘要，按原文填写 4 项画像 JSON（`项目英文名称 / 行业或业务类别 / 主要业务与产品 / 市场、服务区域与网站语言`，每项含出处 URL、原文依据与 `官网明确 / 根据官网推定 / 官网不足` 判断），再运行 `python scripts/website_profile.py record --vault "<知识库>" --profile <画像.json>` 写进 `kb-config.json`（自动带入下方词典 `industry` 与看板摘要 `kb-summary.json`）。
+   - **再编本库《客户词典》（每个知识库一份，不用公共关键词表）**：运行 `python scripts/kb_dictionary.py draft --vault "<知识库>"`，按 `05_数据与审核/70_构建状态/dictionary/README.md` 逐批给去重后的标题归小板块（写 `answer-*.jsonl`，导航/页脚写 noise），并填 `draft.json`（一句话行业、本客户归类词、不适用的小板块及理由、中英别名、客户专属说法、硬事实写法）；再运行 `python scripts/kb_dictionary.py apply --vault "<知识库>"`（逐条检查，写出 `客户词典.json` 与《02_客户词典》，并重建索引）。只看标题，不读全文；以后补资料时 `draft` 只列新标题。索引贴小板块标签、缺口页、写作取料的别名扩展、外部调研的客户专属判断和 `check_article.py` 的硬事实格式都读这份词典。`kb_dictionary.py status` 查还有多少新标题没判。
    - **先用脚本 0 Token 抽全库跨格式小节清单**：运行 `python scripts/build_source_map.py --vault "<知识库>" --outline --output <临时清单.md>`，自动抽出所有 Word / Excel / PPT / PDF 画册 / 官网 / 本地资料的每一个 `## 小节 / 页 / 幻灯片 / Sheet` 的首句摘要与型号。
    - **按「各回各家 + 复杂按大类/话题分页」组织 `03_正式知识/10_客户知识/`**（不强求全量抄书，也绝不把全库链接一股脑塞进《产品-总览》）：
      1. `10_公司概述/公司-速查卡.md`（约 1,500 字内：主体与品牌、业务定位、能力边界、公开限制），文末挂 `## 公司信息原件地图`（可汇集 Word、PPT、官网中的公司简介小节）；
