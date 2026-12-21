@@ -276,7 +276,7 @@ def replace_block(text: str, kind: str, content: str, *, before: str = "原件�
     pattern = re.compile(rf"\n*<!-- 程序生成:{re.escape(kind)} 开始 -->.*?<!-- 程序生成:{re.escape(kind)} 结束 -->\n*", re.S)
     block = f"<!-- 程序生成:{kind} 开始 -->\n## {kind}\n\n{content}\n<!-- 程序生成:{kind} 结束 -->" if content else ""
     if pattern.search(text):
-        return pattern.sub(("\n\n" + block + "\n\n") if block else "\n\n", text, count=1).rstrip() + "\n"
+        return pattern.sub(lambda _m: (("\n\n" + block + "\n\n") if block else "\n\n"), text, count=1).rstrip() + "\n"
     if not block:
         return text
     lines = text.rstrip().split("\n")
