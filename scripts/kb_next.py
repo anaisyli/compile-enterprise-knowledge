@@ -571,14 +571,15 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
         config["d_drop"] = d_drop
         config["ask_client"] = ask_client
 
-    # Merge ask_client.json produced by screen_sources.py apply (existing keys take precedence).
+    # Merge ask_client.json produced by screen_sources.py apply, never overriding explicit d_drop/d_keep decisions.
     merged_ask = dict(config.get("ask_client") or {})
+    already_decided = set(config.get("d_drop") or []) | set(config.get("d_keep") or [])
     ask_added = False
     for raw_pkg in packages:
         ask_file = Path(raw_pkg) / "审计记录" / "ask_client.json"
         if is_screen_record(Path(raw_pkg)) and ask_file.is_file():
             for iid, why in load_json(ask_file).items():
-                if iid not in merged_ask:
+                if iid not in merged_ask and iid not in already_decided:
                     merged_ask[iid] = why
                     ask_added = True
     if ask_added:

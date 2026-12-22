@@ -456,8 +456,14 @@ def normalize_decisions(raw: Any) -> list[dict[str, Any]]:
                     or next((v.strip() for k, v in values.items() if k != "drop_blocks" and isinstance(v, str) and v.strip()), ""))
         note_parts = [p.strip() for p in (entry.get("decisionLabel"), entry.get("applicability"), entry.get("note"))
                       if isinstance(p, str) and p.strip()]
-        item: dict[str, Any] = {"id": entry.get("id"), "action": action, "note": "；".join(note_parts)}
-        if isinstance(selected, list) and selected and excluded:
+        raw_id = str(entry.get("id") or "").strip()
+        explicit_member = ""
+        if "__" in raw_id:
+            raw_id, explicit_member = raw_id.split("__", 1)
+        item: dict[str, Any] = {"id": raw_id, "action": action, "note": "；".join(note_parts)}
+        if explicit_member:
+            item["members"] = [explicit_member]
+        elif isinstance(selected, list) and selected and excluded:
             item["members"] = selected
         if question:
             item["question"] = question
@@ -2120,25 +2126,50 @@ def export_internal_webpage_json(build: Path, output: Path | None = None, vault:
                         except ValueError:
                             pass
                 formatted_members.append(entry_m)
-            issue_entry: dict[str, Any] = {
-                "id": record["id"],
-                "rootKey": record["key"],
-                "ledger": ledger,
-                "category": kind_of(record),
-                "product": ledger,
-                "title": record["row"][0],
-                "question": advice,
-                "evidenceCount": len(open_members) or 1,
-                "owner": record["row"][3] if len(record["row"]) > 3 else "知识库专员",
-                "originalValues": [["剩余证据", f"{len(open_members)} / {record.get('total', len(open_members))}"], ["根因键", record["key"]]],
-                "members": formatted_members,
-                "fields": extra_fields,
-                "choices": choices,
-            }
-            if rec_choice:
-                issue_entry["recommendedAction"] = rec_choice
-                issue_entry["recommendedReason"] = advice
-            issues.append(issue_entry)
+            if record["key"] == "pending_review" and len(formatted_members) > 1:
+                # Multiple pending_review documents often need different decisions (e.g., approve one, drop another):
+                # emit one independent decision card per document so each gets its own 4-way choice.
+                for idx_m, entry_m in enumerate(formatted_members, 1):
+                    short_title = entry_m["label"].split("（", 1)[0].lstrip("★ ").strip() or record["row"][0]
+                    sub_issue: dict[str, Any] = {
+                        "id": f"{record['id']}__{entry_m['memberId']}",
+                        "rootKey": record["key"],
+                        "ledger": ledger,
+                        "category": kind_of(record),
+                        "product": f"{ledger} · 第 {idx_m}/{len(formatted_members)} 份",
+                        "title": f"待审资料：{short_title}",
+                        "question": advice,
+                        "evidenceCount": 1,
+                        "owner": record["row"][3] if len(record["row"]) > 3 else "知识库专员",
+                        "originalValues": [["来源台账", record["id"]], ["根因键", record["key"]]],
+                        "members": [entry_m],
+                        "fields": extra_fields,
+                        "choices": choices,
+                    }
+                    if rec_choice:
+                        sub_issue["recommendedAction"] = rec_choice
+                        sub_issue["recommendedReason"] = advice
+                    issues.append(sub_issue)
+            else:
+                issue_entry: dict[str, Any] = {
+                    "id": record["id"],
+                    "rootKey": record["key"],
+                    "ledger": ledger,
+                    "category": kind_of(record),
+                    "product": ledger,
+                    "title": record["row"][0],
+                    "question": advice,
+                    "evidenceCount": len(open_members) or 1,
+                    "owner": record["row"][3] if len(record["row"]) > 3 else "知识库专员",
+                    "originalValues": [["剩余证据", f"{len(open_members)} / {record.get('total', len(open_members))}"], ["根因键", record["key"]]],
+                    "members": formatted_members,
+                    "fields": extra_fields,
+                    "choices": choices,
+                }
+                if rec_choice:
+                    issue_entry["recommendedAction"] = rec_choice
+                    issue_entry["recommendedReason"] = advice
+                issues.append(issue_entry)
 
     cus_items = []
     draft_groups = exported_groups = sent_groups = 0
