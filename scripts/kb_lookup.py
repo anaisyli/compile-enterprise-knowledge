@@ -937,6 +937,8 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
                             tags.append("单次沟通要点，不可直接引用")
                         elif hit.get("tier") == "T3":
                             tags.append("产品表字段，不可直接引用")
+                        elif hit.get("uses") and "article" not in hit["uses"]:
+                            tags.append("仅供内部参考，不可直接引用")
                         if hit["status"] == "待审":
                             tags.append("待审资料，还没人看过")
                         pending = f"（{'；'.join(tags)}）" if tags else ""

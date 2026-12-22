@@ -3,6 +3,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -51,11 +52,51 @@ class Task5GuardrailsTests(unittest.TestCase):
             "有效", card, {}, {},
         )
         self.assertIn('usage_scope: "industry_background_only"', rendered)
+        self.assertIn('uses: ["agent"]', rendered)
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            source = vault / "02_源资料/10_净化原文/行业资料/通用紧固件行业知识库.md"
+            source.parent.mkdir(parents=True)
+            source.write_text(rendered, encoding="utf-8")
+            formal = vault / "03_正式知识/10_客户知识/行业-速查.md"
+            formal.parent.mkdir(parents=True)
+            formal.write_text("# 行业速查\n\n- [[通用紧固件行业知识库|行业来源]]\n", encoding="utf-8")
+            kb_index.build(vault)
+            with closing(sqlite3.connect(kb_index.local_copy(vault))) as conn:
+                uses, = conn.execute("select uses from doc_meta where doc_id = ?", (doc["doc_id"],)).fetchone()
+            self.assertEqual(json.loads(uses), ["agent"])
+            result = kb_lookup.pack(vault, [], ["行业介绍"], None, False, False, brief=False)
+            self.assertIn("仅供内部参考，不可直接引用", result["text"])
+            errors, warnings = light_mode._audit_light_guardrails(vault)
+            self.assertEqual(errors, [])
+            self.assertTrue(any(source.stem in warning for warning in warnings), warnings)
+
+    def test_approved_third_party_background_is_not_a_company_reference_draft(self) -> None:
+        doc = {
+            "doc_id": "DOC-1234567890", "title": "技术资料", "tier": "T2",
+            "module": "50_行业知识与洞察", "item_id": "src-ind", "source_sha256": "a" * 64,
+            "role": "industry_background",
+        }
+        self.assertEqual(render_kb.doc_status(doc, [], {"T1", "T2"}), "有效")
+        card = render_kb.source_card(doc, "有效", [])
+        self.assertTrue(any("第三方整理资料" in line for line in card))
+        self.assertTrue(any("T2 第三方行业背景资料" in line for line in card))
+        rendered = render_kb.render_doc(doc, [], "有效", card, {}, {})
+        self.assertIn('tier_label: "第三方行业背景资料"', rendered)
+        self.assertIn('usage_scope: "industry_background_only"', rendered)
+        self.assertIn('uses: ["agent"]', rendered)
 
     def test_doc_status_respects_tiers_argument(self) -> None:
         doc_t4 = {"tier": "T4", "role": "", "d_unapproved": False}
         self.assertEqual(render_kb.doc_status(doc_t4, [], {"T1", "T2", "T4"}), "有效")
         self.assertEqual(render_kb.doc_status(doc_t4, [], {"T1", "T2"}), "待审")
+
+    def test_internal_d_approval_keeps_customer_review_on_source_card(self) -> None:
+        doc = {"title": "送检报告", "tier": "T2", "item_id": "src-report",
+               "decision": "D", "d_by": "pending_client", "d_unapproved": False}
+        card = "\n".join(render_kb.source_card(doc, "待客户确认", []))
+        self.assertIn("内部复核已通过。资料的可用范围仍待客户确认。", card)
+        self.assertNotIn("客户同意保留", card)
 
     def test_t4_fallback_search_tag_and_light_formal_page_guardrails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

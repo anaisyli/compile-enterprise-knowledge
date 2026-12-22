@@ -113,7 +113,7 @@ def short(text: str, limit: int = MAX_CELL) -> str:
 
 
 def internal_reference(doc):
-    return any("行业知识库" in str(doc.get(k) or "") for k in
+    return doc.get("role") == "industry_background" or any("行业知识库" in str(doc.get(k) or "") for k in
                ("original_name", "title", "display_name", "source_relpath", "package_path")) or doc.get("screen_reason") == "shared_industry_kb"
 
 

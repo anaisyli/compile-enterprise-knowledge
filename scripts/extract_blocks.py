@@ -1075,7 +1075,10 @@ def main() -> int:
                 unreadable = parse_actions(triage.get(item_id, {}).get("actions", []))[1]
                 if unreadable:
                     sheet_reports[item_id] = {"unreadable_locations": unreadable}
-            if reference_draft(units, config.get("doc_roles", {}).get(item_id)):
+            role = config.get("doc_roles", {}).get(item_id)
+            if role == "industry_background":
+                doc["role"] = role
+            elif reference_draft(units, role):
                 # A declared reference/draft; ownership cannot be inferred from that label.
                 doc["role"] = "reference"
                 for block in item_blocks:

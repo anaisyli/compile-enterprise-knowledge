@@ -132,6 +132,8 @@ def aliases_of(fields: dict[str, str]) -> list[str]:
 
 
 def uses_of(fields: dict[str, str]) -> list[str]:
+    if fields.get("usage_scope") == "industry_background_only":
+        return ["agent"]
     raw = fields.get("uses", "")
     if not raw:
         return []
@@ -1002,8 +1004,12 @@ def search(project: Path, query: str, limit: int, visibility: str | None, tier: 
     if not terms or not (project / INDEX).is_file():
         return []
     connection = sqlite3.connect(local_copy(project))
-    sql = ("select d.title, d.layer, d.tier, d.visibility, d.status, d.path, c.section, c.text "
-           "from chunks c join docs d on d.doc_id = c.doc_id where chunks match ? and d.status != '待重整'")
+    has_meta = connection.execute("select 1 from sqlite_master where name = 'doc_meta'").fetchone()
+    sql = f"select d.title, d.layer, d.tier, d.visibility, d.status, d.path, c.section, c.text, {'m.uses' if has_meta else 'null'} "
+    sql += "from chunks c join docs d on d.doc_id = c.doc_id "
+    if has_meta:
+        sql += "left join doc_meta m on m.doc_id = d.doc_id "
+    sql += "where chunks match ? and d.status != '待重整'"
     parameters: list[Any] = [" OR ".join(terms)]
     if visibility:
         sql += " and d.visibility = ?"
@@ -1022,7 +1028,7 @@ def search(project: Path, query: str, limit: int, visibility: str | None, tier: 
         rows = []  # An index from an older version has no layer names to filter on.
     connection.close()
     keys = ("title", "layer", "tier", "visibility", "status", "path", "section", "text")
-    return [dict(zip(keys, row)) for row in rows]
+    return [{**dict(zip(keys, row[:-1])), "uses": uses_of({"uses": row[-1] or ""})} for row in rows]
 
 
 def main() -> int:

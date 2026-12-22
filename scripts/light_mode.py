@@ -378,11 +378,16 @@ def _audit_light_guardrails(vault: Path) -> tuple[list[str], list[str]]:
     if (vault / kb_index.INDEX).is_file():
         conn = sqlite3.connect(kb_index.local_copy(vault))
         try:
-            cols = {r[1] for r in conn.execute("pragma table_info(docs)").fetchall()}
-            sel_uses = ", uses" if "uses" in cols else ", ''"
-            for dpath, tier, uses_raw in conn.execute(
-                f"select path, tier{sel_uses} from docs where layer = '原文'"
-            ).fetchall():
+            if conn.execute("select 1 from sqlite_master where name = 'doc_meta'").fetchone():
+                source_rows = conn.execute(
+                    "select docs.path, docs.tier, doc_meta.uses from docs "
+                    "left join doc_meta using (doc_id) where docs.layer = '原文'"
+                )
+            else:
+                cols = {r[1] for r in conn.execute("pragma table_info(docs)")}
+                legacy_uses = "uses" if "uses" in cols else "''"
+                source_rows = conn.execute(f"select path, tier, {legacy_uses} from docs where layer = '原文'")
+            for dpath, tier, uses_raw in source_rows:
                 try:
                     uses = json.loads(uses_raw) if isinstance(uses_raw, str) and uses_raw.startswith("[") else str(uses_raw or "").split(",")
                 except json.JSONDecodeError:

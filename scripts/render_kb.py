@@ -134,7 +134,7 @@ def source_card(doc: dict[str, Any], status: str, issue_links: list[str], layout
                 twin: str | None = None) -> list[str]:
     """Where a document came from. Original file names are not printed: they often name the
     customer a quote went to. The package's name map pairs each name here with the original."""
-    tier = TIERS[doc["tier"]]
+    tier_label = "第三方行业背景资料" if doc.get("role") == "industry_background" else TIERS[doc["tier"]]["label"]
     origin = doc.get("package_path") or ""
     rows = [f"> **来源**：{doc.get('source_label', '')}"]
     if origin.startswith("http"):
@@ -156,15 +156,20 @@ def source_card(doc: dict[str, Any], status: str, issue_links: list[str], layout
         rows.append(f"> - 抓取时间：{doc['fetched_at']}")
     if doc.get("source_sha256"):
         rows.append(f"> - SHA-256：`{doc['source_sha256'][:16]}`")
-    rows.append(f"> - 来源级别：{doc['tier']} {tier['label']}（只说明来源，不等于每句都已核实）")
+    rows.append(f"> - 来源级别：{doc['tier']} {tier_label}（只说明来源，不等于每句都已核实）")
     rows.append(f"> - 状态：{status}" + (f"；相关事项：{'、'.join(issue_links)}" if issue_links else ""))
     rows.append("> - 本文件只删除不改写；删除了什么见《内容清理记录》。")
-    if doc.get("decision") == "D":
+    if doc.get("decision") == "D" and doc.get("d_by") == "pending_client":
+        review = "内部复核已通过。" if not doc.get("d_unapproved") else ""
+        rows.append(f"> - 初筛 D 类。{review}资料的可用范围仍待客户确认。")
+    elif doc.get("decision") == "D":
         who = "内部判断保留" if doc.get("d_by") == "internal" else "客户同意保留"
         rows.append(f"> - 初筛 D 类，{who}。" + ("⚠ 内容自动扫描命中可疑词（别家品牌、促销、内部备注或客户名单等），"
                                                 "待处理或批准写入 review-decisions.json 的 approve_docs 后生效。"
                                                 if doc.get("d_unapproved") else "已通过内容自动扫描或人工批准，直接有效。"))
-    if doc.get("shared_industry_kb") or is_shared_industry_kb(doc.get("original_name") or doc.get("title") or "", doc.get("screen_reason") or ""):
+    if doc.get("role") == "industry_background":
+        rows.append("> - ⚠ 用途限定（第三方整理资料）：仅作内部行业背景和术语参考。产品规格、资质与服务口径须核对客户自有资料。")
+    elif doc.get("shared_industry_kb") or is_shared_industry_kb(doc.get("original_name") or doc.get("title") or "", doc.get("screen_reason") or ""):
         rows.append("> - ⚠ 用途限定（内部共用行业知识库）：仅作行业背景与术语参考，不代表客户自身能力、资质或承诺，写作时不得将其中内容写成客户能力。")
     if doc.get("role") == "reference":
         rows.append("> - ⚠ 参考整理稿：这份标有参考或草稿属性，事实归属待公司确认。"
@@ -227,8 +232,13 @@ def render_doc(doc: dict[str, Any], blocks: list[dict[str, Any]], status: str, c
         "status": status, "module": doc["module"], "source_item_id": doc["item_id"], "source_sha256": doc["source_sha256"],
         "flags": sum(1 for b in blocks if b.get("flags")), "generated_by": f"compile-enterprise-knowledge {SKILL_VERSION}",
     }
-    if doc.get("shared_industry_kb") or is_shared_industry_kb(doc.get("original_name") or doc.get("title") or "", doc.get("screen_reason") or ""):
+    if (doc.get("role") == "industry_background" or doc.get("shared_industry_kb")
+            or is_shared_industry_kb(doc.get("original_name") or doc.get("title") or "", doc.get("screen_reason") or "")):
         fields["usage_scope"] = "industry_background_only"
+        fields["visibility"] = "internal"
+        fields["uses"] = ["agent"] if status == "有效" else []
+    if doc.get("role") == "industry_background":
+        fields["tier_label"] = "第三方行业背景资料"
     parts = [frontmatter(fields), "", f"# {doc['title']}", "", *card]
     current, table_columns, show_images, pending_marked, previous = None, [], False, set(), ""
     row_notes: dict[str, list[str]] = {}
@@ -1021,7 +1031,7 @@ def main() -> int:
     for doc in docs.values():
         doc["d_unapproved"] = doc["item_id"] in waiting_d
         route = routes.get(doc["item_id"], {})
-        doc["d_by"] = "internal" if route.get("reason") == "kept_internally" else "client"
+        doc["d_by"] = {"kept_internally": "internal", "awaiting_client": "pending_client"}.get(route.get("reason"), "client")
         doc["shared_industry_kb"] = is_shared_industry_kb(
             doc.get("original_name") or route.get("display_name") or doc.get("title") or "",
             str(route.get("screen_reason") or ""),
