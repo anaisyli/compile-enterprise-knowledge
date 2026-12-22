@@ -759,12 +759,16 @@ def load_config(path: Path | None) -> dict[str, Any]:
 
 
 def unapproved_d(routes: dict[str, Any], decisions: dict[str, Any]) -> list[str]:
-    """Kept D files nobody has approved yet. Screening could not tell whether they may be used and
-    marked nothing inside them, so they stay 待审 until a person or the AI that looked writes their
-    item id (or DOC id) into review-decisions.json approve_docs."""
+    """D files routed into the KB without an explicit keep decision (neither client-approved nor
+    internally kept via d_keep). Explicitly kept D files (kept_internally / resolved_by_answer)
+    take effect directly without a redundant second approve_docs pass."""
     approved = set(decisions.get("approve_docs", []))
-    return sorted(i for i, r in routes.items() if r.get("decision") == "D" and r.get("route") == "kb"
-                  and i not in approved and f"DOC-{(r.get('source_hash') or '')[:10]}" not in approved)
+    return sorted(
+        i for i, r in routes.items()
+        if r.get("decision") == "D" and r.get("route") == "kb"
+        and r.get("reason") not in {"kept_internally", "resolved_by_answer"}
+        and i not in approved and f"DOC-{(r.get('source_hash') or '')[:10]}" not in approved
+    )
 
 
 EXCEL_ESCAPE = re.compile(r"_x([0-9A-Fa-f]{4})_")

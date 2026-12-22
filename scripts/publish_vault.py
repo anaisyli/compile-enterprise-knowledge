@@ -735,14 +735,18 @@ def main() -> int:
     run_info = load_json(build / "run-info.json") if (build / "run-info.json").is_file() else {}
     update_project_info(vault, run_info.get("packages", []), config=config)
     state = save_state(run, vault)
-    feedback_stage_dir = build / "feedback-archive"
-    if feedback_stage_dir.is_dir():
-        from apply_answers import VAULT_FEEDBACK_DIR, archive_feedback_file
-        for staged_json in sorted(feedback_stage_dir.glob("*.json")):
-            try:
-                archive_feedback_file(staged_json, vault / VAULT_FEEDBACK_DIR)
-            except OSError as exc:
-                warnings.append(f"客户反馈 JSON 自动归档失败（{staged_json.name}）：{exc}")
+    from apply_answers import VAULT_FEEDBACK_DIR, archive_feedback_file
+    for stage_subdir, vault_subdir, label in (
+        ("feedback-archive", VAULT_FEEDBACK_DIR, "客户反馈 JSON"),
+        ("internal-decisions-archive", Path("05_数据与审核/10_确认网页与反馈/内部决策"), "内部决策 JSON"),
+    ):
+        stage_dir = build / stage_subdir
+        if stage_dir.is_dir():
+            for staged_json in sorted(stage_dir.glob("*.json")):
+                try:
+                    archive_feedback_file(staged_json, vault / vault_subdir)
+                except OSError as exc:
+                    warnings.append(f"{label}自动归档失败（{staged_json.name}）：{exc}")
     if checkpoint.get("build_id"):
         write_json(vault / STATE / PIPELINE_CHECKPOINT, {
             key: checkpoint[key] for key in ("build_id", "packages", "routing", "source_inputs",

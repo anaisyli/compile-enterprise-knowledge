@@ -2405,8 +2405,23 @@ def main(argv: list[str] | None = None) -> int:
             target = None if args.webpage_json == "__DEFAULT__" else Path(args.webpage_json).resolve()
             result["webpage_json"] = str(export_internal_webpage_json(build, target))
     elif args.command == "collect":
-        data = load_json(Path(args.decisions))
+        decisions_path = Path(args.decisions).resolve()
+        data = load_json(decisions_path)
         result = collect(build, data, dry_run=args.dry_run)
+        if not args.dry_run and decisions_path.suffix.casefold() == ".json":
+            from apply_answers import archive_feedback_file
+            archived_decisions: dict[str, Any] = {}
+            staged = archive_feedback_file(decisions_path, build / "internal-decisions-archive")
+            if staged:
+                archived_decisions["staged"] = staged
+            if args.vault:
+                vault_archived = archive_feedback_file(
+                    decisions_path, Path(args.vault).resolve() / "05_数据与审核/10_确认网页与反馈/内部决策"
+                )
+                if vault_archived:
+                    archived_decisions["vault"] = vault_archived
+            if archived_decisions:
+                result["archived_decisions"] = archived_decisions
     elif args.command == "undo":
         result = undo(build, args.batch or None)
     elif args.command == "allow-term":

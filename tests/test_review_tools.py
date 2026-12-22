@@ -212,7 +212,7 @@ class ReviewToolTests(Base):
         self.assertGreater(report["added"], 0)
         self.assertEqual(before, sorted(str(p.relative_to(vault)) for p in vault.rglob("*")))
 
-    def test_d_review_lists_both_piles_and_writes_the_answers_back(self) -> None:
+    def test_d_review_lists_undecided_and_skips_already_kept_d(self) -> None:
         self.write_units("d1", [{"locator": "page 1", "text": "规格书：亮度 500 尼特。Buy One Get One Free"}])
         self.add_assets(asset("z1", "旧资料.zip", "D", "unknown", path="D/旧资料/旧资料.zip", source_relpath="旧资料/旧资料.zip"))
         self.edit_config(d_keep=["d1"])
@@ -220,21 +220,15 @@ class ReviewToolTests(Base):
         exported = run("d_review.py", "export", "--out", str(self.out))
         self.assertEqual(exported.returncode, 0, exported.stdout + exported.stderr)
         folder = self.build / "d-review"
-        approve = [json.loads(line) for line in (folder / "todo-approve.jsonl").read_text(encoding="utf-8").splitlines()]
-        decide = [json.loads(line) for line in (folder / "todo-decide.jsonl").read_text(encoding="utf-8").splitlines()]
-        self.assertEqual([a["item_id"] for a in approve], ["d1"])
-        self.assertTrue(approve[0]["watch"], approve[0])  # The promotion is pointed out.
+        approve = [json.loads(line) for line in (folder / "todo-approve.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+        decide = [json.loads(line) for line in (folder / "todo-decide.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(approve, [])
         self.assertEqual([d["item_id"] for d in decide], ["z1"])
-        promo = approve[0]["watch"][0]["block_id"]
         (folder / "answer-1.jsonl").write_text(
-            json.dumps({"doc_id": approve[0]["doc_id"], "decision": "approve_after_drop", "drop_blocks": [promo]}) + "\n"
-            + json.dumps({"folder": decide[0]["folder"], "decision": "drop", "reason": "压缩包"}, ensure_ascii=False) + "\n",
+            json.dumps({"folder": decide[0]["folder"], "decision": "drop", "reason": "压缩包"}, ensure_ascii=False) + "\n",
             encoding="utf-8")
         collected = run("d_review.py", "collect", "--out", str(self.out), "--config", str(self.config))
         self.assertEqual(collected.returncode, 0, collected.stdout + collected.stderr)
-        decisions = json.loads((self.build / "review-decisions.json").read_text(encoding="utf-8"))
-        self.assertIn(approve[0]["doc_id"], decisions["approve_docs"])
-        self.assertIn(promo, decisions["drop_blocks"])
         self.assertIn("z1", self.config_value()["d_drop"])
         result = self.built()
         self.assertNotIn("还没决定", result.stdout)
