@@ -1993,7 +1993,7 @@ def _build_evidence_for_cus(
     return [ev]
 
 
-def export_internal_webpage_json(build: Path, output: Path | None = None) -> Path:
+def export_internal_webpage_json(build: Path, output: Path | None = None, vault: Path | None = None) -> Path:
     """Export an internal-review-input.v1 JSON directly consumable by customer-confirmation-webpage --mode internal."""
     state = load_state(build)
     records = records_of(build)
@@ -2110,12 +2110,15 @@ def export_internal_webpage_json(build: Path, output: Path | None = None) -> Pat
                             pass
                 doc_id_for_clean = (doc_obj or {}).get("doc_id") or (doc_match.group(1) if doc_match else "")
                 if doc_id_for_clean and isinstance(published_map.get(doc_id_for_clean), str):
-                    clean_file = clean_root / published_map[doc_id_for_clean]
-                    entry_m["cleanPath"] = str(clean_file)
-                    try:
-                        entry_m["cleanUrl"] = clean_file.as_uri()
-                    except ValueError:
-                        pass
+                    rel_clean = published_map[doc_id_for_clean]
+                    clean_candidates = [*( [vault / "02_源资料/10_净化原文" / rel_clean] if vault else [] ), clean_root / rel_clean]
+                    clean_file = next((c for c in clean_candidates if c.is_file()), None)
+                    if clean_file is not None:
+                        entry_m["cleanPath"] = str(clean_file)
+                        try:
+                            entry_m["cleanUrl"] = clean_file.as_uri()
+                        except ValueError:
+                            pass
                 formatted_members.append(entry_m)
             issue_entry: dict[str, Any] = {
                 "id": record["id"],
@@ -2501,6 +2504,7 @@ def main(argv: list[str] | None = None) -> int:
         if name == "review":
             p.add_argument("--webpage-json", nargs="?", const="__DEFAULT__", default=None,
                            help="Also export internal-review-input.v1 JSON for customer-confirmation-webpage --mode internal")
+            p.add_argument("--vault", help="Optional vault path so clean-text links point to the shared vault copy")
         if name == "collect":
             p.add_argument("--decisions", required=True, help="JSON: {\"decisions\": [{\"id\", \"action\", …}]} or governance-decisions.v1")
             p.add_argument("--dry-run", action="store_true", help="Preview changes without modifying state or ledgers")
@@ -2540,7 +2544,8 @@ def main(argv: list[str] | None = None) -> int:
         result = {"review": str(review(build)), "template": str(build / "governance-decisions-template.json")}
         if args.webpage_json:
             target = None if args.webpage_json == "__DEFAULT__" else Path(args.webpage_json).resolve()
-            result["webpage_json"] = str(export_internal_webpage_json(build, target))
+            vault_arg = Path(args.vault).resolve() if getattr(args, "vault", None) else None
+            result["webpage_json"] = str(export_internal_webpage_json(build, target, vault=vault_arg))
     elif args.command == "collect":
         decisions_path = Path(args.decisions).resolve()
         data = load_json(decisions_path)

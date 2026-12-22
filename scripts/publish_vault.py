@@ -816,6 +816,34 @@ def main() -> int:
     csv_changed = attach_csv_open_links(vault, False)
     if csv_changed:
         keep_receipt(vault, csv_changed, False)
+    internal_page_out = vault / "05_数据与审核/10_确认网页与反馈/内部决策/待审决策页.html"
+    webpage_builder = Path(__file__).resolve().parents[2] / "customer-confirmation-webpage" / "scripts" / "build_review_page.py"
+    if (build / "governance.json").is_file() and webpage_builder.is_file():
+        try:
+            import governance_state as _gs
+            _gs_state = _gs.load_state(build)
+            _gs_records = _gs.records_of(build)
+            has_internal_todo = any(
+                _gs_state.get("items", {}).get(rec["id"], {}).get("status", "action_needed") in {"action_needed", "risk_retained"}
+                for _ledger in ("ANM", "MAT") for rec in _gs_records.get(_ledger, [])
+            )
+            if has_internal_todo or internal_page_out.is_file():
+                json_path = _gs.export_internal_webpage_json(build, vault=vault)
+                _wp_data = load_json(json_path) or {}
+                if _wp_data.get("issues") or _wp_data.get("autoResolved") or _wp_data.get("riskRetained"):
+                    internal_page_out.parent.mkdir(parents=True, exist_ok=True)
+                    wp_run = subprocess.run(
+                        [sys.executable, str(webpage_builder), "--mode", "internal",
+                         "--data", str(json_path), "--output", str(internal_page_out)],
+                        capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    )
+                    if wp_run.returncode:
+                        tail = (wp_run.stderr or wp_run.stdout or "").strip().splitlines()[-1:] or [f"退出码 {wp_run.returncode}"]
+                        warnings.append(f"提示：发布后自动刷新内部待审决策页失败（{tail[0]}），不影响知识库发布。")
+                    else:
+                        entry["internal_decision_page"] = str(internal_page_out)
+        except Exception as exc:
+            warnings.append(f"提示：发布后自动刷新内部待审决策页跳过（{exc}），不影响知识库发布。")
     manage = run_manage(Path(args.manage_skill).resolve() / "scripts", vault) if args.manage_skill else {}
     print(json.dumps({**entry, "index_chunks": index["chunks"], "manage": manage, "warnings": warnings}, ensure_ascii=False))
     return 1 if any(manage.values()) else 0
