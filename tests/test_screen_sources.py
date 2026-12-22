@@ -1121,6 +1121,32 @@ class ScreenSourcesTests(unittest.TestCase):
             direct_loaded = kb_common.load_package(zip_emb_path)["assets"][0]
             self.assertEqual(direct_loaded["decision"], "E")
 
+    def test_packaging_supplier_report_rule_excludes_packaging_reports_but_keeps_catalogs(self) -> None:
+        rules = screen_sources.load_rules()
+        should_exclude = [
+            "Corrugating medium瓦楞纸PVC、PCN等报告(英文).pdf",
+            "Liner board 箱纸板卤素Halogen报告（英文）.pdf",
+            "PFAS; Cardboard 箱纸板全氟和多氟烷基化合物报告.pdf",
+            "Heavy Metal Test Report for Carton.pdf",
+            "Stretch film – REACHSVHC documentation.pdf",
+            "TDS;PE stretch film.docx",
+            "TDS;PET Strapping Band.docx",
+            "TDS;plywood.docx",
+            "TDS;AL-MH used for labels.pdf",
+        ]
+        for name in should_exclude:
+            dec, code, _ = screen_sources.rule_decision(name, 1024, rules)
+            self.assertEqual((dec, code), ("E", "packaging_supplier_report"), name)
+
+        should_keep = [
+            "Carton Box Product Catalog.pdf",
+            "Concrete Bolt Catalog.pdf",
+            "ISO 9001 Certificate.pdf",
+        ]
+        for name in should_keep:
+            dec, code, _ = screen_sources.rule_decision(name, 1024, rules)
+            self.assertNotEqual(code, "packaging_supplier_report", name)
+
 
 if __name__ == "__main__":
     unittest.main()
