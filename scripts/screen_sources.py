@@ -1116,7 +1116,9 @@ def audit_embedded_packages(
     overrides = read_json(record / EMBEDDED_OVERRIDES, {})
     if not isinstance(overrides, dict):
         overrides = {}
-    new_overrides = dict(overrides)
+    old_by_pkg = overrides.get("__by_package__") if isinstance(overrides.get("__by_package__"), dict) else {}
+    new_by_pkg: dict[str, dict[str, dict[str, Any]]] = {k: dict(v) for k, v in old_by_pkg.items() if isinstance(v, dict)}
+    new_overrides: dict[str, Any] = {k: v for k, v in overrides.items() if k != "__by_package__" and isinstance(v, dict)}
     seen_shas: dict[str, str] = dict(known_shas or {})
     packages_out: list[dict[str, Any]] = []
     total_orig = Counter()
@@ -1192,13 +1194,17 @@ def audit_embedded_packages(
                 total_buckets["B1"] += 1
                 continue
 
-            existing_ov = overrides.get(item_id)
+            pkg_key = os.path.normcase(os.path.normpath(emb_str)).rstrip("\\/")
+            pkg_ov_map = new_by_pkg.setdefault(pkg_key, {})
+            existing_ov = pkg_ov_map.get(item_id) or (overrides.get(item_id) if isinstance(overrides.get(item_id), dict) else None)
             if isinstance(existing_ov, dict) and existing_ov.get("decided_by") in {"agent", "human"}:
                 eff_dec = existing_ov.get("decision") or orig_dec
                 eff_code = existing_ov.get("reason_code") or "reviewed"
                 eff_note = existing_ov.get("reason_note") or ""
                 eff_bucket = existing_ov.get("bucket") or ("B1" if eff_dec == "E" else "B2" if eff_dec == "A" else "B4")
                 decided_by = existing_ov["decided_by"]
+                if item_id:
+                    pkg_ov_map[item_id] = existing_ov
             else:
                 # Unified rescreening with current rules; old A/B/D/E only recorded in reason_note.
                 sha = str(asset.get("source_hash") or "").strip()
@@ -1260,6 +1266,7 @@ def audit_embedded_packages(
                     }
                     if res_type:
                         ov_entry["resource_type"] = res_type
+                    pkg_ov_map[item_id] = ov_entry
                     new_overrides[item_id] = ov_entry
 
             eff_counts[eff_dec] += 1
@@ -1309,6 +1316,8 @@ def audit_embedded_packages(
             "cleanup_b_count": len(pkg_cleanup_b),
         })
 
+    if new_by_pkg:
+        new_overrides["__by_package__"] = new_by_pkg
     if new_overrides != overrides:
         write_json_atomic(record / EMBEDDED_OVERRIDES, new_overrides)
 
@@ -1645,6 +1654,7 @@ def apply(args: argparse.Namespace) -> int:
         overrides = read_json(record / EMBEDDED_OVERRIDES, {})
         if not isinstance(overrides, dict):
             overrides = {}
+        by_pkg = overrides.get("__by_package__") if isinstance(overrides.get("__by_package__"), dict) else {}
         for entry in emb_updates:
             ov = {
                 "decision": entry["decision"],
@@ -1655,6 +1665,12 @@ def apply(args: argparse.Namespace) -> int:
             if entry.get("resource_type"):
                 ov["resource_type"] = entry["resource_type"]
             overrides[entry["item_id"]] = ov
+            pkg_owner = emb_known.get(entry["item_id"])
+            if pkg_owner:
+                pk = os.path.normcase(os.path.normpath(pkg_owner)).rstrip("\\/")
+                by_pkg.setdefault(pk, {})[entry["item_id"]] = ov
+        if by_pkg:
+            overrides["__by_package__"] = by_pkg
         write_json_atomic(record / EMBEDDED_OVERRIDES, overrides)
         row_shas = {r["source_hash"]: r["item_id"] for r in rows if r.get("source_hash") and r.get("reason_code") != "source_missing"}
         audit_embedded_packages(record, settings.get("embedded_packages") or [], load_rules(), known_shas=row_shas)

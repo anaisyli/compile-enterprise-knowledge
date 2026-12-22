@@ -184,6 +184,98 @@ class Task5GuardrailsTests(unittest.TestCase):
             self.assertIn("700 MPa", clean_md)
             self.assertNotIn("限时促销", clean_md)
 
+    def test_task2_light_guardrails_block_verify_and_publish(self) -> None:
+        import hashlib
+        import subprocess
+        from tests.test_review_tools import asset
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pkg = root / "package"
+            out = root / "run"
+            vault = root / "vault"
+            cfg = root / "kb-config.json"
+            (pkg / "审计记录").mkdir(parents=True)
+            (pkg / "A/产品").mkdir(parents=True)
+            f = pkg / "A/产品/简介.txt"
+            f.write_text("测试科技专注于工业自动化设备制造。", encoding="utf-8")
+            a_rec = asset("a1", "简介.txt", "A", "product", path="A/产品/简介.txt", source_relpath="产品/简介.txt")
+            a_rec["source_hash"] = hashlib.sha256(f.read_bytes()).hexdigest()
+            a_rec["byte_size"] = f.stat().st_size
+            (pkg / "审计记录/package-manifest.json").write_text(json.dumps({"assets": [a_rec]}, ensure_ascii=False), encoding="utf-8")
+            cfg.write_text(json.dumps({
+                "project_id": "P-961", "company": "测试科技", "own_terms": ["测试科技"],
+                "curation": {"mode": "light"}, "sample_review": False, "build_stage": "sources_only",
+            }, ensure_ascii=False), encoding="utf-8")
+
+            # Prepare a light vault containing a formal page with a non-own mobile phone number
+            formal = vault / "03_正式知识/10_客户知识/10_公司概述/公司-速查卡.md"
+            formal.parent.mkdir(parents=True)
+            (vault / "01_工作台").mkdir(parents=True)
+            formal.write_text("---\ntitle: 公司速查卡\n---\n\n# 公司速查卡\n\n## 联系方式\n\n联系人手机：13510114259。\n", encoding="utf-8")
+            (vault / "05_数据与审核/70_构建状态").mkdir(parents=True)
+            (vault / "05_数据与审核/70_构建状态/kb-config.json").write_text(cfg.read_text(encoding="utf-8"), encoding="utf-8")
+
+            proc_pipe = subprocess.run(
+                [sys.executable, str(SCRIPTS / "run_pipeline.py"), "--package", str(pkg), "--out", str(out), "--config", str(cfg)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(proc_pipe.returncode, 0, proc_pipe.stdout + "\n" + proc_pipe.stderr)
+
+            # 1) Even after run_pipeline passes without --vault, publish_vault.py must independently hard-block 13510114259
+            proc_p = subprocess.run(
+                [sys.executable, str(SCRIPTS / "publish_vault.py"), "--out", str(out), "--vault", str(vault), "--sources-only"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertNotEqual(proc_p.returncode, 0, proc_p.stdout + "\n" + proc_p.stderr)
+            self.assertIn("13510114259", proc_p.stdout + proc_p.stderr)
+
+            # 2) verify_kb.py --vault must also independently fail with hard phone error
+            proc_v = subprocess.run(
+                [sys.executable, str(SCRIPTS / "verify_kb.py"), "--package", str(pkg),
+                 "--text-dir", str(out / "04_知识库构建/package-text"), "--out", str(out),
+                 "--config", str(cfg), "--vault", str(vault)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertNotEqual(proc_v.returncode, 0, proc_v.stdout + "\n" + proc_v.stderr)
+            self.assertIn("13510114259", proc_v.stdout + proc_v.stderr)
+
+    def test_task3_pending_review_excerpt_includes_guard_brand_terms(self) -> None:
+        import governance_state
+
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp) / "04_知识库构建"
+            build.mkdir(parents=True)
+            (build / "kb-config.json").write_text(json.dumps({"project_id": "P-963", "company": "测试科技"}), encoding="utf-8")
+            (build / "guard-terms.json").write_text(json.dumps({"hard": [], "soft": ["CompetitorBrandX"]}), encoding="utf-8")
+            (build / "docs.jsonl").write_text(
+                json.dumps({"doc_id": "DOC-1111111111", "item_id": "d1", "title": "对比页", "d_unapproved": True}) + "\n",
+                encoding="utf-8",
+            )
+            (build / "blocks.jsonl").write_text(
+                json.dumps({"doc_id": "DOC-1111111111", "block_id": "abcd1234", "status": "kept",
+                            "text": "本机型兼容 CompetitorBrandX 支架结构。", "flags": []}) + "\n",
+                encoding="utf-8",
+            )
+            (build / "governance.json").write_text(json.dumps({
+                "ANM": [], "CUS": [],
+                "MAT": [{
+                    "id": "MAT-001", "key": "pending_review", "row": ["已入库待审的资料", "1 份", "待知识库专员判断", "知识库专员"],
+                    "total": 1, "members": [{"key": "m1", "text": "对比页（`DOC-1111111111`，资料编号 `d1`，[D类待审]）", "status": "open"}],
+                }],
+            }, ensure_ascii=False), encoding="utf-8")
+            (build / "governance-state.json").write_text(json.dumps({
+                "items": {"MAT-001": {"status": "action_needed", "ledger": "MAT", "members": {"m1": {"text": "对比页（`DOC-1111111111`，资料编号 `d1`，[D类待审]）", "status": "open"}}}},
+                "extra_cus": [], "disputed_values": [], "cus_batches": {}, "history": [],
+            }, ensure_ascii=False), encoding="utf-8")
+
+            web_json = governance_state.export_internal_webpage_json(build)
+            data = json.loads(web_json.read_text(encoding="utf-8"))
+            issue = next(i for i in data["issues"] if i["rootKey"] == "pending_review")
+            detail = issue["members"][0].get("detail", "")
+            self.assertIn("CompetitorBrandX", detail)
+            self.assertIn("可疑段原文", detail)
+
 
 if __name__ == "__main__":
     unittest.main()

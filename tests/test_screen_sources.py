@@ -1057,6 +1057,70 @@ class ScreenSourcesTests(unittest.TestCase):
             self.assertEqual(by_id2["emb-unclear"]["decision"], "A")
             self.assertEqual(by_id2["emb-c1"]["decision"], "C")
 
+    def test_embedded_overrides_isolated_per_package_and_order_independent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "raw"
+            rec = root / "record"
+            write_file(src / "公司简介.txt", "测试科技主营工业控制器。")
+
+            # Two separate embedded packages that happen to share the exact same item_id "dup-001"
+            pkg_a = src / "旧包A"
+            fa = write_file(pkg_a / "D-待定/Shipping Documents For PO1.txt", "shipping a")
+            write_file(pkg_a / "审计记录/package-manifest.json", json.dumps({
+                "assets": [{
+                    "item_id": "dup-001", "display_name": "Shipping Documents For PO1.txt", "decision": "D",
+                    "resource_type": "product", "asset_kind": "document",
+                    "source_hash": hashlib.sha256(fa.read_bytes()).hexdigest(),
+                    "byte_size": fa.stat().st_size, "path": "D-待定/Shipping Documents For PO1.txt",
+                    "copy_status": "copied", "usable_as_fact": False, "pending_client_review": False, "pending_units": [],
+                }]
+            }, ensure_ascii=False))
+
+            pkg_b = src / "旧包B"
+            fb = write_file(pkg_b / "D-待定/M8 Washer Drawing.txt", "drawing b")
+            write_file(pkg_b / "审计记录/package-manifest.json", json.dumps({
+                "assets": [{
+                    "item_id": "dup-001", "display_name": "M8 Washer Drawing.txt", "decision": "D",
+                    "resource_type": "product", "asset_kind": "document",
+                    "source_hash": hashlib.sha256(fb.read_bytes()).hexdigest(),
+                    "byte_size": fb.stat().st_size, "path": "D-待定/M8 Washer Drawing.txt",
+                    "copy_status": "copied", "usable_as_fact": False, "pending_client_review": False, "pending_units": [],
+                }]
+            }, ensure_ascii=False))
+
+            # Also a zipped embedded package unpacked under rec/解压/... to verify direct load_package discovery
+            z_bytes = b"shipping manifest zip"
+            z_manifest = json.dumps({
+                "assets": [{
+                    "item_id": "zip-emb-1", "display_name": "Booking Form.txt", "decision": "D",
+                    "resource_type": "product", "asset_kind": "document",
+                    "source_hash": hashlib.sha256(z_bytes).hexdigest(),
+                    "byte_size": len(z_bytes), "path": "D-待定/Booking Form.txt",
+                    "copy_status": "copied", "usable_as_fact": False, "pending_client_review": False, "pending_units": [],
+                }]
+            }, ensure_ascii=False).encode("utf-8")
+            make_zip(src / "旧包C.zip", [
+                ("旧包C/审计记录/package-manifest.json", z_manifest),
+                ("旧包C/D-待定/Booking Form.txt", z_bytes),
+            ])
+
+            code, out = run_cli("scan", "--source", str(src), "--record", str(rec),
+                                "--project-id", "P-913", "--company", "测试科技")
+            self.assertEqual(code, 0, out)
+
+            pkgs = kb_common.expand_packages([rec])
+            by_name = {p.name: kb_common.load_package(p)["assets"][0] for p in pkgs[1:]}
+            # Per-package isolation: dup-001 in 旧包A is E, dup-001 in 旧包B is A
+            self.assertEqual(by_name["旧包A"]["decision"], "E")
+            self.assertEqual(by_name["旧包B"]["decision"], "A")
+
+            # Order-independent fallback: clear global cache and load unpacked embedded package directly
+            zip_emb_path = next(p for p in pkgs[1:] if p.name == "旧包C")
+            kb_common._EMBEDDED_OVERRIDES.clear()
+            direct_loaded = kb_common.load_package(zip_emb_path)["assets"][0]
+            self.assertEqual(direct_loaded["decision"], "E")
+
 
 if __name__ == "__main__":
     unittest.main()

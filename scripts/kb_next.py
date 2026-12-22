@@ -690,15 +690,11 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
         config["express_mode"] = True
         config["page_check"] = {"skip": "极速版暂跳过看图核对，二期可补全"}
         config["build_stage"] = "sources_only"
-    if not isinstance(config.get("curation"), dict) or not config["curation"].get("mode"):
-        config.setdefault("curation", {})["mode"] = "light"
     else:
+        # Clear any stale express_mode left over from a previous express run reusing the same config.
         config.pop("express_mode", None)
         # Standard path runs Stage 2-4 in sources_only so run_pipeline.py does not curate prematurely.
         config["build_stage"] = "sources_only"
-    if not isinstance(config.get("curation"), dict) or not config["curation"].get("mode"):
-        config.setdefault("curation", {})["mode"] = "light"
-
     if not isinstance(config.get("curation"), dict) or not config["curation"].get("mode"):
         config.setdefault("curation", {})["mode"] = "light"
     if d_still_undecided and not dry_run:

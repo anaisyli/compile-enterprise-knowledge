@@ -471,7 +471,8 @@ def build(
         "看过原件后写进 kb-config.json 的 d_keep / d_drop；要客户定的写进 ask_client（进 CUS 和客户确认表）；"
         "内部保留的文档经内容自动扫描零命中则直接有效，命中可疑词时进入待审；保留的图片和视频直接进素材",
         "客户回答或资料更新时")
-    from kb_common import D_WATCH_PATTERN
+    from kb_common import d_content_hits
+    guard_terms = load_json(build_dir / "guard-terms.json") if (build_dir / "guard-terms.json").is_file() else {}
     pending_review_members: list[str] = []
     blocks_by_doc: dict[str, list[dict[str, Any]]] = {}
     for blk in blocks:
@@ -484,11 +485,9 @@ def build(
         if doc.get("d_unapproved"):
             hits = []
             for blk in blocks_by_doc.get(doc_id, []):
-                m = D_WATCH_PATTERN.search(str(blk.get("text") or ""))
-                if m:
-                    hits.append(f"`{blk['block_id']}`:{m.group(0)}")
-                elif any(f.get("type") in {"unverified_name", "brand_hidden"} for f in (blk.get("flags") or [])):
-                    hits.append(f"`{blk['block_id']}`:品牌/词表")
+                blk_hits = d_content_hits([blk], guard_terms)
+                if blk_hits:
+                    hits.append(f"`{blk['block_id']}`:{blk_hits[0]}")
                 if len(hits) >= 3:
                     break
             hit_str = f"；命中：{'、'.join(hits)}" if hits else ""

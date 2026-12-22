@@ -1038,9 +1038,8 @@ class StateTests(unittest.TestCase):
             gs.main(["cus-export", "--out", str(run_dir)])
         with self.assertRaisesRegex(SystemExit, "极速版"):
             gs.main(["cus-sent", "--out", str(run_dir), "--batch", "B-1"])
-        with self.assertRaisesRegex(SystemExit, "极速版"):
-            gs.main(["review", "--out", str(run_dir), "--webpage-json"])
-        # Plain review (minimal checklist without webpage export) remains allowed.
+        # Express mode allows internal decision webpage (MAT/ANM) and plain review.
+        self.assertEqual(gs.main(["review", "--out", str(run_dir), "--webpage-json"]), 0)
         self.assertEqual(gs.main(["review", "--out", str(run_dir)]), 0)
 
     def test_plain_snippet_strips_wikilinks_before_truncation(self) -> None:

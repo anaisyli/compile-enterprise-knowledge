@@ -30,9 +30,11 @@ STATUS_TIMESTAMP = re.compile(r"(?m)^更新于 \d{4}-\d{2}-\d{2} \d{2}:\d{2}(?:�
 
 
 def status_page_update_only(current: str, proposed: str) -> bool:
-    """Recognize the generated update timestamp without hiding edits to page content."""
+    """Recognize the generated update timestamp (and auto-attached CSV open link) without hiding edits to page content."""
+    from kb_relink import CSV_WIKI_RE
     marker = "更新于 <generated timestamp>。"
-    return STATUS_TIMESTAMP.sub(marker, current) == STATUS_TIMESTAMP.sub(marker, proposed)
+    norm = lambda text: CSV_WIKI_RE.sub(r"\1", STATUS_TIMESTAMP.sub(marker, text))
+    return norm(current) == norm(proposed)
 
 
 def archived_status_timestamp_drift(vault: Path, key: str, digest: str) -> bool:
@@ -299,6 +301,10 @@ def refresh(run: Path, vault: Path, apply: bool = False, recover: bool = False, 
             destination.write_text(text, encoding="utf-8-sig" if key.endswith(".csv") else "utf-8", newline="")
             receipt["files"][key] = normalized_hash(vault / key)
         write_text(build / "总览.md", texts[OVERVIEW.as_posix()])
+        from kb_relink import attach_csv_open_links
+        for key in attach_csv_open_links(vault, False):
+            if key in receipt.get("files", {}) and (vault / key).is_file():
+                receipt["files"][key] = normalized_hash(vault / key)
         receipt["navigation_refreshed_at"] = stamp
         write_json(vault / RECEIPT, receipt)
         if changed:

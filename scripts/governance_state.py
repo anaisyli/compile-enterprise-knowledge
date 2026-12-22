@@ -2068,7 +2068,8 @@ def export_internal_webpage_json(build: Path, output: Path | None = None) -> Pat
                 extra_fields = [{"key": "cus_question", "label": "转客户问法（仅选“转客户确认”时填写）", "placeholder": "写一句客户能直接回答的问题"}]
             is_removal_check = record["key"] == "heavy_removal" or kind_of(record) in {"heavy_removal", "removal"}
             formatted_members = []
-            from kb_common import D_WATCH_PATTERN
+            from kb_common import d_content_hits
+            guard_terms = load_json(build / "guard-terms.json") if (build / "guard-terms.json").is_file() else {}
             for m in open_members:
                 entry_m: dict[str, Any] = {
                     "memberId": m["key"],
@@ -2082,11 +2083,10 @@ def export_internal_webpage_json(build: Path, output: Path | None = None) -> Pat
                     if dm and dm.group(1) in blocks_by_doc:
                         excerpts = []
                         for blk in blocks_by_doc[dm.group(1)]:
-                            if blk.get("status") not in {"kept", "flagged", "pending_client"}:
-                                continue
-                            btxt = str(blk.get("text") or "")
-                            if D_WATCH_PATTERN.search(btxt) or any(f.get("type") in {"unverified_name", "brand_hidden"} for f in (blk.get("flags") or [])):
-                                excerpts.append(f"[{blk.get('block_id', '')}] {btxt[:160]}")
+                            blk_hits = d_content_hits([blk], guard_terms)
+                            if blk_hits:
+                                btxt = str(blk.get("text") or "")
+                                excerpts.append(f"[{blk.get('block_id', '')}｜{blk_hits[0]}] {btxt[:160]}")
                             if len(excerpts) >= 3:
                                 break
                         if excerpts:

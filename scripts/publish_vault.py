@@ -517,6 +517,14 @@ def main() -> int:
     if args.sources_only or light_mode_vault:
         planned = {key: path for key, path in planned.items() if not key.startswith(formal)}
     if light_mode_vault:
+        if (vault / "03_正式知识" / "10_客户知识").is_dir():
+            import light_mode as _light_mode
+            guard_errors, _ = _light_mode._audit_light_guardrails(vault)
+            if guard_errors:
+                raise SystemExit(
+                    "轻量正式页命中敏感词硬门槛，拒绝发布（请先清理后再发）：\n- "
+                    + "\n- ".join(guard_errors[:20])
+                )
         planned = {key: path for key, path in planned.items() if not key.startswith(cov_root)}
         warnings.append("检测到目标库为轻量模式：已自动保留既有 03_正式知识/10_客户知识 与轻量缺口/词典报告不被旧整理产物覆盖；发布后请运行 light_mode.py finalize --vault <库> --strict 刷新程序表、客户确认口径与索引。")
     validated_files = checkpoint.get("validated_files")
@@ -656,7 +664,13 @@ def main() -> int:
         if target.exists() and key not in previous:
             raise SystemExit(f"目标位置已有不是本 Skill 写的文件，不覆盖：{key}")
         if target.exists() and normalized_hash(target) != normalized_hash(source):
-            archive(vault, key, stamp, archived)
+            same_without_csv_link = False
+            if key in {"03_正式知识/90_素材/00_素材索引.md", "01_工作台/00_知识库总览.md"}:
+                from kb_relink import CSV_WIKI_RE
+                strip_csv = lambda p: CSV_WIKI_RE.sub(r"\1", p.read_text(encoding="utf-8-sig").replace("\r\n", "\n"))
+                same_without_csv_link = strip_csv(target) == strip_csv(source)
+            if not same_without_csv_link:
+                archive(vault, key, stamp, archived)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         written[key] = normalized_hash(target)

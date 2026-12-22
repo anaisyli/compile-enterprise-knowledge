@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 
@@ -92,7 +93,8 @@ class MonthlyAuditTests(unittest.TestCase):
     def test_batch_vault_root_monthly_audit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            green = make_vault(root, "P-001_正常项目知识库", pid="P-001", company="正常科技", website_date="2026-11-20")
+            recent_website = (date.today() - timedelta(days=5)).isoformat()
+            green = make_vault(root, "P-001_正常项目知识库", pid="P-001", company="正常科技", website_date=recent_website)
             # Only a refreshed vault (customer dictionary + passing light finalize) can be green.
             state = green / "05_数据与审核/70_构建状态"
             write(state / "客户词典.json", json.dumps({"headings": {}, "documents": {}}, ensure_ascii=False))

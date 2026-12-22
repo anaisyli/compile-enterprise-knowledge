@@ -261,6 +261,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--ocr-text-dir", help="OCR units; defaults to 04_知识库构建/mineru-units when present")
     parser.add_argument("--out", required=True, help="Run directory")
     parser.add_argument("--config", help="kb-config.json")
+    parser.add_argument("--vault", help="Optional target vault to enforce light-mode formal page guardrails")
     parser.add_argument("--sample", type=int, default=30, help="Blocks to list for a human or agent spot check")
     parser.add_argument("--seed", type=int, default=20261102)
     return parser.parse_args()
@@ -468,6 +469,12 @@ def main() -> int:
         body = IMAGE_LINK.sub(" ", body)
         for hit in sorted(set(scan_text(body, pattern, own_domains, config["own_contacts"], keep_texts, product_rows))):
             errors.append(f"{path.name}: forbidden content ({hit})")
+    if light_mode and args.vault:
+        v_root = Path(args.vault).resolve()
+        if (v_root / "03_正式知识" / "10_客户知识").is_dir():
+            import light_mode as _light_mode
+            guard_errors, _ = _light_mode._audit_light_guardrails(v_root)
+            errors.extend(guard_errors)
 
     # File names travel with the content, so they are checked too.
     if pattern:

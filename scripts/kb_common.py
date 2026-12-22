@@ -427,6 +427,10 @@ EMBEDDED_OVERRIDES_NAME = "审计记录/embedded_overrides.json"
 _EMBEDDED_OVERRIDES: dict[str, dict[str, dict[str, Any]]] = {}
 
 
+def _norm_pkg_key(path: str | Path) -> str:
+    return os.path.normcase(os.path.normpath(str(path))).rstrip("\\/")
+
+
 def _register_embedded_overrides(record: Path, settings: dict[str, Any], drive_mappings: dict[str, str] | None = None) -> None:
     overrides_path = record / EMBEDDED_OVERRIDES_NAME
     if not overrides_path.is_file():
@@ -434,13 +438,41 @@ def _register_embedded_overrides(record: Path, settings: dict[str, Any], drive_m
     overrides = load_json(overrides_path)
     if not isinstance(overrides, dict) or not overrides:
         return
+    by_pkg = overrides.get("__by_package__")
+    has_scoped = isinstance(by_pkg, dict)
+    scoped_norm = {_norm_pkg_key(k): v for k, v in by_pkg.items() if isinstance(v, dict)} if has_scoped else {}
+    flat_fallback = {k: v for k, v in overrides.items() if k != "__by_package__" and isinstance(v, dict)}
     for emb in settings.get("embedded_packages") or []:
         emb_path = canonical_path(emb, drive_mappings)
-        _EMBEDDED_OVERRIDES[os.path.normcase(str(emb_path))] = overrides
+        ek = _norm_pkg_key(emb_path)
+        if has_scoped and ek in scoped_norm:
+            _EMBEDDED_OVERRIDES[ek] = scoped_norm[ek]
+        elif flat_fallback:
+            _EMBEDDED_OVERRIDES[ek] = flat_fallback
+
+
+def _discover_embedded_overrides(package: Path) -> dict[str, dict[str, Any]] | None:
+    """Fallback when an embedded package is loaded directly before its parent screen record."""
+    pkg_key = _norm_pkg_key(package)
+    cur = package.parent
+    for _ in range(4):
+        if not cur or cur == cur.parent:
+            break
+        if (cur / SCREEN_SETTINGS).is_file() and (cur / EMBEDDED_OVERRIDES_NAME).is_file():
+            settings = load_json(cur / SCREEN_SETTINGS)
+            if isinstance(settings, dict):
+                _register_embedded_overrides(cur, settings)
+                if pkg_key in _EMBEDDED_OVERRIDES:
+                    return _EMBEDDED_OVERRIDES[pkg_key]
+        cur = cur.parent
+    return None
 
 
 def _apply_embedded_overrides(package: Path, assets: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    overrides = _EMBEDDED_OVERRIDES.get(os.path.normcase(str(package)))
+    pkg_key = _norm_pkg_key(package)
+    overrides = _EMBEDDED_OVERRIDES.get(pkg_key)
+    if overrides is None:
+        overrides = _discover_embedded_overrides(package)
     if not overrides:
         return assets
     updated: list[dict[str, Any]] = []

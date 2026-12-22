@@ -111,7 +111,7 @@ class KbNextTests(unittest.TestCase):
             out.mkdir()
             (vault / "01_工作台").mkdir(parents=True)
             cfg = out / "kb-config.json"
-            write_json(cfg, {"company": "示例公司", "package_read_only": True, "curation": {"ledger": "warn"}})
+            write_json(cfg, {"company": "示例公司", "package_read_only": True, "curation": {"mode": "legacy", "ledger": "warn"}})
             pkg.mkdir()
             source = pkg / "公司简介.docx"
             make_docx(source, ["公司专注户外服装与摇粒绒夹克开发。"])
@@ -617,8 +617,8 @@ class KbNextTests(unittest.TestCase):
             self.assertEqual(st_exp["schema_version"], "1.1")
             self.assertEqual(st_exp["stage"], "stage4_governance")
             self.assertTrue(st_exp["express_mode"])
-            self.assertIn("极速版不生成内部决策网页和客户确认网页", st_exp["instruction"])
-            self.assertIn("不挡发布", st_exp["instruction"])
+            self.assertIn("极速版不生成客户确认网页", st_exp["instruction"])
+            self.assertIn("内部决策页", st_exp["instruction"])
             # Express still has to work the ledger: no review list after the latest ledger change -> refuse.
             write_json(build / "kb-config.json", load_json(cfg))
             write_json(build / "governance-state.json", {"items": {}})
@@ -715,6 +715,53 @@ class KbNextTests(unittest.TestCase):
                 ]},
             )
             self.assertEqual(missing_ai_read(build, saved_cfg, decisions, routes, build / "mineru-units"), [])
+
+    def test_apply_plan_preserves_express_with_preset_curation_and_sets_standard_build_stage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pkg = make_package(root / "pkg")
+            out = root / "run"
+            cfg = root / "kb-config.json"
+            # (a) express_mode=True with preset curation.mode must preserve express_mode
+            cfg.write_text(
+                json.dumps({"project_id": "P-001", "company": "甲公司", "curation": {"mode": "light"}}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            self.assertEqual(self.run_cli("plan", "--package", str(pkg), "--out", str(out), "--config", str(cfg), "--json").returncode, 0)
+            d_file = root / "d-dec.jsonl"
+            d_file.write_text(
+                json.dumps({"item_id": "item-d-doc", "decision": "keep"}) + "\n"
+                + json.dumps({"item_id": "item-zip", "decision": "drop"}) + "\n",
+                encoding="utf-8",
+            )
+            ap_exp = json.loads(
+                self.run_cli(
+                    "apply-plan", "--out", str(out), "--config", str(cfg),
+                    "--approved-by", "测试员", "--evidence", "极速版开跑",
+                    "--d-decisions", str(d_file), "--express",
+                ).stdout
+            )
+            self.assertTrue(ap_exp["express_mode"])
+            self.assertEqual(ap_exp["build_stage"], "sources_only")
+            saved_exp = load_json(cfg)
+            self.assertTrue(saved_exp.get("express_mode"))
+            self.assertEqual(saved_exp.get("build_stage"), "sources_only")
+
+            # (b) standard path (non-express) must set build_stage="sources_only" and clear stale express_mode
+            cfg2 = root / "kb-config-std.json"
+            cfg2.write_text(json.dumps({"project_id": "P-001", "company": "甲公司"}, ensure_ascii=False), encoding="utf-8")
+            ap_std = json.loads(
+                self.run_cli(
+                    "apply-plan", "--out", str(out), "--config", str(cfg2),
+                    "--approved-by", "测试员", "--evidence", "完整版开跑",
+                    "--d-decisions", str(d_file),
+                ).stdout
+            )
+            self.assertFalse(ap_std["express_mode"])
+            self.assertEqual(ap_std["build_stage"], "sources_only")
+            saved_std = load_json(cfg2)
+            self.assertNotIn("express_mode", saved_std)
+            self.assertEqual(saved_std.get("build_stage"), "sources_only")
 
 
 if __name__ == "__main__":
