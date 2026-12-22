@@ -19,8 +19,8 @@ from uuid import uuid4
 from build_progress import (PIPELINE_CHECKPOINT, VERIFY_REPORT, batch_id, curation_inputs,
                             extracted_inputs, file_digest, output_digests, package_digests,
                             package_input_digests, routing_inputs)
-from kb_common import (BUILD_DIRECTORY, LOCK_HOLDER, SITE_VIEW_ROOT, canonical_path, expand_packages, is_package,
-                       load_config, load_json, run_lock, sha256_file, site_view_unset, write_json)
+from kb_common import (BUILD_DIRECTORY, LOCK_HOLDER, SITE_VIEW_ROOT, canonical_path, expand_packages, is_light_mode,
+                       is_package, load_config, load_json, run_lock, sha256_file, site_view_unset, write_json)
 from kb_state import STATE, config_base, json_object, record_adopted, restore
 
 
@@ -311,7 +311,7 @@ def main() -> int:
     elif not (build / "vault" / "02_源资料").is_dir():
         # Fresh run folder with --from curate: render the frozen source layer once so verify_kb / publish_vault have it.
         stages.append(("render_kb.py", render))
-    if config.get("build_stage") != "sources_only":
+    if config.get("build_stage") != "sources_only" and not is_light_mode(config):
         stages.extend([("curate.py", ["prepare", *common]), ("curate.py", ["build", *common])])
     stages.append(("verify_kb.py", [*sources, *ocr, *common]))
     checkpoint = {

@@ -272,6 +272,27 @@ class FeedbackJsonTests(unittest.TestCase):
             self.assertIn("关联原文块变更", slugs["products"])
             self.assertIn("需核实条目关联", slugs["brief"])
 
+            # 5) Raw client feedback JSON is staged in feedback-archive/ with matching SHA-256.
+            self.assertEqual(output["archived_feedback"]["staged"]["status"], "archived")
+            staged_path = Path(output["archived_feedback"]["staged"]["path"])
+            self.assertTrue(staged_path.is_file())
+            self.assertEqual(staged_path.read_bytes(), feedback.read_bytes())
+
+            # 6) Passing --vault archives directly into 05_数据与审核/10_确认网页与反馈/交付客户/ and is idempotent.
+            vault = run.parent / "vault"
+            vault.mkdir()
+            res2 = subprocess.run([
+                sys.executable, str(ROOT / "scripts" / "apply_answers.py"),
+                "--out", str(run), "--config", str(config), "--answers", str(feedback),
+                "--vault", str(vault),
+            ], capture_output=True, text=True, encoding="utf-8", check=False)
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            out2 = json.loads(res2.stdout)
+            self.assertEqual(out2["archived_feedback"]["vault"]["status"], "archived")
+            vault_copy = vault / "05_数据与审核/10_确认网页与反馈/交付客户" / feedback.name
+            self.assertTrue(vault_copy.is_file())
+            self.assertEqual(vault_copy.read_bytes(), feedback.read_bytes())
+
 
 if __name__ == "__main__":
     unittest.main()

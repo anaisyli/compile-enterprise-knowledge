@@ -230,6 +230,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Apply answers from 客户确认表.csv, .xlsx, or customer-feedback.v1 .json to kb-config.json.")
     parser.add_argument("--out", required=True, help="Run directory")
     parser.add_argument("--config", required=True, help="kb-config.json to update")
+    parser.add_argument("--vault", help="Optional project vault path; when set, raw client feedback JSON is also archived into 05_数据与审核/10_确认网页与反馈/交付客户/")
     parser.add_argument("--answers", help="Filled 客户确认表.csv (default), customer-feedback.v1 .json, or screening 客户确认表.xlsx")
     parser.add_argument("--release-awaiting-overrides", action="store_true",
                         help="For an explicitly confirmed build CSV, remove its obsolete awaiting-client route overrides")
@@ -374,6 +375,28 @@ def cleanup_denied_caches(build: Path, denied_items: set[str], *, dry_run: bool 
 
 
 APPLIED_FEEDBACK = "applied-feedback.jsonl"
+FEEDBACK_ARCHIVE_SUBDIR = "feedback-archive"
+VAULT_FEEDBACK_DIR = Path("05_数据与审核/10_确认网页与反馈/交付客户")
+
+
+def archive_feedback_file(answers_path: Path, dest_dir: Path) -> dict[str, Any] | None:
+    """Copy a raw client feedback JSON into dest_dir and verify SHA-256 without overwriting distinct files."""
+    if not answers_path.is_file() or answers_path.suffix.casefold() != ".json":
+        return None
+    src_hash = sha256_file(answers_path)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    for existing in sorted(dest_dir.glob("*.json")):
+        if existing.is_file() and sha256_file(existing) == src_hash:
+            return {"path": str(existing), "sha256": src_hash, "status": "already_archived"}
+    target = dest_dir / answers_path.name
+    if target.exists():
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        target = dest_dir / f"{answers_path.stem}-{stamp}{answers_path.suffix}"
+    shutil.copy2(answers_path, target)
+    copied_hash = sha256_file(target)
+    if copied_hash != src_hash:
+        raise OSError(f"SHA-256 mismatch after archiving feedback JSON: {target}")
+    return {"path": str(target), "sha256": copied_hash, "status": "archived"}
 
 
 def record_applied_feedback(build: Path, answers_path: Path) -> None:
@@ -709,6 +732,7 @@ def main() -> int:
         recommended_action = "none"
         next_step = "没有新的配置或整理层变更，无需重跑"
     auto_closed = {"closed_members": [], "closed_groups": []}
+    archived_feedback: dict[str, Any] = {}
     if args.dry_run:
         next_step = f"预演模式未写入任何文件；请先向用户汇报 resolution_summary（4 桶解决状态），确认后去掉 --dry-run 正式回填（预计后续动作：{recommended_action}）"
     else:
@@ -733,11 +757,19 @@ def main() -> int:
             if fresh:
                 write_jsonl(build / "client-notes.jsonl", kept + fresh)
         record_applied_feedback(build, answers_path)
+        staged = archive_feedback_file(answers_path, build / FEEDBACK_ARCHIVE_SUBDIR)
+        if staged:
+            archived_feedback["staged"] = staged
+        if args.vault:
+            vault_archived = archive_feedback_file(answers_path, Path(args.vault).resolve() / VAULT_FEEDBACK_DIR)
+            if vault_archived:
+                archived_feedback["vault"] = vault_archived
     print(json.dumps({
         "dry_run": bool(args.dry_run),
         "applied": len(applied),
         "config_changed": bool(changed),
         "auto_closed": auto_closed,
+        "archived_feedback": archived_feedback,
         "recommended_action": recommended_action,
         "notes_for_people": len(notes),
         "unclear": unclear,

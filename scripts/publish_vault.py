@@ -29,8 +29,8 @@ from build_progress import (PIPELINE_CHECKPOINT, RECEIPT_PATH, VERIFY_REPORT, ba
                             package_input_digests, routing_inputs)
 from governance import merge_ledger
 from kb_common import (BUILD_DIRECTORY, CLEAN_DIRECTORY, LOCK_HOLDER, SITE_VIEW_ROOT, SKILL_VERSION, canonical_path,
-                       frontmatter, load_json, load_config, parse_frontmatter, run_lock, site_view_enabled,
-                       site_view_unset, vault_lock, write_json, write_text)
+                       frontmatter, is_light_mode, load_json, load_config, parse_frontmatter, run_lock,
+                       site_view_enabled, site_view_unset, vault_lock, write_json, write_text)
 from kb_index import build as build_index
 from kb_state import STATE, save as save_state
 from pictures import LAYOUT as PICTURE_LAYOUT, STATE as PICTURE_NAMES, UNSEEN_FOLDER
@@ -438,8 +438,13 @@ def main() -> int:
         raise SystemExit("知识库项目还不存在。先运行 kb_project.py，用户确认建库后再发布。")
     checkpoint_path = build / PIPELINE_CHECKPOINT
     checkpoint = load_json(checkpoint_path) if checkpoint_path.is_file() else {}
+    vault_cfg_path = vault / STATE / "kb-config.json"
+    vault_cfg = load_json(vault_cfg_path) if vault_cfg_path.is_file() else {}
+    light_mode_vault = is_light_mode(vault_cfg) or is_light_mode(config)
     build_stage = report.get("build_stage", config.get("build_stage", "full"))
-    if (build_stage == "sources_only") != args.sources_only:
+    if (build_stage == "sources_only" and not args.sources_only) or (
+        build_stage != "sources_only" and args.sources_only and not light_mode_vault
+    ):
         raise SystemExit("来源层构建须显式加 --sources-only 发布。正式发布请先设为 full 并完成整理和校验。")
     mineru_dir = Path(checkpoint["mineru_dir"]) if checkpoint.get("mineru_dir") else build / "mineru-units"
     package_paths = [Path(path) for path in checkpoint.get("packages", {})]
@@ -477,12 +482,6 @@ def main() -> int:
     receipt = load_json(receipt_path) if receipt_path.is_file() else {}
     previous: dict[str, str] = receipt.get("files", {})
     legacy = receipt.get("hash_mode") != HASH_MODE
-    vault_cfg_path = vault / STATE / "kb-config.json"
-    vault_cfg = load_json(vault_cfg_path) if vault_cfg_path.is_file() else {}
-    light_mode_vault = (
-        (isinstance(vault_cfg.get("curation"), dict) and str(vault_cfg["curation"].get("mode") or "").casefold() == "light")
-        or bool(vault_cfg.get("pilot_source_evidence"))
-    )
     formal = "03_正式知识/10_客户知识/"
     cov_root = "05_数据与审核/20_知识库覆盖与缺口/"
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -691,7 +690,7 @@ def main() -> int:
             written[key] = normalized_hash(target)
         else:
             archive(vault, key, stamp, archived, move=True)
-    if args.sources_only and source_layer_changed:
+    if args.sources_only and source_layer_changed and not light_mode_vault:
         formal = "03_正式知识/10_客户知识/"
         for key in sorted(previous):
             if not key.startswith(formal) or not key.endswith(".md"):
@@ -736,6 +735,14 @@ def main() -> int:
     run_info = load_json(build / "run-info.json") if (build / "run-info.json").is_file() else {}
     update_project_info(vault, run_info.get("packages", []), config=config)
     state = save_state(run, vault)
+    feedback_stage_dir = build / "feedback-archive"
+    if feedback_stage_dir.is_dir():
+        from apply_answers import VAULT_FEEDBACK_DIR, archive_feedback_file
+        for staged_json in sorted(feedback_stage_dir.glob("*.json")):
+            try:
+                archive_feedback_file(staged_json, vault / VAULT_FEEDBACK_DIR)
+            except OSError as exc:
+                warnings.append(f"客户反馈 JSON 自动归档失败（{staged_json.name}）：{exc}")
     if checkpoint.get("build_id"):
         write_json(vault / STATE / PIPELINE_CHECKPOINT, {
             key: checkpoint[key] for key in ("build_id", "packages", "routing", "source_inputs",

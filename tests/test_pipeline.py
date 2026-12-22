@@ -601,6 +601,24 @@ class PipelineTests(unittest.TestCase):
         verified = self.verify()
         self.assertEqual(verified.returncode, 0, verified.stdout + verified.stderr)
 
+    def test_light_mode_skips_legacy_curation_and_stale_curation_errors(self) -> None:
+        config = json.loads(self.config.read_text(encoding="utf-8"))
+        config["curation"] = {"mode": "light", "ledger": "warn"}
+        self.config.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+        # Simulate a legacy vault migrated to light mode with stale broken curation drafts & report.
+        stale_dir = self.build / "curation" / "fabric"
+        stale_dir.mkdir(parents=True, exist_ok=True)
+        (stale_dir / "page.md").write_text("# 行业知识与洞察\n\nbroken stale draft [BAD-ID]\n", encoding="utf-8")
+        (self.build / "curation-report.json").write_text(
+            json.dumps({"fabric": {"ok": False, "title": "行业知识与洞察", "errors": ["引用了不属于该主题的原文块"]}}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        result = self.run_pipeline()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads((self.build / "校验结果.json").read_text(encoding="utf-8"))
+        self.assertTrue(report["verified"], report)
+        self.assertEqual(report["errors"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

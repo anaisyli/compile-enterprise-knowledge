@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
@@ -305,10 +306,21 @@ def generate(vault: Path) -> dict[str, Any]:
         rel = page.relative_to(vault).as_posix()
         record["pages"][rel] = {"evidence_ids": sorted(used), "parameter_rows": content.count("\n| ") if content else 0}
     by_stem = {p.stem: p for p in pages}
+    norm_stems = {p: unicodedata.normalize("NFKC", p.stem).casefold() for p in pages}
+    norm_models = {p: {unicodedata.normalize("NFKC", m).casefold() for m in ms} for p, ms in page_models.items()}
     placed: dict[Path, list[str]] = {}
     for entry in _notes(vault):
-        codes = {m.casefold() for m in kb_index.extract_models(f"{entry.get('question', '')} {entry.get('answer', '')}")}
-        target = next((p for p in pages if codes and codes & page_models.get(p, set()) and p.stem != "产品-总览"), None)
+        note_text = unicodedata.normalize("NFKC", f"{entry.get('question', '')} {entry.get('answer', '')}")
+        codes = {unicodedata.normalize("NFKC", m).casefold() for m in kb_index.extract_models(note_text)}
+        candidates = []
+        for p in pages:
+            if p.stem == "产品-总览" or not codes:
+                continue
+            overlap = codes & norm_models.get(p, set())
+            stem_hits = sum(1 for c in codes if len(c) >= 2 and c in norm_stems[p])
+            if overlap or stem_hits:
+                candidates.append((stem_hits, len(overlap), p))
+        target = max(candidates, key=lambda item: (item[0], item[1]))[2] if candidates else None
         if target is None:
             target = by_stem.get("产品-总览") if codes else by_stem.get("公司-速查卡")
         if target is None:

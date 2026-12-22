@@ -23,6 +23,7 @@ from sheet_layout import excel_date
 
 from guard_blocks import EMAIL, FURNITURE, HARD_PATTERNS, LABELLED_PHONE, MOBILE_CN, ROW_PATTERNS, compile_terms
 from kb_common import (
+    is_light_mode,
     is_screen_record,
     load_package,
     route_file,
@@ -448,10 +449,17 @@ def main() -> int:
     keep_ids = set(decisions.get("keep_blocks", []))
     keep_texts = {squeeze(line) for b in blocks if b["block_id"] in keep_ids for line in b["text"].split("\n")}
     pattern = compile_terms(terms["hard"] + terms["soft"])
+    light_mode = is_light_mode(config)
     knowledge = build / "vault" / "03_正式知识"
     # Every page goes through the check, the 建站资料 view too: it lists file and folder names,
     # and site_view.py hides the ones that carry a customer, a price or a quote term.
-    pages = list(clean.rglob("*.md")) + list(knowledge.rglob("*.md"))
+    # Light-mode vaults maintain 03_正式知识/10_客户知识 via light_mode.py rather than legacy curate.py.
+    formal_dir = knowledge / "10_客户知识"
+    knowledge_pages = [
+        p for p in knowledge.rglob("*.md")
+        if not (light_mode and (p == formal_dir or formal_dir in p.parents))
+    ]
+    pages = list(clean.rglob("*.md")) + knowledge_pages
     for path in pages:
         raw = path.read_text(encoding="utf-8")
         product_rows = parse_frontmatter(raw).get("tier") == "T3"
@@ -485,11 +493,12 @@ def main() -> int:
     errors.extend(page_picture_errors(build, clean, docs, published, blocks, routes, picture_warnings))
     curation = build / "curation-report.json"
     curation_warnings: list[str] = []
-    for slug, result in (load_json(curation).items() if curation.is_file() else []):
-        if not result["ok"]:
-            errors.append(f"整理页没通过核对，未发布：{result['title']}（{'；'.join(result['errors'][:2])}）")
-        # "curation": {"ledger": "warn"} turns passages without a place into reminders.
-        curation_warnings.extend(f"整理覆盖：{result['title']}：{w}" for w in result.get("warnings", [])[:2])
+    if not light_mode:
+        for slug, result in (load_json(curation).items() if curation.is_file() else []):
+            if not result["ok"]:
+                errors.append(f"整理页没通过核对，未发布：{result['title']}（{'；'.join(result['errors'][:2])}）")
+            # "curation": {"ledger": "warn"} turns passages without a place into reminders.
+            curation_warnings.extend(f"整理覆盖：{result['title']}：{w}" for w in result.get("warnings", [])[:2])
 
     # A knowledge layer left half written must not look finished.
     warnings: list[str] = list(picture_warnings) + curation_warnings
@@ -507,33 +516,34 @@ def main() -> int:
     if undecided_d:
         warnings.append(f"{len(undecided_d)} 份 D 类还没决定要不要用：看过后写进 kb-config.json 的 d_keep / d_drop，"
                         "要问客户的写进 ask_client")
-    topics_path = build / "curation" / "topics.json"
-    topics = load_json(topics_path) if topics_path.is_file() else []
-    topics = [t for t in topics if t.get("blocks")]  # A topic with no source text has nothing to write.
-    unwritten = [t for t in topics if not (build / "curation" / t["slug"] / "page.md").is_file() and not t.get("skipped")]
-    build_full = config.get("build_stage", "full") == "full"
-    if unwritten and len(unwritten) < len(topics):
-        names = "、".join(f"{t['topic']}（{t['slug']}）" for t in unwritten)
-        errors.append(f"整理页没写完：缺 {names}。写好 page.md 后重跑；确实不写的，在 kb-config.json 的 skip_topics 里写明理由")
-    elif unwritten and build_full:
-        # Every topic unwritten leaves 03_正式知识 as empty folders. kb_next.py stage 5 refuses to
-        # call that finished; say so here too, so a passing run is not read as a delivery.
-        warnings.append(f"03_正式知识还是空的：{len(unwritten)} 个主题一页都没写，不能算交付。"
-                        "按主题写完 page.md（04_知识库构建/curation）后重跑")
-    elif unwritten:
-        warnings.append(f"还没有整理页：{len(unwritten)} 个主题已准备好，等 AI 写 page.md（04_知识库构建/curation）")
-    elif build_full and topics_path.is_file() and not topics:
-        hint = ("官网多半没读到正文，看 04_知识库构建/website/官网页面.md 顶部的提醒"
-                if (build / "website" / "fetch-report.json").is_file() else "资料里没有可整理的正文")
-        warnings.append(f"03_正式知识没有可写的主题，不能算交付：{hint}")
     usage_path = build / "curation-used.json"
-    if usage_path.is_file() and load_json(usage_path):
-        cited = {d for page in load_json(usage_path).values() for d in page["sources"]}
-        ledger_path = build / "curation-ledger.json"
-        settled_docs = set(load_json(ledger_path).get("settled_docs", [])) if ledger_path.is_file() else set()
-        idle = [docs[d]["title"] for d in published if statuses.get(d) == "有效" and docs[d]["tier"] in ("T1", "T2") and d not in cited and d not in settled_docs]
-        if idle:
-            warnings.append(f"{len(idle)} 份有效资料没有被任何整理页引用：{'、'.join(idle[:8])}{' 等' if len(idle) > 8 else ''}")
+    if not light_mode:
+        topics_path = build / "curation" / "topics.json"
+        topics = load_json(topics_path) if topics_path.is_file() else []
+        topics = [t for t in topics if t.get("blocks")]  # A topic with no source text has nothing to write.
+        unwritten = [t for t in topics if not (build / "curation" / t["slug"] / "page.md").is_file() and not t.get("skipped")]
+        build_full = config.get("build_stage", "full") == "full"
+        if unwritten and len(unwritten) < len(topics):
+            names = "、".join(f"{t['topic']}（{t['slug']}）" for t in unwritten)
+            errors.append(f"整理页没写完：缺 {names}。写好 page.md 后重跑；确实不写的，在 kb-config.json 的 skip_topics 里写明理由")
+        elif unwritten and build_full:
+            # Every topic unwritten leaves 03_正式知识 as empty folders. kb_next.py stage 5 refuses to
+            # call that finished; say so here too, so a passing run is not read as a delivery.
+            warnings.append(f"03_正式知识还是空的：{len(unwritten)} 个主题一页都没写，不能算交付。"
+                            "按主题写完 page.md（04_知识库构建/curation）后重跑")
+        elif unwritten:
+            warnings.append(f"还没有整理页：{len(unwritten)} 个主题已准备好，等 AI 写 page.md（04_知识库构建/curation）")
+        elif build_full and topics_path.is_file() and not topics:
+            hint = ("官网多半没读到正文，看 04_知识库构建/website/官网页面.md 顶部的提醒"
+                    if (build / "website" / "fetch-report.json").is_file() else "资料里没有可整理的正文")
+            warnings.append(f"03_正式知识没有可写的主题，不能算交付：{hint}")
+        if usage_path.is_file() and load_json(usage_path):
+            cited = {d for page in load_json(usage_path).values() for d in page["sources"]}
+            ledger_path = build / "curation-ledger.json"
+            settled_docs = set(load_json(ledger_path).get("settled_docs", [])) if ledger_path.is_file() else set()
+            idle = [docs[d]["title"] for d in published if statuses.get(d) == "有效" and docs[d]["tier"] in ("T1", "T2") and d not in cited and d not in settled_docs]
+            if idle:
+                warnings.append(f"{len(idle)} 份有效资料没有被任何整理页引用：{'、'.join(idle[:8])}{' 等' if len(idle) > 8 else ''}")
 
     # Pages picked for a look beside their text: started and left half done is not finished.
     plan_path = build / "page-check" / "plan.json"
@@ -585,7 +595,7 @@ def main() -> int:
     rng = random.Random(args.seed)
     sample = rng.sample(kept, min(args.sample, len(kept)))
     lines = ["# 抽样核对", "", "把每一条和原件对照，看提取有没有错、有没有不该进库的内容。", ""]
-    usage = load_json(usage_path) if usage_path.is_file() else {}
+    usage = load_json(usage_path) if (not light_mode and usage_path.is_file()) else {}
     if usage:
         lines.extend(["## 整理页全文", ""])
         for name, page in usage.items():

@@ -35,6 +35,16 @@ os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 SKILL_VERSION = "0.1.0"
 
+
+def is_light_mode(config: dict[str, Any] | None) -> bool:
+    """True when the vault uses ADR-0005 light-mode formal pages instead of legacy curate.py topics."""
+    if not isinstance(config, dict):
+        return False
+    curation = config.get("curation")
+    if isinstance(curation, dict) and str(curation.get("mode") or "").casefold() == "light":
+        return True
+    return bool(config.get("pilot_source_evidence"))
+
 MODULES = {
     "company": "10_公司概述",
     "product": "20_产品介绍",
