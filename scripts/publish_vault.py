@@ -816,7 +816,16 @@ def main() -> int:
     csv_changed = attach_csv_open_links(vault, False)
     if csv_changed:
         keep_receipt(vault, csv_changed, False)
-    internal_page_out = vault / "05_数据与审核/10_确认网页与反馈/内部决策/待审决策页.html"
+    internal_dir = vault / "05_数据与审核/10_确认网页与反馈/内部决策"
+    staged_decisions_dir = build / "internal-decisions-archive"
+    if staged_decisions_dir.is_dir():
+        try:
+            from apply_answers import archive_feedback_file
+            for staged_json in sorted(staged_decisions_dir.glob("*.json")):
+                archive_feedback_file(staged_json, internal_dir)
+        except Exception as exc:
+            warnings.append(f"提示：发布后同步内部决策 JSON 归档失败（{exc}），不影响知识库发布。")
+    internal_page_out = internal_dir / "待审决策页.html"
     webpage_builder = Path(__file__).resolve().parents[2] / "customer-confirmation-webpage" / "scripts" / "build_review_page.py"
     if (build / "governance.json").is_file() and webpage_builder.is_file():
         try:

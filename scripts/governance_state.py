@@ -2551,6 +2551,7 @@ def main(argv: list[str] | None = None) -> int:
         if name == "collect":
             p.add_argument("--decisions", required=True, help="JSON: {\"decisions\": [{\"id\", \"action\", …}]} or governance-decisions.v1")
             p.add_argument("--dry-run", action="store_true", help="Preview changes without modifying state or ledgers")
+            p.add_argument("--vault", help="Optional vault path to also archive the decisions JSON into 10_确认网页与反馈/内部决策")
         if name == "undo":
             p.add_argument("--batch", default="", help="Batch ID to revert; defaults to latest batch")
         if name == "allow-term":
