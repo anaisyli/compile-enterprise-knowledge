@@ -581,29 +581,41 @@ def collect(build: Path, decisions: Any, dry_run: bool = False) -> dict[str, Any
                 item["status"] = "closed"
         elif action == "to_cus":
             question = decision.get("question")
+            if not question and records[record_id].get("key") == "pending_review":
+                target_keys_q = (
+                    [k for k, m in item["members"].items() if k in targets or any(t and t in m["text"] for t in targets)]
+                    if targets else [k for k, m in item["members"].items() if m["status"] not in DONE_MEMBER]
+                )
+                first_txt = item["members"][target_keys_q[0]]["text"] if target_keys_q else ""
+                doc_title = first_txt.split("（", 1)[0].lstrip("★ ").strip() or "该资料"
+                question = f"《{doc_title}》是否为贵司自有或已获授权的产品资料？是否可以公开使用？"
             if not question:
                 problems.append(f"{record_id}：转客户要写 question（客户能回答的问题）")
                 continue
             cus_id = registry.id_for("CUS", f"escalated:{record_id}:{member_key(question)}")
             if not any(e["id"] == cus_id for e in work_state["extra_cus"]):
                 work_state["extra_cus"].append({"id": cus_id, "from": record_id, "question": question, "at": today()})
-            if not dry_run and records[record_id].get("key") == "pending_review":
+            if records[record_id].get("key") == "pending_review":
                 target_keys = (
                     [k for k, m in item["members"].items() if k in targets or any(t and t in m["text"] for t in targets)]
                     if targets else [k for k, m in item["members"].items() if m["status"] not in DONE_MEMBER]
                 )
-                iids = [m.group(1) for k in target_keys for m in [re.search(r"资料编号\s*`([^`]+)`", item["members"][k]["text"])] if m]
-                if iids:
-                    for cfg_p in (build / "kb-config.json", build.parent / "kb-config.json"):
-                        if not cfg_p.is_file():
-                            continue
-                        cfg_obj = load_json(cfg_p)
-                        ask_map = dict(cfg_obj.get("ask_client") or {})
-                        for iid in iids:
-                            ask_map[iid] = question
-                        cfg_obj["ask_client"] = ask_map
-                        write_json(cfg_p, cfg_obj)
-            item["status"], item["cus"] = "escalated_cus", cus_id
+                if not dry_run:
+                    iids = [m.group(1) for k in target_keys for m in [re.search(r"资料编号\s*`([^`]+)`", item["members"][k]["text"])] if m]
+                    if iids:
+                        for cfg_p in (build / "kb-config.json", build.parent / "kb-config.json"):
+                            if not cfg_p.is_file():
+                                continue
+                            cfg_obj = load_json(cfg_p)
+                            ask_map = dict(cfg_obj.get("ask_client") or {})
+                            for iid in iids:
+                                ask_map[iid] = question
+                            cfg_obj["ask_client"] = ask_map
+                            write_json(cfg_p, cfg_obj)
+                for key in target_keys:
+                    item["members"][key]["status"] = "closed"
+            if records[record_id].get("key") != "pending_review" or all(m["status"] in DONE_MEMBER for m in item["members"].values()):
+                item["status"], item["cus"] = "escalated_cus", cus_id
             new_cus_id = cus_id
             note(item, f"转客户 {cus_id}：{question}")
         elif action in {"keep", "export"}:
@@ -2066,7 +2078,7 @@ def export_internal_webpage_json(build: Path, output: Path | None = None, vault:
                 ]
                 extra_fields = [
                     {"key": "drop_blocks", "label": "要删除的块编号（选“删掉可疑段后能用”时可选填，留空则删命中块）", "placeholder": "多个块编号用逗号分隔"},
-                    {"key": "cus_question", "label": "转客户问法（仅选“问客户”时填写）", "placeholder": "写一句客户能直接回答的问题"},
+                    {"key": "cus_question", "label": "想问客户的要点（写大意即可，留空用默认问法；出客户确认页前会由 AI 润色成正式话术）", "placeholder": "例如：问一下是不是自有/授权资料、能否公开使用（留空自动生成）"},
                 ]
             else:
                 choices = [
@@ -2075,7 +2087,7 @@ def export_internal_webpage_json(build: Path, output: Path | None = None, vault:
                     {"value": "to_cus", "label": "转客户确认（进待汇总 CUS）", "detail": "原件存疑或需客户授权时填写客户问法", "targetStatus": "escalated_cus", "correctionField": "cus_question"},
                     {"value": "keep", "label": "暂留待内部处理", "detail": "本轮暂不结案，保留在待办列表", "targetStatus": "action_needed"},
                 ]
-                extra_fields = [{"key": "cus_question", "label": "转客户问法（仅选“转客户确认”时填写）", "placeholder": "写一句客户能直接回答的问题"}]
+                extra_fields = [{"key": "cus_question", "label": "想问客户的要点（写大意即可；出客户确认页前会由 AI 润色成正式话术）", "placeholder": "写一句想核实的要点即可，Agent 导出客户确认页前会润色成客户版话术"}]
             is_removal_check = record["key"] == "heavy_removal" or kind_of(record) in {"heavy_removal", "removal"}
             formatted_members = []
             from kb_common import d_content_hits
