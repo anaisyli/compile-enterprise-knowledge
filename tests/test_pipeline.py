@@ -174,9 +174,10 @@ class PipelineTests(unittest.TestCase):
     def test_free_text_tiers_are_published_as_pending_review_by_default(self) -> None:
         result = self.run_pipeline("--tiers", "T1,T2")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        for pattern in ("报价单*.md", "业务要点*.md"):
-            page = next(self.clean.rglob(pattern)).read_text(encoding="utf-8")
-            self.assertIn('status: "待审"', page)
+        quote_page = next(self.clean.rglob("报价单*.md")).read_text(encoding="utf-8")
+        self.assertIn('status: "待审"', quote_page)
+        points_page = next(self.clean.rglob("业务要点*.md")).read_text(encoding="utf-8")
+        self.assertIn('status: "有效"', points_page)
         self.assertNotIn("AB-100", (self.build / "exports/blocks-public.jsonl").read_text(encoding="utf-8"))
 
     def test_moq_and_lead_time_in_company_prose_are_kept(self) -> None:

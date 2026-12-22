@@ -121,8 +121,8 @@ def doc_path(doc: dict[str, Any]) -> str:
 def doc_status(doc: dict[str, Any], blocks: list[dict[str, Any]], effective: set[str]) -> str:
     if doc.get("role") == "reference":
         return "参考稿"
-    if doc["tier"] not in effective or doc.get("d_unapproved"):
-        return "待审"  # A kept D file counts once someone who looked at it has approved it.
+    if (doc["tier"] not in effective and doc["tier"] != "T4") or doc.get("d_unapproved"):
+        return "待审"  # T3 tables wait for cell review; T4 points are directly usable with tier=T4.
     pending = sum(1 for b in blocks if b["status"] == "pending_client")
     if pending and pending == len(blocks):
         return "待客户确认"
