@@ -2001,7 +2001,11 @@ def export_internal_webpage_json(build: Path, output: Path | None = None) -> Pat
     decisions_doc = load_json(build / "review-decisions.json") if (build / "review-decisions.json").is_file() else {}
     cited = cited_places(build)
     project_id = config.get("project_id", "P-000")
-    _, docs_by_title, blocks_by_doc, _ = _load_blocks_and_docs(build)
+    docs_by_item, docs_by_title, blocks_by_doc, _ = _load_blocks_and_docs(build)
+    docs_by_id = {d["doc_id"]: d for d in (*docs_by_item.values(), *docs_by_title.values()) if d.get("doc_id")}
+    routes_map = load_json(build / "routes.json") if (build / "routes.json").is_file() else {}
+    published_map = load_json(build / "published.json") if (build / "published.json").is_file() else {}
+    clean_root = build.parent / "02_净化原文"
 
     issues: list[dict[str, Any]] = []
     risk_retained: list[dict[str, Any]] = []
@@ -2049,14 +2053,14 @@ def export_internal_webpage_json(build: Path, output: Path | None = None) -> Pat
             rec_choice = {"closed": "close", "risk_retained": "risk_retained"}.get(rec_action or "", "")
             if record["key"] == "pending_review":
                 choices = [
-                    {"value": "approve_doc", "label": "通过批准（直接生效）", "detail": "确认原文无竞品/促销/内部备注，写入 approve_docs 生效", "targetStatus": "closed"},
-                    {"value": "drop_blocks", "label": "删掉可疑段后批准", "detail": "删除可疑段落（不填则自动删命中块）后批准其余正文", "targetStatus": "closed", "correctionField": "drop_blocks"},
-                    {"value": "to_cus", "label": "转客户确认（写进 ask_client / CUS）", "detail": "拿不准归属或授权时转给客户确认", "targetStatus": "escalated_cus", "correctionField": "cus_question"},
-                    {"value": "drop_doc", "label": "不用（移出知识库）", "detail": "整份资料不纳入知识库，写入 d_drop", "targetStatus": "closed"},
+                    {"value": "approve_doc", "label": "完全能用（通过批准，直接生效）", "detail": "确认原文无竞品/促销/内部备注，写入 approve_docs 直接生效", "targetStatus": "closed"},
+                    {"value": "drop_blocks", "label": "删掉可疑段后能用", "detail": "删除可疑段落（不填则自动删命中块）后批准其余正文", "targetStatus": "closed", "correctionField": "drop_blocks"},
+                    {"value": "to_cus", "label": "问客户（转客户确认 / CUS）", "detail": "拿不准归属或授权时转给客户确认", "targetStatus": "escalated_cus", "correctionField": "cus_question"},
+                    {"value": "drop_doc", "label": "完全不用（移出知识库）", "detail": "整份资料不纳入知识库，写入 d_drop", "targetStatus": "closed"},
                 ]
                 extra_fields = [
-                    {"key": "drop_blocks", "label": "要删除的块编号（选“删掉可疑段”时可选填，留空则删命中块）", "placeholder": "多个块编号用逗号分隔"},
-                    {"key": "cus_question", "label": "转客户问法（仅选“转客户确认”时填写）", "placeholder": "写一句客户能直接回答的问题"},
+                    {"key": "drop_blocks", "label": "要删除的块编号（选“删掉可疑段后能用”时可选填，留空则删命中块）", "placeholder": "多个块编号用逗号分隔"},
+                    {"key": "cus_question", "label": "转客户问法（仅选“问客户”时填写）", "placeholder": "写一句客户能直接回答的问题"},
                 ]
             else:
                 choices = [
@@ -2091,6 +2095,27 @@ def export_internal_webpage_json(build: Path, output: Path | None = None) -> Pat
                                 break
                         if excerpts:
                             entry_m["detail"] = (entry_m.get("detail") + " ｜ " if entry_m.get("detail") else "") + "可疑段原文：" + " / ".join(excerpts)
+                # Attach direct original-file and cleaned-md paths/URIs so reviewers can inspect the file in one click.
+                doc_match = re.search(r"`(DOC-[A-Za-z0-9_-]+)`", m["text"])
+                doc_obj = docs_by_id.get(doc_match.group(1)) if doc_match else docs_by_title.get(entry_m["label"].lstrip("★ ").strip())
+                item_match = re.search(r"资料编号\s*`([^`]+)`", m["text"])
+                item_id = (doc_obj or {}).get("item_id") or (item_match.group(1) if item_match else "")
+                if item_id and isinstance(routes_map.get(item_id), dict):
+                    src_file = route_file(routes_map[item_id])
+                    if src_file is not None:
+                        entry_m["sourcePath"] = str(src_file)
+                        try:
+                            entry_m["sourceUrl"] = src_file.as_uri()
+                        except ValueError:
+                            pass
+                doc_id_for_clean = (doc_obj or {}).get("doc_id") or (doc_match.group(1) if doc_match else "")
+                if doc_id_for_clean and isinstance(published_map.get(doc_id_for_clean), str):
+                    clean_file = clean_root / published_map[doc_id_for_clean]
+                    entry_m["cleanPath"] = str(clean_file)
+                    try:
+                        entry_m["cleanUrl"] = clean_file.as_uri()
+                    except ValueError:
+                        pass
                 formatted_members.append(entry_m)
             issue_entry: dict[str, Any] = {
                 "id": record["id"],
