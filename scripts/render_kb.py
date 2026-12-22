@@ -39,6 +39,7 @@ from kb_common import (
     TIERS,
     frontmatter,
     infer_model_from_title,
+    is_shared_industry_kb,
     load_config,
     load_json,
     load_jsonl,
@@ -121,8 +122,8 @@ def doc_path(doc: dict[str, Any]) -> str:
 def doc_status(doc: dict[str, Any], blocks: list[dict[str, Any]], effective: set[str]) -> str:
     if doc.get("role") == "reference":
         return "参考稿"
-    if (doc["tier"] not in effective and doc["tier"] != "T4") or doc.get("d_unapproved"):
-        return "待审"  # T3 tables wait for cell review; T4 points are directly usable with tier=T4.
+    if doc["tier"] not in effective or doc.get("d_unapproved"):
+        return "待审"  # Unlisted tiers (e.g. T3 before cell review) or D docs with scan hits stay 待审.
     pending = sum(1 for b in blocks if b["status"] == "pending_client")
     if pending and pending == len(blocks):
         return "待客户确认"
@@ -160,9 +161,11 @@ def source_card(doc: dict[str, Any], status: str, issue_links: list[str], layout
     rows.append("> - 本文件只删除不改写；删除了什么见《内容清理记录》。")
     if doc.get("decision") == "D":
         who = "内部判断保留" if doc.get("d_by") == "internal" else "客户同意保留"
-        rows.append(f"> - 初筛 D 类，{who}。" + ("⚠ D 类，用前看原文：初筛没标出哪里不能用，只自动删了价格、客户名、联系方式和付款条款；"
-                                                "有人看过没问题后写进 review-decisions.json 的 approve_docs，才算有效。"
-                                                if doc.get("d_unapproved") else "已有人看过并批准。"))
+        rows.append(f"> - 初筛 D 类，{who}。" + ("⚠ 内容自动扫描命中可疑词（别家品牌、促销、内部备注或客户名单等），"
+                                                "待处理或批准写入 review-decisions.json 的 approve_docs 后生效。"
+                                                if doc.get("d_unapproved") else "已通过内容自动扫描或人工批准，直接有效。"))
+    if doc.get("shared_industry_kb") or is_shared_industry_kb(doc.get("original_name") or doc.get("title") or "", doc.get("screen_reason") or ""):
+        rows.append("> - ⚠ 用途限定（内部共用行业知识库）：仅作行业背景与术语参考，不代表客户自身能力、资质或承诺，写作时不得将其中内容写成客户能力。")
     if doc.get("role") == "reference":
         rows.append("> - ⚠ 参考整理稿：这份标有参考或草稿属性，事实归属待公司确认。"
                     "里面的参数、款式不能直接当公司事实用；整理页引用时带 ⚠，并找公司自己的资料印证。")
@@ -224,6 +227,8 @@ def render_doc(doc: dict[str, Any], blocks: list[dict[str, Any]], status: str, c
         "status": status, "module": doc["module"], "source_item_id": doc["item_id"], "source_sha256": doc["source_sha256"],
         "flags": sum(1 for b in blocks if b.get("flags")), "generated_by": f"compile-enterprise-knowledge {SKILL_VERSION}",
     }
+    if doc.get("shared_industry_kb") or is_shared_industry_kb(doc.get("original_name") or doc.get("title") or "", doc.get("screen_reason") or ""):
+        fields["usage_scope"] = "industry_background_only"
     parts = [frontmatter(fields), "", f"# {doc['title']}", "", *card]
     current, table_columns, show_images, pending_marked, previous = None, [], False, set(), ""
     row_notes: dict[str, list[str]] = {}
@@ -987,7 +992,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Render the source layer, ledgers, register, and exports.")
     parser.add_argument("--out", required=True, help="Run directory")
     parser.add_argument("--config", help="kb-config.json")
-    parser.add_argument("--tiers", default="T1,T2", help="Tiers that count as valid; the others are published as 待审")
+    parser.add_argument("--tiers", default="T1,T2,T4", help="Tiers that count as valid; the others are published as 待审")
     parser.add_argument("--skip-t3-gate", action="store_true", help="Tests only: treat T3 as reviewed")
     return parser.parse_args()
 
@@ -1012,10 +1017,15 @@ def main() -> int:
     docs = {doc["doc_id"]: doc for doc in load_jsonl(build / "docs.jsonl")}
     decisions_path = build / "review-decisions.json"
     decisions = load_json(decisions_path) if decisions_path.is_file() else {}
-    waiting_d = set(unapproved_d(routes, decisions))
+    waiting_d = set(unapproved_d(routes, decisions, build=build))
     for doc in docs.values():
         doc["d_unapproved"] = doc["item_id"] in waiting_d
-        doc["d_by"] = "internal" if routes.get(doc["item_id"], {}).get("reason") == "kept_internally" else "client"
+        route = routes.get(doc["item_id"], {})
+        doc["d_by"] = "internal" if route.get("reason") == "kept_internally" else "client"
+        doc["shared_industry_kb"] = is_shared_industry_kb(
+            doc.get("original_name") or route.get("display_name") or doc.get("title") or "",
+            str(route.get("screen_reason") or ""),
+        )
     drop_blocks = set(decisions.get("drop_blocks", []))
     blocks = load_jsonl(build / "blocks.jsonl")
     blocks_changed = False

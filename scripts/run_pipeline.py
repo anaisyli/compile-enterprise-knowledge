@@ -137,7 +137,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--images", choices=["none", "xlsx", "all"], default=None,
                         help="Image extraction mode (with --vault, defaults to the last published setting; otherwise xlsx)")
     parser.add_argument("--max-image-mb", default=None)
-    parser.add_argument("--tiers", default=None, help="Tiers to publish; with --vault defaults to last published setting, otherwise T1,T2")
+    parser.add_argument("--tiers", default=None, help="Tiers to publish; with --vault defaults to last published setting, otherwise T1,T2,T4")
     parser.add_argument("--skip-t3-gate", action="store_true", help="Tests only")
     return parser.parse_args()
 
@@ -203,7 +203,7 @@ def main() -> int:
             args.config = str(saved_config)
     args.images = args.images or "xlsx"
     args.max_image_mb = args.max_image_mb or "5"
-    args.tiers = args.tiers or "T1,T2"
+    args.tiers = args.tiers or "T1,T2,T4"
     if not args.package:
         print("要指定 --package，或者用 --vault 从知识库读取上次用的初筛包。")
         return 2

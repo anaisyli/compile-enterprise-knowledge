@@ -48,6 +48,34 @@ def _screen_counts(record: Path) -> dict[str, int]:
         return {}
 
 
+def _pending_review_counts(vault: Path) -> dict[str, int]:
+    """Count pending-review source docs by category: d / t3 / reference / total."""
+    state = vault / STATE
+    statuses = _json(state / "statuses.json", {}) or {}
+    docs_path = state / "docs.jsonl"
+    d_cnt = t3_cnt = ref_cnt = 0
+    if isinstance(statuses, dict) and statuses and docs_path.is_file():
+        try:
+            for line in docs_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                if not line.strip():
+                    continue
+                doc = json.loads(line)
+                did = doc.get("doc_id") or ""
+                st = statuses.get(did) or ""
+                if st == "参考稿" or doc.get("role") == "reference":
+                    ref_cnt += 1
+                elif st == "待审":
+                    if doc.get("d_unapproved") or doc.get("decision") == "D":
+                        d_cnt += 1
+                    elif doc.get("tier") == "T3":
+                        t3_cnt += 1
+                    else:
+                        d_cnt += 1
+        except (OSError, ValueError):
+            pass
+    return {"d": d_cnt, "t3": t3_cnt, "reference": ref_cnt, "total": d_cnt + t3_cnt + ref_cnt}
+
+
 def gather(vault: Path, vstate: dict[str, Any], level: str = "", reasons: list[str] | None = None) -> dict[str, Any]:
     """vstate is kb_status.gather_vault(); this adds what the dashboard needs on top of it."""
     from claim_id import read_card
@@ -105,6 +133,7 @@ def gather(vault: Path, vstate: dict[str, Any], level: str = "", reasons: list[s
         "raw_dirs": list(dict.fromkeys(raw_dirs)),
         "screen_counts": dict(screen),
         "ledgers": {k: (vstate.get("ledger_counts") or {}).get(k, {}) for k in ("CUS", "MAT", "ANM")},
+        "pending_review": _pending_review_counts(vault),
         "broken_links": int(links.get("broken") or 0),
         "wiki_broken": int(links.get("wiki_broken") or 0),
         "articles": (vstate.get("articles") or {}).get("total", 0),

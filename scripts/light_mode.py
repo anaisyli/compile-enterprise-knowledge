@@ -345,12 +345,119 @@ def _audit_page_content(vault: Path, audits: list[page_audit.PageAudit]) -> tupl
     return errors, warnings
 
 
+_WIKILINK_RE = re.compile(r"\[\[([^\]]+?)\]\]")
+_FRONTMATTER_RE = re.compile(r"\A---\s*\n.*?\n---\s*\n", re.S)
+
+
+def _audit_light_guardrails(vault: Path) -> tuple[list[str], list[str]]:
+    """5.2 bypass-2 (T3/T4 or non-article source refs) & 5.3 hard-term scan on published light curated pages."""
+    import guard_blocks
+
+    errors: list[str] = []
+    warnings: list[str] = []
+    root = vault / CUSTOMER_DIR
+    if not root.is_dir():
+        return errors, warnings
+
+    cfg_path = vault / CONFIG_REL
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+    own_domains = {str(d).casefold().lstrip("www.") for d in (cfg.get("own_domains") or []) if d}
+    own_contacts = {re.sub(r"[\s\-()]+", "", str(c)) for c in (cfg.get("own_contacts") or []) if c}
+    hard_terms_list = list(cfg.get("deny_terms") or [])
+    guard_terms_path = vault / "05_数据与审核/70_构建状态/guard-terms.json"
+    if guard_terms_path.is_file():
+        try:
+            gt = json.loads(guard_terms_path.read_text(encoding="utf-8"))
+            hard_terms_list.extend(gt.get("hard") or [])
+        except (OSError, json.JSONDecodeError):
+            pass
+    compiled_hard = guard_blocks.compile_terms(hard_terms_list)
+
+    # Load source doc tier & uses from index (if available) to catch T3/T4 / non-article citations
+    doc_meta: dict[str, tuple[str, list[str]]] = {}
+    if (vault / kb_index.INDEX).is_file():
+        conn = sqlite3.connect(kb_index.local_copy(vault))
+        try:
+            cols = {r[1] for r in conn.execute("pragma table_info(docs)").fetchall()}
+            sel_uses = ", uses" if "uses" in cols else ", ''"
+            for dpath, tier, uses_raw in conn.execute(
+                f"select path, tier{sel_uses} from docs where layer = '原文'"
+            ).fetchall():
+                try:
+                    uses = json.loads(uses_raw) if isinstance(uses_raw, str) and uses_raw.startswith("[") else str(uses_raw or "").split(",")
+                except json.JSONDecodeError:
+                    uses = []
+                norm = str(dpath or "").replace("\\", "/").removesuffix(".md")
+                doc_meta[norm] = (str(tier or ""), [u.strip() for u in uses if u.strip()])
+                doc_meta[Path(norm).name] = (str(tier or ""), [u.strip() for u in uses if u.strip()])
+        except sqlite3.OperationalError:
+            pass
+        finally:
+            conn.close()
+
+    for md in sorted(root.rglob("*.md")):
+        if not md.stat().st_size:
+            continue
+        rel = md.relative_to(root).as_posix()
+        raw_txt = md.read_text(encoding="utf-8", errors="replace")
+        body = _FRONTMATTER_RE.sub("", raw_txt)
+        body_no_map = re.split(r"(?m)^## [^\n]*原件地图", body, maxsplit=1)[0]
+
+        # 5.2 bypass-2: warn (error in strict) if formal page cites T3/T4 or non-article source
+        if doc_meta:
+            bad_refs: list[str] = []
+            for m in _WIKILINK_RE.finditer(body_no_map):
+                target = m.group(1).split("|", 1)[0].split("#", 1)[0].strip().replace("\\", "/").removesuffix(".md")
+                meta = doc_meta.get(target) or doc_meta.get(Path(target).name)
+                if not meta:
+                    continue
+                tier, uses = meta
+                if tier in {"T3", "T4"} or (uses and "article" not in uses):
+                    label = f"{Path(target).name}({tier or '非公开用途'})"
+                    if label not in bad_refs:
+                        bad_refs.append(label)
+            if bad_refs:
+                warnings.append(
+                    f"{rel} 引用了不可直接用于文章的 T3/T4 或非 article 用途来源：{'、'.join(bad_refs[:5])}（单次沟通要点/产品表字段不可直接升级为客户正式事实）"
+                )
+
+        # 5.3 hard-pattern + deny/hard-term scan on published light curated pages
+        # Strip wikilink targets so file paths don't false-positive, keep visible text
+        scan_text = _WIKILINK_RE.sub(lambda m: m.group(1).split("|", 1)[-1], body_no_map)
+        for pname, pat in guard_blocks.HARD_PATTERNS.items():
+            hit = pat.search(scan_text)
+            if hit:
+                errors.append(f"{rel} 命中硬敏感词规则（{pname}：{hit.group(0)[:40]}），请删除后再发布")
+        for em in guard_blocks.EMAIL.finditer(scan_text):
+            dom = em.group(1).casefold().lstrip("www.")
+            if dom not in own_domains:
+                errors.append(f"{rel} 命中非自有邮箱（{em.group(0)}），请删除后再发布")
+                break
+        for ph in guard_blocks.MOBILE_CN.finditer(scan_text):
+            if re.sub(r"[\s\-()]+", "", ph.group(0)) not in own_contacts:
+                errors.append(f"{rel} 命中非自有手机号（{ph.group(0)}），请删除后再发布")
+                break
+        for lp in guard_blocks.LABELLED_PHONE.finditer(scan_text):
+            digits = re.sub(r"[\s\-()]+", "", lp.group(0))
+            if not any(oc and oc in digits for oc in own_contacts):
+                errors.append(f"{rel} 命中非自有联系电话（{lp.group(0)[:30]}），请删除后再发布")
+                break
+        if compiled_hard is not None:
+            hit = compiled_hard.search(scan_text)
+            if hit:
+                errors.append(f"{rel} 命中项目禁用/硬词（{hit.group(0)}），请删除后再发布")
+    return errors, warnings
+
+
 def finalize(vault: Path, *, strict: bool = False) -> dict[str, Any]:
     vault = vault.resolve()
     cfg_path = _enable_light_config(vault)
     kb_index.build(vault)
     tables = kb_tables.generate(vault)  # Program-written 参数 / 客户确认口径 blocks first, from the fresh index.
     errors, warnings = _audit_curated_pages(vault)
+    guard_errors, guard_warnings = _audit_light_guardrails(vault)
+    errors += guard_errors
+    warnings += guard_warnings
     replaced = source_ledger.superseded_docs(vault)
     audits = page_audit.audit_vault(vault, replaced)
     page_errors, page_warnings = _audit_page_content(vault, audits)

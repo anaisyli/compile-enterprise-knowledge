@@ -703,10 +703,8 @@ def main() -> int:
             "unmatched_ids": unmatched,
         },
     }
-    is_light_mode = (
-        (isinstance(config.get("curation"), dict) and str(config["curation"].get("mode") or "").casefold() == "light")
-        or bool(config.get("pilot_source_evidence"))
-    )
+    from kb_common import is_light_mode as _is_light_mode
+    is_light_mode = _is_light_mode(config)
     if whole_item_changed or cache_cleanup["removed_files"] or cache_cleanup["removed_page_checks"]:
         recommended_action = "full_pipeline"
         next_step = (
@@ -733,6 +731,7 @@ def main() -> int:
         next_step = "没有新的配置或整理层变更，无需重跑"
     auto_closed = {"closed_members": [], "closed_groups": []}
     archived_feedback: dict[str, Any] = {}
+    archive_warnings: list[str] = []
     if args.dry_run:
         next_step = f"预演模式未写入任何文件；请先向用户汇报 resolution_summary（4 桶解决状态），确认后去掉 --dry-run 正式回填（预计后续动作：{recommended_action}）"
     else:
@@ -757,19 +756,26 @@ def main() -> int:
             if fresh:
                 write_jsonl(build / "client-notes.jsonl", kept + fresh)
         record_applied_feedback(build, answers_path)
-        staged = archive_feedback_file(answers_path, build / FEEDBACK_ARCHIVE_SUBDIR)
-        if staged:
-            archived_feedback["staged"] = staged
+        try:
+            staged = archive_feedback_file(answers_path, build / FEEDBACK_ARCHIVE_SUBDIR)
+            if staged:
+                archived_feedback["staged"] = staged
+        except Exception as exc:  # noqa: BLE001 - archive failure must not abort after state write
+            archive_warnings.append(f"本地归档反馈文件失败（已忽略，不影响回填）：{exc}")
         if args.vault:
-            vault_archived = archive_feedback_file(answers_path, Path(args.vault).resolve() / VAULT_FEEDBACK_DIR)
-            if vault_archived:
-                archived_feedback["vault"] = vault_archived
+            try:
+                vault_archived = archive_feedback_file(answers_path, Path(args.vault).resolve() / VAULT_FEEDBACK_DIR)
+                if vault_archived:
+                    archived_feedback["vault"] = vault_archived
+            except Exception as exc:  # noqa: BLE001 - SMB/archive failure must not abort after state write
+                archive_warnings.append(f"共享库归档反馈文件失败（已忽略，不影响回填）：{exc}")
     print(json.dumps({
         "dry_run": bool(args.dry_run),
         "applied": len(applied),
         "config_changed": bool(changed),
         "auto_closed": auto_closed,
         "archived_feedback": archived_feedback,
+        "archive_warnings": archive_warnings,
         "recommended_action": recommended_action,
         "notes_for_people": len(notes),
         "unclear": unclear,

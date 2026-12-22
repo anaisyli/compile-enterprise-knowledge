@@ -140,7 +140,7 @@
   `{"company": [{"name": "环保", "keywords": ["recycled", "再生"], "how": "向客户要环保认证"}, {"name": "销售市场", "remove": true}]}`。
   模块名用 company、product、solution、case、industry、faq、other。
 - `vocabularies` 选用 `assets/vocabulary-<行业>.txt`。词表只放行业通用词，不放客户名、品牌名或款号前缀。中文术语整词写一行（比如“钢化玻璃”），命中整词就不会被当成客户名。
-- `d_keep` / `d_drop`：D 类我们自己定，资料编号列表。保留的文档按 B 类读、入库“待审”；保留的图片、设计稿（psd、heic、tif 等）、视频和音频直接进素材（`media_kept`），不当文档读。客户的回答优先。
+- `d_keep` / `d_drop`：D 类我们自己定，资料编号列表。保留的文档按 B 类读，经内容自动扫描零命中则直接有效，命中可疑词（别家品牌、促销、内部备注、客户名单等）才入库“待审”并进入 MAT `pending_review`；保留的图片、设计稿（psd、heic、tif 等）、视频和音频直接进素材（`media_kept`），不当文档读。客户的回答优先。
 - `ask_client`：要客户定的，`{"<item_id>": "为什么问（写进 CUS）"}`，A–D 类都可以。图片和视频按文件夹问一次（`media_awaiting_client`），文档整份标 🕒（`awaiting_client`），都进 CUS 和《客户确认表》。在这里的条目优先于以前的回答和 `route_overrides`；客户在本次建库的《客户确认表》里回答后，`apply_answers.py` 会把它从 `ask_client` 里拿掉，回答随即生效。
 - `drawing_items` / `not_drawing_items`：图纸判断改判，资料编号列表。
 - `products`：建站视图的产品清单，人确认后写，优先于文件夹名。`[{"name": "DS50系列", "category": "广告机", "sub": "Wall mounted Digital Signage", "aliases": ["DS50系列1", "DS50系列2", "DS50"], "folders": ["01"], "note": "AI 根据文件夹里的文件名识别的名称，待确认"}]`：
@@ -192,8 +192,8 @@
 | A 类整份待客户确认 | 入库，整份标“待客户确认” |
 | A 类图片 | 先不入库，登记 CUS；MinerU 或 AI 读图读出文字后，作为 T2 入库，标 ⚠ |
 | B 类 | B 只说明要清理，不说明是什么文件，按文件实际内容处理：Word、PDF、PPT、文本按文档读正文，级别和 A 类一样（宣传用 PDF/PPT 为 T1，其余 T2）；工作表有产品表头的按产品表逐行清理，成为 T3、默认“待审”，没有产品表头的按整张表保留并标 ⚠。初筛的清理标记只当参考；只删作者、模板这类文件属性的标记直接忽略（知识库不带文件属性），找不到位置的登记 MAT。原文件名里有客户名或禁用词时，标题换成编号 |
-| C 类 | 知识点入库，T4，默认“待审” |
-| D 类 | 没决定的不读、不进库，登记 MAT“D 类待决定的资料”，不进 MinerU 上传清单。要客户定的写进 `ask_client`，进 CUS。客户回答“保留”（`client_answers`），或者我们看过后写进配置 `d_keep`，就入库：图片、设计稿和视频直接进素材，文档按下面的规则；客户说“不用”或配置 `d_drop` 的不入库（原因“D 类，内部判断不用”）。客户的回答优先。入库的按 B 类读（表格有产品表头的逐行清理，成为 T3），整份“待审”、不进公开导出，来源卡片标“⚠ D 类，用前看原文”并写“客户同意保留 / 内部判断保留”；有人看过没问题后写进 `review-decisions.json` 的 `approve_docs`（资料编号或 DOC 编号），才按级别算有效。逐份看用 `d_review.py export`，判断写回用 `d_review.py collect`。校验提醒还有几份没决定、几份没批准（按文档数，同一份内容放在几个文件夹里算一份） |
+| C 类 | 知识点入库，T4（默认 `--tiers T1,T2,T4` 下有效，仅 `uses: ["agent"]`、`visibility: internal`；缺口兜底检索带“单次沟通要点，不可直接引用”标签；轻量正式页引用 T3/T4 时 `light_mode.py finalize` 报警告、`--strict` 拦截） |
+| D 类 | 没决定的不读、不进库，登记 MAT“D 类待决定的资料”，不进 MinerU 上传清单。要客户定的写进 `ask_client`，进 CUS。客户回答“保留”（`resolved_by_answer`）或文件名含 `行业知识库` 直接有效（行业知识库带 `usage_scope: industry_background_only` 用途限定）；内部保留（`kept_internally`）入库后用 `D_WATCH_PATTERN` + 品牌词表扫描全文，**零命中直接有效，有命中才标记“待审”并归入 MAT `pending_review`（已入库待审的资料）进入内部决策页**。内部决策页支持通过（`approve_docs`）、删可疑段（`drop_blocks`）、转客户（`ask_client`）或不用（`d_drop`）。客户说“不用”或配置 `d_drop` 的不入库。 |
 | E、竞品、SEO 运营、受限、重复 | 不入库，只在资料台账里计数 |
 | 官网页面 | T1；客户案例页标“待客户确认”；分类列表页、重复页跳过 |
 

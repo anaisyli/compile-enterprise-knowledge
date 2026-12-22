@@ -4,7 +4,7 @@
 Screening puts a file in D when it could not tell whether the file may be used, and marks
 nothing inside it. Two piles wait on a person or the model:
 
-- documents already kept (by the client or by us), 待审 until someone approves them;
+- documents internally kept that triggered content-scan warnings (other brands, promos, internal notes, client lists), 待审 until approved or cleaned;
 - files nobody has decided yet: kept, dropped, or put to the client.
 
 export  writes 04_知识库构建/d-review/: a README with the rules, todo-approve.jsonl (one kept
@@ -29,18 +29,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from kb_common import (BUILD_DIRECTORY, TRIAGE_NAME, file_extension, load_json, load_jsonl, run_lock, unapproved_d,
-                       write_json, write_jsonl, write_text)
+from kb_common import (BUILD_DIRECTORY, D_WATCH_PATTERN, TRIAGE_NAME, file_extension, load_json, load_jsonl, run_lock,
+                       unapproved_d, write_json, write_jsonl, write_text)
 
 
 FOLDER = "d-review"
 # Passages a person should read before approving: other companies' names, offers, notes to self.
-WATCH = re.compile(
-    r"(?i)buy one|free gift|discount|限时|特价|促销|买一送一|优惠|"
-    r"price is valid|valid for \d+ days|有效期|warranty for free|免费保修|"
-    r"内部|备注|仅供参考|参考款|参考供应商|草稿|draft|待确认|"
-    r"客户名单|合作客户|our (?:clients|customers|partners)|cooperat\w+ with|such as:"
-)
+WATCH = D_WATCH_PATTERN
 MEDIA = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".psd", ".heic", ".heif", ".tif", ".tiff", ".svg", ".eps",
          ".mp4", ".mov", ".avi", ".mkv", ".wmv", ".m4v", ".flv", ".webm", ".mp3", ".wav", ".m4a", ".aac", ".flac"}
 ARCHIVES = {".zip", ".rar", ".7z", ".tar", ".gz"}
@@ -50,10 +45,9 @@ RULES = """# D 类逐份判断
 
 初筛放进 D 类的文件，初筛没读过内容或拿不准能不能用，里面也没标出哪里不能用。这里一份一份看。
 
-## 一、已保留、等批准的文档（todo-approve.jsonl）
+## 一、已保留且内容扫描命中可疑词的文档（todo-approve.jsonl）
 
-每行一份：初筛给的原因、规则删掉了哪些段和原因、标 ⚠ 的词、需要留意的段（别家品牌、促销、内部备注、
-客户名单、报价条件）。**先打开 `page` 指向的净化原文通读**，再结合这些信号判断：
+客户同意保留或内容扫描零命中的 D 类直接生效；只有内部判断保留且扫描命中可疑词（别家品牌、促销、内部备注、客户名单、报价条件等）的文档才会进入这里。**先打开 `page` 指向的净化原文通读**，再结合这些信号判断：
 
 - 没有客户项目细节、内部备注、竞品、需要客户确认的说法：`approve`。
 - 个别段不能用（混进来的别家文案、促销语、报价有效期、合作客户名单等）：`approve_after_drop`，
@@ -123,7 +117,7 @@ def export(build: Path) -> dict[str, Any]:
         by_doc[block["doc_id"]].append(block)
 
     approve, seen = [], set()
-    for item_id in unapproved_d(routes, decisions):
+    for item_id in unapproved_d(routes, decisions, build=build):
         doc = docs.get(item_id)
         if not doc or doc["doc_id"] in seen:
             continue  # The same file in three folders is one page to approve.

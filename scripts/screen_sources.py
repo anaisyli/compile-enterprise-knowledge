@@ -70,6 +70,11 @@ REASON_LABELS = {
     "duplicate_archive": "重复的压缩包", "duplicate_in_source": "与原始资料里的文件相同", "unpacked_archive": "已解压的压缩包本体",
     "source_missing": "原文件已不在", "competitor": "竞品资料", "seo_ops": "SEO 运营资料", "internal_ops": "内部运营资料",
     "order_finance": "订单/发票/合同/付款", "quotation": "报价单/价格表", "encrypted_archive": "加密压缩包",
+    "shipping_logistics": "物流/订舱/报关/装箱单据", "rfq_quote": "询价/核价/费用单据",
+    "batch_qc_or_ops": "单批次质检/MTC/供应商问卷", "order_finance_strict": "订单/发票/付款/财务单据",
+    "duplicate_variant": "同名重复副本",
+    "drawing": "工程图纸/尺寸图", "spec_catalog_guide": "规格书/样册/手册/指南", "standard_cert": "行业标准/明确资质证书",
+    "unclear_filename": "文件名看不出用途（待读首页分流）",
     "corrupt_archive": "压缩包损坏或超过解压上限", "nested_archive": "压缩包里的压缩包", "unsupported_archive": "本机解不开的压缩包",
     "embedded_package_archive": "打包的旧初筛包（已自动识别并入）",
     "email_file": "邮件文件（改用 prepare 处理）", "unreadable": "读不了", "ambiguous": "拿不准", "quotation_spec_only": "规格只在报价单里",
@@ -121,6 +126,18 @@ def write_rows(record: Path, rows: list[dict[str, str]]) -> None:
 def load_rules() -> dict[str, Any]:
     rules = load_json(RULES_FILE)
     rules["_keywords"] = {code: re.compile(pattern, re.I) for code, pattern in rules["keywords"].items() if pattern}
+    rules["_deterministic_exclude"] = {
+        code: re.compile(pattern, re.I)
+        for code, pattern in (rules.get("deterministic_exclude") or {}).items()
+        if pattern
+    }
+    rules["_deterministic_keep"] = {
+        code: re.compile(pattern, re.I)
+        for code, pattern in (rules.get("deterministic_keep") or {}).items()
+        if pattern
+    }
+    unclear_pat = rules.get("unclear_filename_pattern") or ""
+    rules["_unclear_filename"] = re.compile(unclear_pat, re.I) if unclear_pat else None
     rules["_suspect_patterns"] = {
         code: re.compile(pattern, re.I)
         for code, pattern in (rules.get("suspect_filename_patterns") or {}).items()
@@ -320,6 +337,10 @@ def rule_decision(relpath: str, size: int, rules: dict[str, Any]) -> tuple[str, 
     kind = asset_kind(name)
     if kind == "document" and rules.get("_shared_industry_kb") and rules["_shared_industry_kb"].search(name):
         return "A", "shared_industry_kb", "我方内部整理的共用行业知识库：仅作行业背景与术语参考，不代表客户自身能力，严禁转 CUS 问客户"
+    for code, pattern in (rules.get("_deterministic_exclude") or {}).items():
+        hit = pattern.search(name)
+        if hit:
+            return "E", code, f"文件名命中排除规则（{REASON_LABELS.get(code, code)}：{hit.group(0)}）"
     for code, pattern in rules["_keywords"].items():
         hit = pattern.search(name)
         if hit:
@@ -330,6 +351,10 @@ def rule_decision(relpath: str, size: int, rules: dict[str, Any]) -> tuple[str, 
             if pattern.search(stem) or pattern.search(name):
                 label = SUSPECT_PATTERN_LABELS.get(code, code)
                 return "D", "suspect_source_origin", f"文件名命中{label}特征，需读内容核实来源归属"
+        for code, pattern in (rules.get("_deterministic_keep") or {}).items():
+            hit = pattern.search(name)
+            if hit:
+                return "A", code, f"文件名命中保留规则（{REASON_LABELS.get(code, code)}：{hit.group(0)}）"
         return "A", "default", "客户授权常规文档"
     if kind in {"image", "video", "audio"}:
         return "A", "default", "客户授权常规素材"
@@ -853,7 +878,7 @@ def scan(args: argparse.Namespace) -> int:
         write_json_atomic(record / LEGACY_FILE, legacy_state)
     write_json_atomic(record / f"{AUDIT}/warnings.json", warnings + skipped_special)
     cache.save()
-    audit_embedded_packages(record, embedded_packages, rules)
+    audit_embedded_packages(record, embedded_packages, rules, known_shas=shas)
     write_summary(record)
     counts = Counter(r["decision"] for r in final if r.get("reason_code") != "source_missing")
     if not sum(counts.values()):
@@ -1051,18 +1076,57 @@ def is_unreviewed_suspect(row: dict[str, str]) -> bool:
     return (row.get("reason_code") or "").startswith("suspect_") and row.get("decided_by") == "rule"
 
 
-def audit_embedded_packages(record: Path, embedded_pkgs: list[str], rules: dict[str, Any]) -> dict[str, Any]:
-    """Re-check embedded legacy packages' A/B/C/D/E decisions against current screening rules."""
+EMBEDDED_MAIL_PATH = re.compile(r"(?:^|[/\\])(?:邮箱|邮件|附件|mail|mails|email|emails|attachment|attachments)(?:[/\\]|$)", re.I)
+
+
+def _normalize_dup_name(title: str) -> str:
+    p = Path(title)
+    stem, ext = p.stem, p.suffix.casefold()
+    s = stem.replace("\xa0", " ").replace("&nbsp;", " ")
+    s = re.sub(r"^copy\s+of\s+", "", s, flags=re.I)
+    s = re.sub(r"(?:\s*\(\d{1,2}\)|_[1-9]|\s*-\s*copy(?:\s*\d+)?|\s*副本\d*)$", "", s.strip(), flags=re.I)
+    s = re.sub(r"\s+", " ", s).strip().casefold()
+    return f"{s}{ext}"
+
+
+def _is_dup_variant_name(title: str) -> bool:
+    stem = Path(title).stem.strip()
+    return bool(
+        "\xa0" in title
+        or "&nbsp;" in title.casefold()
+        or re.match(r"^copy\s+of\s+", stem, re.I)
+        or re.search(r"(?:\(\d{1,2}\)|_[1-9]|-\s*copy(?:\s*\d+)?|副本\d*)$", stem, re.I)
+    )
+
+
+def _append_legacy_note(note: str, orig_dec: str) -> str:
+    tag = f"旧初筛包判 {orig_dec}"
+    if tag in (note or ""):
+        return note or ""
+    return "；".join(t for t in (note or "", tag) if t)
+
+
+def audit_embedded_packages(
+    record: Path,
+    embedded_pkgs: list[str],
+    rules: dict[str, Any],
+    known_shas: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Rescreen embedded legacy packages with current rules (keeping C-class untouched)."""
     overrides = read_json(record / EMBEDDED_OVERRIDES, {})
     if not isinstance(overrides, dict):
         overrides = {}
+    new_overrides = dict(overrides)
+    seen_shas: dict[str, str] = dict(known_shas or {})
     packages_out: list[dict[str, Any]] = []
     total_orig = Counter()
     total_eff = Counter()
+    total_buckets = Counter()
     all_suspects: list[dict[str, Any]] = []
     all_pending_d: list[dict[str, Any]] = []
     all_cleanup_b: list[dict[str, Any]] = []
     known_ids: dict[str, str] = {}
+    known_paths: dict[str, str] = {}
 
     for emb_str in embedded_pkgs:
         emb = Path(emb_str)
@@ -1072,47 +1136,160 @@ def audit_embedded_packages(record: Path, embedded_pkgs: list[str], rules: dict[
         assets = load_json(manifest_path).get("assets", [])
         orig_counts = Counter()
         eff_counts = Counter()
+        pkg_buckets = Counter()
         pkg_suspects: list[dict[str, Any]] = []
         pkg_pending_d: list[dict[str, Any]] = []
         pkg_cleanup_b: list[dict[str, Any]] = []
 
-        for asset in assets:
-            item_id = asset.get("item_id", "")
-            if item_id:
-                known_ids[item_id] = emb_str
-            orig_dec = asset.get("decision") or "D"
-            orig_counts[orig_dec] += 1
-            total_orig[orig_dec] += 1
-            ov = overrides.get(item_id)
-            eff_dec = (ov.get("decision") if ov else None) or orig_dec
-            eff_counts[eff_dec] += 1
-            total_eff[eff_dec] += 1
+        # Pre-compute normalized filename duplicate map among non-C assets within this package.
+        norm_groups: dict[str, list[int]] = {}
+        for idx, asset in enumerate(assets):
+            if (asset.get("decision") or "D") == "C":
+                continue
+            relpath = asset.get("path") or ""
+            disp = asset.get("display_name") or Path(relpath).name
+            norm_groups.setdefault(_normalize_dup_name(disp), []).append(idx)
+        dup_name_map: dict[int, str] = {}
+        for idxs in norm_groups.values():
+            if len(idxs) > 1:
+                ordered_idxs = sorted(
+                    idxs,
+                    key=lambda i: (
+                        _is_dup_variant_name(assets[i].get("display_name") or Path(assets[i].get("path") or "").name),
+                        len(assets[i].get("display_name") or Path(assets[i].get("path") or "").name),
+                        assets[i].get("item_id") or "",
+                    ),
+                )
+                keeper = assets[ordered_idxs[0]].get("display_name") or Path(assets[ordered_idxs[0]].get("path") or "").name
+                for dup_i in ordered_idxs[1:]:
+                    dup_name_map[dup_i] = keeper
 
+        for idx, asset in enumerate(assets):
+            item_id = asset.get("item_id", "")
             relpath = asset.get("path") or ""
             disp = asset.get("display_name") or Path(relpath).name
             fpath = emb / relpath if relpath else None
+            if item_id:
+                known_ids[item_id] = emb_str
+                if fpath:
+                    known_paths[item_id] = str(fpath)
 
-            if orig_dec == "A" and not ov and fpath and fpath.is_file():
-                judged = judge(disp, int(asset.get("byte_size") or 0), rules, path=fpath)
-                if judged["decision"] in {"D", "E"}:
-                    entry = {
-                        "item_id": item_id,
-                        "package": emb_str,
-                        "relpath": relpath,
-                        "display_name": disp,
-                        "byte_size": int(asset.get("byte_size") or 0),
-                        "old_decision": orig_dec,
-                        "suggested_decision": judged["decision"],
-                        "reason_code": judged["reason_code"],
-                        "reason_note": judged["reason_note"],
-                        "path": str(fpath),
+            orig_dec = asset.get("decision") or "D"
+            orig_counts[orig_dec] += 1
+            total_orig[orig_dec] += 1
+
+            # C-class (email knowledge points / T4) is strictly kept untouched.
+            if orig_dec == "C":
+                eff_counts["C"] += 1
+                total_eff["C"] += 1
+                continue
+
+            # Legacy records whose file was never copied into the package (e.g. old E with path=None) cannot be promoted.
+            if not relpath:
+                eff_counts["E"] += 1
+                total_eff["E"] += 1
+                pkg_buckets["B1"] += 1
+                total_buckets["B1"] += 1
+                continue
+
+            existing_ov = overrides.get(item_id)
+            if isinstance(existing_ov, dict) and existing_ov.get("decided_by") in {"agent", "human"}:
+                eff_dec = existing_ov.get("decision") or orig_dec
+                eff_code = existing_ov.get("reason_code") or "reviewed"
+                eff_note = existing_ov.get("reason_note") or ""
+                eff_bucket = existing_ov.get("bucket") or ("B1" if eff_dec == "E" else "B2" if eff_dec == "A" else "B4")
+                decided_by = existing_ov["decided_by"]
+            else:
+                # Unified rescreening with current rules; old A/B/D/E only recorded in reason_note.
+                sha = str(asset.get("source_hash") or "").strip()
+                byte_size = int(asset.get("byte_size") or 0)
+                if sha and sha in seen_shas:
+                    eff_dec, eff_code = "E", "duplicate_in_source"
+                    eff_note = _append_legacy_note(f"与 {seen_shas[sha]} 内容相同（SHA256 重复）", orig_dec)
+                    eff_bucket = "B1"
+                    res_type = asset.get("resource_type") or ""
+                elif idx in dup_name_map:
+                    eff_dec, eff_code = "E", "duplicate_variant"
+                    eff_note = _append_legacy_note(f"与《{dup_name_map[idx]}》规范化同名重复", orig_dec)
+                    eff_bucket = "B1"
+                    res_type = asset.get("resource_type") or ""
+                else:
+                    if sha:
+                        seen_shas[sha] = item_id
+                    # Avoid 2000+ SMB stat/open round-trips on embedded packages: only pass path when empty-shell check applies.
+                    check_path = fpath if (fpath is not None and extension(disp) in {".docx", ".pptx", ".xlsx", ".txt", ".md", ".markdown"}) else None
+                    judged = judge(disp, byte_size, rules, path=check_path)
+                    j_dec, j_code, j_note = judged["decision"], judged["reason_code"], judged["reason_note"]
+                    res_type = judged.get("resource_type") or asset.get("resource_type") or ""
+                    if j_dec == "E":
+                        eff_dec, eff_code, eff_bucket = "E", j_code, "B1"
+                        eff_note = _append_legacy_note(j_note, orig_dec)
+                    elif j_dec == "D":
+                        if orig_dec != "A" and j_code in {"suspect_quotation", "suspect_order_finance"}:
+                            eff_dec = "E"
+                            eff_code = j_code.removeprefix("suspect_")
+                            eff_bucket = "B1"
+                            eff_note = _append_legacy_note(j_note.replace("，需读内容复核", "（旧包重筛排除）"), orig_dec)
+                        else:
+                            eff_dec, eff_code, eff_bucket = "D", j_code, "B4"
+                            eff_note = _append_legacy_note(j_note, orig_dec)
+                    else:
+                        # j_dec == "A": distinguish deterministic keep (B2) vs unclear mail/scanner files (B3)
+                        if j_code in set((rules.get("deterministic_keep") or {}).keys()) | {"shared_industry_kb"}:
+                            eff_dec, eff_code, eff_bucket = "A", j_code, "B2"
+                            eff_note = _append_legacy_note(j_note, orig_dec)
+                        else:
+                            stem = Path(disp).stem.strip()
+                            unclear_re = rules.get("_unclear_filename")
+                            is_mail_dir = bool(EMBEDDED_MAIL_PATH.search(relpath))
+                            is_unclear_name = bool(unclear_re and len(stem) >= 4 and unclear_re.match(stem))
+                            if (is_mail_dir or is_unclear_name) and asset_kind(disp) == "document":
+                                eff_dec, eff_code, eff_bucket = "D", "unclear_filename", "B3"
+                                eff_note = _append_legacy_note("文件名无法明确判断用途，待读首页分流", orig_dec)
+                            else:
+                                eff_dec, eff_code, eff_bucket = "A", j_code, "B2"
+                                eff_note = _append_legacy_note(j_note, orig_dec)
+                decided_by = "rule"
+                if item_id:
+                    ov_entry: dict[str, Any] = {
+                        "decision": eff_dec,
+                        "reason_code": eff_code,
+                        "reason_note": eff_note,
+                        "bucket": eff_bucket,
+                        "decided_by": "rule",
                     }
-                    pkg_suspects.append(entry)
-                    all_suspects.append(entry)
+                    if res_type:
+                        ov_entry["resource_type"] = res_type
+                    new_overrides[item_id] = ov_entry
+
+            eff_counts[eff_dec] += 1
+            total_eff[eff_dec] += 1
+            pkg_buckets[eff_bucket] += 1
+            total_buckets[eff_bucket] += 1
+
+            if orig_dec == "A" and decided_by == "rule" and eff_dec in {"D", "E"}:
+                entry = {
+                    "item_id": item_id,
+                    "package": emb_str,
+                    "relpath": relpath,
+                    "display_name": disp,
+                    "byte_size": int(asset.get("byte_size") or 0),
+                    "old_decision": orig_dec,
+                    "suggested_decision": eff_dec,
+                    "reason_code": eff_code,
+                    "reason_note": eff_note,
+                    "bucket": eff_bucket,
+                    "path": str(fpath) if fpath else "",
+                }
+                pkg_suspects.append(entry)
+                all_suspects.append(entry)
 
             if eff_dec == "D":
-                d_entry = {"item_id": item_id, "package": emb_str, "relpath": relpath, "display_name": disp,
-                           "path": str(fpath) if fpath else ""}
+                d_entry = {
+                    "item_id": item_id, "package": emb_str, "relpath": relpath, "display_name": disp,
+                    "path": str(fpath) if fpath else "", "reason_code": eff_code, "reason_note": eff_note,
+                    "bucket": eff_bucket, "decided_by": decided_by,
+                }
                 pkg_pending_d.append(d_entry)
                 all_pending_d.append(d_entry)
             elif eff_dec == "B":
@@ -1126,19 +1303,25 @@ def audit_embedded_packages(record: Path, embedded_pkgs: list[str], rules: dict[
             "total": len(assets),
             "counts": dict(orig_counts),
             "effective_counts": dict(eff_counts),
+            "bucket_counts": dict(pkg_buckets),
             "suspect_count": len(pkg_suspects),
             "pending_d_count": len(pkg_pending_d),
             "cleanup_b_count": len(pkg_cleanup_b),
         })
 
+    if new_overrides != overrides:
+        write_json_atomic(record / EMBEDDED_OVERRIDES, new_overrides)
+
     audit = {
         "packages": packages_out,
         "total_counts": dict(total_orig),
         "total_effective_counts": dict(total_eff),
+        "bucket_counts": dict(total_buckets),
         "all_suspects": all_suspects,
         "all_pending_d": all_pending_d,
         "all_cleanup_b": all_cleanup_b,
         "known_ids": known_ids,
+        "known_paths": known_paths,
     }
     write_json_atomic(record / EMBEDDED_AUDIT, audit)
     return audit
@@ -1353,21 +1536,54 @@ def first_text(path: Path, max_chars: int = 3000, max_pages: int = 3) -> str:
     return f"（{ext} 不在这里读，按文件名判断）"
 
 
+def _render_pdf_first_page(path: Path, thumb_dir: Path, item_id: str, dpi: int = 100) -> Path | None:
+    if extension(path.name) != ".pdf":
+        return None
+    try:
+        import pymupdf
+        thumb_dir.mkdir(parents=True, exist_ok=True)
+        safe_id = re.sub(r"[^A-Za-z0-9._-]", "_", item_id)
+        out = thumb_dir / f"{safe_id}.png"
+        with pymupdf.open(long_path(path)) as document:
+            if document.page_count < 1:
+                return None
+            pix = document[0].get_pixmap(dpi=dpi)
+            pix.save(str(out))
+        return out
+    except Exception:  # noqa: BLE001 - thumbnail fallback is best-effort
+        return None
+
+
 def sniff(args: argparse.Namespace) -> int:
     record = canonical_path(args.record)
     rows, settings = record_rows(record)
     by_id = {r["item_id"]: r for r in rows}
     archives = read_json(record / ARCHIVES_FILE, {})
+    emb_audit = read_json(record / EMBEDDED_AUDIT, {})
+    emb_paths = emb_audit.get("known_paths") or {}
+    render_thumb = bool(getattr(args, "render_first_page", False))
+    thumb_dir = Path(args.thumb_dir) if getattr(args, "thumb_dir", None) else (record / AUDIT / "sniff-thumbs")
     for item_id in args.id:
         row = by_id.get(item_id)
-        if row is None:
+        if row is not None:
+            target = file_of(record, row, settings.get("roots", {}), archives)
+            label = place_of(row, by_id, settings.get("roots", {}))
+        elif item_id in emb_paths:
+            target = Path(emb_paths[item_id])
+            label = str(target)
+        else:
             print(f"## {item_id}\n（清单里没有这个编号）\n")
             continue
         try:
-            text = first_text(file_of(record, row, settings.get("roots", {}), archives))
+            text = first_text(target)
         except Exception as exc:  # noqa: BLE001 - a file that cannot be read is told, not fatal.
             text = f"（读不了：{type(exc).__name__}）"
-        print(f"## {item_id} | {place_of(row, by_id, settings.get('roots', {}))}\n{text.strip()}\n")
+        extra = ""
+        if render_thumb and extension(target.name) == ".pdf" and len(text.strip()) < 30:
+            thumb = _render_pdf_first_page(target, thumb_dir, item_id)
+            if thumb is not None:
+                extra = f"\n首页缩略图：{thumb}"
+        print(f"## {item_id} | {label}\n{text.strip()}{extra}\n")
     return 0
 
 
@@ -1440,7 +1656,8 @@ def apply(args: argparse.Namespace) -> int:
                 ov["resource_type"] = entry["resource_type"]
             overrides[entry["item_id"]] = ov
         write_json_atomic(record / EMBEDDED_OVERRIDES, overrides)
-        audit_embedded_packages(record, settings.get("embedded_packages") or [], load_rules())
+        row_shas = {r["source_hash"]: r["item_id"] for r in rows if r.get("source_hash") and r.get("reason_code") != "source_missing"}
+        audit_embedded_packages(record, settings.get("embedded_packages") or [], load_rules(), known_shas=row_shas)
     log = record / DECISIONS_LOG
     log.parent.mkdir(parents=True, exist_ok=True)
     with open(long_path(log), "a", encoding="utf-8", newline="\n") as handle:
@@ -1711,6 +1928,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     one = commands.add_parser("sniff", help="看几份文件的开头（前几页或前几千字）")
     one.add_argument("--record", required=True)
     one.add_argument("--id", action="append", required=True)
+    one.add_argument("--render-first-page", action="store_true", help="无文字层扫描 PDF 时额外输出第 1 页低清 PNG 缩略图供轻量视觉 AI 分流")
+    one.add_argument("--thumb-dir", help="可选：首页缩略图输出目录（默认写入 审计记录/sniff-thumbs）")
     one = commands.add_parser("apply", help="写回 Agent 的判断")
     one.add_argument("--record", required=True)
     one.add_argument("--decisions", required=True, help="每行一个 JSON 的判断文件")

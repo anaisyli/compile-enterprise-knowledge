@@ -472,10 +472,13 @@ def main() -> int:
                                      if old_settings.get(key) != new_settings.get(key))
             changed_inputs += "（分流项：" + "、".join(changed_parts) + "）"
         raise SystemExit(f"校验后初筛包、配置、OCR 或看图核对结果发生变化（{changed_inputs}）。请重跑 run_pipeline.py 再发布。")
-    if not args.sources_only and (config.get("stage_authorization") or {}).get("batch_id"):
+    if (not args.sources_only or light_mode_vault) and (config.get("stage_authorization") or {}).get("batch_id"):
         from kb_next import detect_status
         status = detect_status(run, [], None, None)
-        if status["stage"] != "stage5_curate_publish" or not status["curation"]["verified"] or status["curation"]["topics_remaining"]:
+        if light_mode_vault:
+            if status["stage"] != "stage5_curate_publish" and not (status.get("curation") or {}).get("verified"):
+                raise SystemExit("本批尚未到达可发布阶段或未通过校验，请先按 kb_next.py status 提示补齐。")
+        elif status["stage"] != "stage5_curate_publish" or not status["curation"]["verified"] or status["curation"]["topics_remaining"]:
             raise SystemExit("本批尚未完成建库或校验，请先按 kb_next.py status 提示补齐。")
 
     receipt_path = vault / RECEIPT

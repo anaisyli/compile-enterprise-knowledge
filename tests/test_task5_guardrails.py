@@ -1,0 +1,189 @@
+import json
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import kb_common  # noqa: E402
+import kb_index  # noqa: E402
+import kb_lookup  # noqa: E402
+import light_mode  # noqa: E402
+import render_kb  # noqa: E402
+
+
+class Task5GuardrailsTests(unittest.TestCase):
+    def test_kept_internally_clean_is_valid_and_hit_is_pending(self) -> None:
+        routes = {
+            "d-clean": {"decision": "D", "route": "kb", "reason": "kept_internally", "display_name": "产品规格.pdf", "source_hash": "1111111111"},
+            "d-risky": {"decision": "D", "route": "kb", "reason": "kept_internally", "display_name": "宣传册.pdf", "source_hash": "2222222222"},
+            "d-brand": {"decision": "D", "route": "kb", "reason": "kept_internally", "display_name": "对比表.pdf", "source_hash": "3333333333"},
+            "d-client": {"decision": "D", "route": "kb", "reason": "resolved_by_answer", "display_name": "客户确认稿.pdf", "source_hash": "4444444444"},
+            "d-ind": {"decision": "D", "route": "kb", "reason": "kept_internally", "display_name": "紧固件行业知识库.docx", "source_hash": "5555555555"},
+        }
+        blocks_by_item = {
+            "d-clean": [{"status": "kept", "text": "304 不锈钢螺栓抗拉强度 700 MPa。", "flags": []}],
+            "d-risky": [{"status": "kept", "text": "限时促销买一送一，内部备注仅供参考。", "flags": []}],
+            "d-brand": [{"status": "kept", "text": "本方案参考 AcmeCompetitor 产品参数。", "flags": []}],
+            "d-client": [{"status": "kept", "text": "限时优惠活动。", "flags": []}],
+            "d-ind": [{"status": "kept", "text": "行业通用术语与背景参考，含内部备注。", "flags": []}],
+        }
+        guard_terms = {"hard": ["AcmeCompetitor"], "soft": []}
+        pending = kb_common.unapproved_d(routes, {}, blocks_by_item=blocks_by_item, guard_terms=guard_terms)
+        self.assertEqual(pending, ["d-brand", "d-risky"])
+        # Once approved in approve_docs, it leaves pending
+        pending2 = kb_common.unapproved_d(routes, {"approve_docs": ["d-risky"]}, blocks_by_item=blocks_by_item, guard_terms=guard_terms)
+        self.assertEqual(pending2, ["d-brand"])
+
+    def test_shared_industry_kb_carries_usage_scope_in_card_and_frontmatter(self) -> None:
+        doc = {
+            "doc_id": "DOC-1234567890", "title": "通用紧固件行业知识库", "original_name": "紧固件行业知识库.docx",
+            "tier": "T2", "module": "90_行业知识", "item_id": "src-ind", "source_sha256": "a" * 64,
+            "decision": "A", "shared_industry_kb": True, "folder": "行业资料", "file_name": "通用紧固件行业知识库.md",
+        }
+        card = render_kb.source_card(doc, "有效", [])
+        self.assertTrue(any("用途限定" in line and "不代表客户自身能力" in line for line in card))
+        rendered = render_kb.render_doc(
+            doc, [{"block_id": "b1", "group": "正文", "locator": "第 1 段", "kind": "para", "text": "行业介绍", "status": "kept", "flags": []}],
+            "有效", card, {}, {},
+        )
+        self.assertIn('usage_scope: "industry_background_only"', rendered)
+
+    def test_doc_status_respects_tiers_argument(self) -> None:
+        doc_t4 = {"tier": "T4", "role": "", "d_unapproved": False}
+        self.assertEqual(render_kb.doc_status(doc_t4, [], {"T1", "T2", "T4"}), "有效")
+        self.assertEqual(render_kb.doc_status(doc_t4, [], {"T1", "T2"}), "待审")
+
+    def test_t4_fallback_search_tag_and_light_formal_page_guardrails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "P-999_测试知识库"
+            (vault / "05_数据与审核/70_构建状态").mkdir(parents=True)
+            (vault / "05_数据与审核/70_构建状态/kb-config.json").write_text(
+                json.dumps({"company": "测试科技", "deny_terms": ["SecretClientCo"], "own_domains": ["mytest.com"], "own_contacts": []}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            # Create a T4 source doc and a curated formal page citing it + containing a hard price & deny term
+            t4_path = vault / "02_源资料/10_净化原文/邮件要点/DOC-POINTS.md"
+            t4_path.parent.mkdir(parents=True)
+            t4_path.write_text(
+                "---\ndoc_id: DOC-POINTS\ntitle: 邮件沟通要点\nlayer: 来源层\ntier: T4\nvisibility: internal\nuses: [agent]\nstatus: 有效\nmodule: 20_产品介绍\n---\n\n# 邮件沟通要点\n\n## 交期\n\n单次沟通提到特殊交期为 7 天。\n",
+                encoding="utf-8",
+            )
+            cur_path = vault / "03_正式知识/10_客户知识/20_产品介绍/产品-总览.md"
+            cur_path.parent.mkdir(parents=True)
+            cur_path.write_text(
+                "---\ntitle: 产品总览\n---\n\n# 产品总览\n\n## 交期与报价\n\n特殊交期为 7 天（见 [[02_源资料/10_净化原文/邮件要点/DOC-POINTS#交期|DOC-POINTS]]），单价 USD 99，曾服务 SecretClientCo，联系 foo@otherclient.com。\n",
+                encoding="utf-8",
+            )
+            kb_index.build(vault)
+
+            # 1) kb_lookup fallback hit on T4 must carry non-citable tag
+            res = kb_lookup.pack(vault, [], ["特殊交期"], None, False, False, brief=False)
+            self.assertIn("单次沟通要点，不可直接引用", res["text"])
+
+            # 2) light_mode guardrails catch T4 citation (warning) and hard terms/price/email (errors)
+            errs, warns = light_mode._audit_light_guardrails(vault)
+            self.assertTrue(any("DOC-POINTS(T4)" in w for w in warns), warns)
+            self.assertTrue(any("price" in e for e in errs), errs)
+            self.assertTrue(any("SecretClientCo" in e for e in errs), errs)
+            self.assertTrue(any("foo@otherclient.com" in e for e in errs), errs)
+
+    def test_task6_pending_review_mat_internal_webpage_and_collect(self) -> None:
+        import hashlib
+        import subprocess
+        import governance_state
+        from tests.test_review_tools import asset
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pkg = root / "package"
+            out = root / "run"
+            cfg = root / "kb-config.json"
+            (pkg / "审计记录").mkdir(parents=True)
+            (pkg / "D/产品").mkdir(parents=True)
+            doc_file = pkg / "D/产品/宣传册.md"
+            doc_file.write_text("# 产品参数\n\n304 不锈钢螺栓抗拉强度 700 MPa。\n\n# 促销说明\n\n限时促销买一送一，内部备注仅供参考。\n", encoding="utf-8")
+            sha = hashlib.sha256(doc_file.read_bytes()).hexdigest()
+            a_rec = asset("d1", "宣传册.md", "D", "product", path="D/产品/宣传册.md", source_relpath="产品/宣传册.md")
+            a_rec["source_hash"] = sha
+            a_rec["byte_size"] = doc_file.stat().st_size
+            (pkg / "审计记录/package-manifest.json").write_text(json.dumps({"assets": [a_rec]}, ensure_ascii=False), encoding="utf-8")
+            text_dir = root / "pre-text"
+            text_dir.mkdir()
+            (text_dir / "d1.json").write_text(json.dumps({
+                "item_id": "d1", "status": "ok",
+                "units": [
+                    {"locator": "page 1", "text": "304 不锈钢螺栓抗拉强度 700 MPa。"},
+                    {"locator": "page 2", "text": "限时促销买一送一，内部备注仅供参考。"},
+                ],
+            }, ensure_ascii=False), encoding="utf-8")
+            cfg.write_text(json.dumps({
+                "project_id": "P-960", "company": "测试科技", "own_terms": ["测试科技"],
+                "d_keep": ["d1"], "express_mode": True, "sample_review": False, "build_stage": "sources_only",
+            }, ensure_ascii=False), encoding="utf-8")
+
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS / "run_pipeline.py"), "--package", str(pkg), "--text-dir", str(text_dir),
+                 "--out", str(out), "--config", str(cfg)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+            build = out / "04_知识库构建"
+
+            # 1) Express mode allows review --webpage-json and exports pending_review MAT with excerpts
+            web_json = governance_state.export_internal_webpage_json(build)
+            data = json.loads(web_json.read_text(encoding="utf-8"))
+            self.assertTrue(data.get("generatedAt"))
+            pending_issue = next((i for i in data["issues"] if i.get("rootKey") == "pending_review"), None)
+            self.assertIsNotNone(pending_issue, [i.get("rootKey") for i in data["issues"]])
+            self.assertIn("approve_doc", [c["value"] for c in pending_issue["choices"]])
+            self.assertIn("drop_blocks", [c["value"] for c in pending_issue["choices"]])
+            self.assertIn("限时促销", pending_issue["members"][0].get("detail", ""))
+
+            # 2) customer-confirmation-webpage --mode internal renders standalone HTML cleanly
+            html_out = root / "internal-review.html"
+            build_web = Path(r"D:\CodexSkills\customer-confirmation-webpage\scripts\build_review_page.py")
+            proc_html = subprocess.run(
+                [sys.executable, str(build_web), "--mode", "internal", "--data", str(web_json), "--output", str(html_out)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(proc_html.returncode, 0, proc_html.stdout + "\n" + proc_html.stderr)
+            html_txt = html_out.read_text(encoding="utf-8")
+            self.assertIn(data["generatedAt"], html_txt)
+            self.assertIn("pending_review", html_txt)
+
+            # 3) collect drop_blocks decision writes drop_blocks + approve_docs -> rerun makes doc 有效 & drops risky block
+            dec_payload = {
+                "schema": "governance-decisions.v1",
+                "projectId": "P-960",
+                "decisions": [{
+                    "id": pending_issue["id"],
+                    "decision": "drop_blocks",
+                    "targetStatus": "closed",
+                    "decisionLabel": "删掉可疑段后批准",
+                }],
+            }
+            res_col = governance_state.collect(build, dec_payload)
+            self.assertIn(pending_issue["id"], res_col["applied"])
+            rev_dec = json.loads((build / "review-decisions.json").read_text(encoding="utf-8"))
+            self.assertTrue(rev_dec.get("approve_docs"))
+            self.assertTrue(rev_dec.get("drop_blocks"))
+
+            proc2 = subprocess.run(
+                [sys.executable, str(SCRIPTS / "run_pipeline.py"), "--from", "guard", "--package", str(pkg),
+                 "--text-dir", str(text_dir), "--out", str(out), "--config", str(cfg)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(proc2.returncode, 0, proc2.stdout + "\n" + proc2.stderr)
+            statuses = json.loads((build / "statuses.json").read_text(encoding="utf-8"))
+            self.assertEqual(list(statuses.values()), ["有效"])
+            clean_md = next((out / "03_净化md").rglob("*.md")).read_text(encoding="utf-8")
+            self.assertIn("700 MPa", clean_md)
+            self.assertNotIn("限时促销", clean_md)
+
+
+if __name__ == "__main__":
+    unittest.main()

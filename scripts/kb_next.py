@@ -37,7 +37,7 @@ from build_progress import (PIPELINE_CHECKPOINT, RECEIPT_PATH, VERIFY_REPORT, ba
 from extract_blocks import (AUDIO_FILES, DESIGN_FILES, DRAWING_MAX_PAGES, DRAWING_NAME, NOT_DRAWING,
                             PICTURE_FILES, VIDEO_FILES, configured_route, format_pairs, is_catalog)
 from kb_common import (BUILD_DIRECTORY, MANIFEST_NAME, TRIAGE_NAME, asset_file, canonical_path, expand_packages,
-                       file_extension, is_screen_record, load_config, load_json, load_jsonl, load_package,
+                       file_extension, is_light_mode, is_screen_record, load_config, load_json, load_jsonl, load_package,
                        long_path, path_uri, remaining_ocr_pages, run_lock, unapproved_d, write_json, write_text)
 from mineru_client import probe as probe_mineru
 from extend_client import KEY_PAGE as EXTEND_KEY_PAGE, PRICING_PAGE as EXTEND_PRICING_PAGE, probe as probe_extend
@@ -690,11 +690,17 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
         config["express_mode"] = True
         config["page_check"] = {"skip": "极速版暂跳过看图核对，二期可补全"}
         config["build_stage"] = "sources_only"
+    if not isinstance(config.get("curation"), dict) or not config["curation"].get("mode"):
+        config.setdefault("curation", {})["mode"] = "light"
     else:
         config.pop("express_mode", None)
         # Standard path runs Stage 2-4 in sources_only so run_pipeline.py does not curate prematurely.
         config["build_stage"] = "sources_only"
+    if not isinstance(config.get("curation"), dict) or not config["curation"].get("mode"):
+        config.setdefault("curation", {})["mode"] = "light"
 
+    if not isinstance(config.get("curation"), dict) or not config["curation"].get("mode"):
+        config.setdefault("curation", {})["mode"] = "light"
     if d_still_undecided and not dry_run:
         raise SystemExit(
             f"尚有 {len(d_still_undecided)} 份 D 类文件未初判：{', '.join(d_still_undecided[:10])}。"
@@ -757,6 +763,8 @@ def resume_full(out: Path, config_path: Path, approved_by: str, vault: Path | No
     if skip.startswith("极速版"):
         config.pop("page_check", None)
     config["build_stage"] = "sources_only"
+    if not isinstance(config.get("curation"), dict) or not config["curation"].get("mode"):
+        config.setdefault("curation", {})["mode"] = "light"
     config["stage_authorization"] = {**authorization, "batch_id": uuid4().hex,
                                      "resumed_full_by": approved_by, "resumed_full_at": date.today().isoformat()}
 
@@ -1004,12 +1012,12 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
     express = bool(config.get("express_mode"))
     gov_summary = load_json(build / "governance-decisions-summary.json") if (build / "governance-decisions-summary.json").is_file() else {}
     rev_dec = load_json(build / "review-decisions.json") if (build / "review-decisions.json").is_file() else {}
-    unapproved_d_count = len(unapproved_d(routes, rev_dec))
+    unapproved_d_count = len(unapproved_d(routes, rev_dec, build=build))
     if not stage4_done:
         return {
             "schema_version": "1.1",
             "stage": "stage4_governance",
-            "stage_name": "阶段 4：自动消化待办" + ("（极速版：不生成双网页）" if express else "并生成内部/客户双网页"),
+            "stage_name": "阶段 4：自动消化待办" + ("（极速版：有剩余内部待办时生成内部决策页，不生成客户确认页）" if express else "并生成内部/客户双网页"),
             "gate": "none",
             "express_mode": express,
             "governance": {
@@ -1019,10 +1027,10 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
             },
             "instruction": (
                 "按 SKILL.md 消化待办。资料去向或抽块结构变化时完整重跑，只改筛查或审核状态时用 --from guard。"
-                + ("极速版不生成内部决策网页和客户确认网页，但照常把已发现、能处理的 MAT/ANM 全部处理掉"
-                   "（①–⑨ 都要做，包括 ⑥ 规则删得多的资料）；真处理不了的留在台账里，不挡发布。"
-                   "消化完后用 governance_state.py review 生成极简清单，"
-                   "再运行 kb_next.py mark-stage4 --out <运行目录>，按阶段 1 商定节奏继续阶段 5。"
+                + ("极速版不生成客户确认网页，但照常把已发现、能处理的 MAT/ANM 全部自动消化掉"
+                   "（①–⑨ 都要做，包括 ⑥ 规则删得多的资料）；消化完后如果还有剩余内部待办（含待审资料 MAT），"
+                   "运行 governance_state.py review --webpage-json 并生成内部决策页 HTML 存入知识库 `内部决策/`（一条都不剩则不生成）；"
+                   "然后运行 kb_next.py mark-stage4 --out <运行目录>，按阶段 1 商定节奏继续阶段 5。"
                    if express else
                    "然后同时导出并生成两份离线 HTML 网页（有对应事项才生成，知识库 `<知识库>/05_数据与审核/10_确认网页与反馈/` 里只存两份网页和回传反馈；输入 JSON、验收截图、构建报告、旧版本都放本机运行目录的 `webpage-work/`）："
                    "1) 内部待办决策网页（governance_state.py review --webpage-json → customer-confirmation-webpage --mode internal → 输出到 `内部决策/`）；"
@@ -1057,7 +1065,7 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
         and vault
         and checkpoint.get("build_id")
         and receipt.get("build_id") == checkpoint["build_id"]
-        and vault_cfg.get("pilot_source_evidence")
+        and is_light_mode(vault_cfg)
         and light_fin.get("ok") is True
         and light_fin.get("strict") is True
         and (vault / "05_数据与审核/70_构建状态/客户词典.json").is_file()

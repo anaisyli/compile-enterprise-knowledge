@@ -194,8 +194,8 @@ def overview(state: dict[str, Any]) -> list[str]:
     unapproved = sum(statuses.get(k) == "待审" and bool(docs[k].get("d_unapproved")) for k in published)
     other_pending = sum(statuses.get(k) == "待审" and not docs[k].get("d_unapproved") for k in published)
     if unapproved or other_pending:
-        lines.extend([f"待审来源中：D 类尚未内部批准 {unapproved} 份，其他待审 {other_pending} 份。"
-                      "客户同意入库和使用已生效；参考稿、参数核对等内部审核状态另行保留。", ""])
+        lines.extend([f"待审来源中：D 类扫描命中可疑词待审 {unapproved} 份，其他待审 {other_pending} 份。"
+                      "客户同意保留或内容扫描零命中的 D 类已直接生效；参考稿、参数核对等内部审核状态另行保留。", ""])
 
     ledgers, names = state["ledgers"], state["ledger_names"]
     lines.extend(["## 待处理：都在 05_数据与审核", ""])

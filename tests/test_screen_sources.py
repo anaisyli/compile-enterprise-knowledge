@@ -979,6 +979,84 @@ class ScreenSourcesTests(unittest.TestCase):
             self.assertFalse(by_id["old-pay"]["importable"])
             self.assertEqual(by_id["old-ok"]["decision"], "A")
 
+    def test_embedded_package_unified_rescreen_keeps_c_and_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "raw"
+            rec = root / "record"
+            write_file(src / "公司简介.txt", "测试科技主营紧固件与标准件出口。")
+            pkg = src / "02_初筛包"
+            f_ship = write_file(pkg / "D-待定/邮箱/附件/Shipping Documents For PO1.txt", "shipping doc")
+            f_mtc = write_file(pkg / "D-待定/邮箱/附件/MTC -DIN933 M10.txt", "mtc cert")
+            f_drw = write_file(pkg / "D-待定/邮箱/附件/M8 Washer Drawing.txt", "drawing spec")
+            f_drw_dup = write_file(pkg / "D-待定/邮箱/附件/M8 Washer Drawing(1).txt", "drawing spec")
+            f_unclear = write_file(pkg / "D-待定/邮箱/附件/000037161.txt", "some unclear content")
+            f_c = write_file(pkg / "C-知识点/来源文件/2026-01-01--mail.md", "交期 15 天。")
+            f_b = write_file(pkg / "B-待清理/DIN934-Standard.txt", "DIN934 standard table")
+
+            def _asset(iid: str, path: Path, rel: str, dec: str) -> dict:
+                return {
+                    "item_id": iid, "display_name": path.name, "decision": dec,
+                    "resource_type": "product", "asset_kind": "document",
+                    "source_hash": hashlib.sha256(path.read_bytes()).hexdigest(),
+                    "byte_size": path.stat().st_size, "path": rel,
+                    "copy_status": "copied", "usable_as_fact": dec == "A",
+                    "pending_client_review": False, "pending_units": [],
+                }
+
+            write_file(pkg / "审计记录/package-manifest.json", json.dumps({
+                "assets": [
+                    _asset("emb-ship", f_ship, "D-待定/邮箱/附件/Shipping Documents For PO1.txt", "D"),
+                    _asset("emb-mtc", f_mtc, "D-待定/邮箱/附件/MTC -DIN933 M10.txt", "D"),
+                    _asset("emb-drw", f_drw, "D-待定/邮箱/附件/M8 Washer Drawing.txt", "D"),
+                    _asset("emb-drw-dup", f_drw_dup, "D-待定/邮箱/附件/M8 Washer Drawing(1).txt", "D"),
+                    _asset("emb-unclear", f_unclear, "D-待定/邮箱/附件/000037161.txt", "D"),
+                    _asset("emb-c1", f_c, "C-知识点/来源文件/2026-01-01--mail.md", "C"),
+                    _asset("emb-b1", f_b, "B-待清理/DIN934-Standard.txt", "B"),
+                    {"item_id": "emb-e-ghost", "display_name": "未复制的旧排除项.pdf", "decision": "E",
+                     "resource_type": "other", "asset_kind": "document", "source_hash": "", "byte_size": 100,
+                     "path": None, "copy_status": "skipped", "usable_as_fact": False,
+                     "pending_client_review": False, "pending_units": []},
+                ]
+            }, ensure_ascii=False))
+
+            code, out = run_cli("scan", "--source", str(src), "--record", str(rec),
+                                "--project-id", "P-912", "--company", "测试科技")
+            self.assertEqual(code, 0, out)
+
+            pkgs = kb_common.expand_packages([rec])
+            loaded = kb_common.load_package(pkgs[1])
+            by_id = {a["item_id"]: a for a in loaded["assets"]}
+            # IDs preserved, C untouched, D/B rescreened by new rules
+            self.assertEqual(set(by_id.keys()), {"emb-ship", "emb-mtc", "emb-drw", "emb-drw-dup", "emb-unclear", "emb-c1", "emb-b1", "emb-e-ghost"})
+            self.assertEqual(by_id["emb-c1"]["decision"], "C")
+            self.assertEqual(by_id["emb-e-ghost"]["decision"], "E")
+            self.assertEqual(by_id["emb-ship"]["decision"], "E")
+            self.assertEqual(by_id["emb-mtc"]["decision"], "E")
+            self.assertEqual(by_id["emb-drw"]["decision"], "A")
+            self.assertEqual(by_id["emb-drw-dup"]["decision"], "E")
+            self.assertEqual(by_id["emb-b1"]["decision"], "A")
+            self.assertEqual(by_id["emb-unclear"]["decision"], "D")
+            self.assertIn("旧初筛包判 D", by_id["emb-drw"]["screen_note"])
+            self.assertIn("旧初筛包判 B", by_id["emb-b1"]["screen_note"])
+
+            # Sniff works on embedded item_id
+            s_code, s_out = run_cli("sniff", "--record", str(rec), "--id", "emb-unclear")
+            self.assertEqual(s_code, 0, s_out)
+            self.assertIn("some unclear content", s_out)
+
+            # Agent override survives rescan (breakpoint resume)
+            dec = root / "dec.jsonl"
+            dec.write_text(json.dumps({"item_id": "emb-unclear", "decision": "A", "reason_code": "reviewed",
+                                       "reason_note": "首页确认为产品规格表"}) + "\n", encoding="utf-8")
+            self.assertEqual(run_cli("apply", "--record", str(rec), "--decisions", str(dec))[0], 0)
+            self.assertEqual(run_cli("scan", "--source", str(src), "--record", str(rec),
+                                     "--project-id", "P-912", "--company", "测试科技")[0], 0)
+            pkgs2 = kb_common.expand_packages([rec])
+            by_id2 = {a["item_id"]: a for a in kb_common.load_package(pkgs2[1])["assets"]}
+            self.assertEqual(by_id2["emb-unclear"]["decision"], "A")
+            self.assertEqual(by_id2["emb-c1"]["decision"], "C")
+
 
 if __name__ == "__main__":
     unittest.main()

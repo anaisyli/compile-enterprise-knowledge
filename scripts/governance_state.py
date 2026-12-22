@@ -66,6 +66,7 @@ RECOMMEND = {
     "dimension_drawing_model:weak_hint": ("目录或文件名有系列线索但页内未写明，抽看原图后决定归属或保留待确认", None),
     "dimension_drawing_model:unknown": ("原图和周边均无线索，整组关闭为“保留为型号待确认”，不问客户", "closed"),
     "removal": ("复查这些文件里已没有价格和联系方式后关闭", "closed"),
+    "pending_review": ("复核可疑段落原文后决定：通过批准、删掉可疑段、转客户确认或不用", None),
     "heavy_removal": ("看《内容清理记录》，确认没删错后关闭；删错的改 deny_terms 或在 review-decisions 放行", "closed"),
     "screening_overruled": ("确认保留的内容是产品信息后关闭；确实该删的写 drop_blocks", "closed"),
     "website": ("沿用旧快照，写明快照日期和下次重试条件（风险保留）", "risk_retained"),
@@ -420,6 +421,7 @@ WEBPAGE_ACTION_MAP = {
     "escalated_cus": "to_cus", "escalate_cus": "to_cus", "to_cus": "to_cus",
     "action_needed": "reopen", "reopen": "reopen",
     "keep": "keep", "hold": "keep", "defer": "keep", "export": "export",
+    "approve_doc": "approve_doc", "drop_blocks": "drop_blocks", "drop_doc": "drop_doc",
 }
 
 
@@ -440,7 +442,10 @@ def normalize_decisions(raw: Any) -> list[dict[str, Any]]:
             # Undecided group in a partially completed internal review HTML export: leave untouched.
             continue
         target_status = (entry.get("targetStatus") or "").strip()
-        action = WEBPAGE_ACTION_MAP.get(target_status) or WEBPAGE_ACTION_MAP.get(decision) or decision
+        if decision in {"approve_doc", "drop_blocks", "drop_doc"}:
+            action = decision
+        else:
+            action = WEBPAGE_ACTION_MAP.get(target_status) or WEBPAGE_ACTION_MAP.get(decision) or decision
         selected = entry.get("selectedMembers")
         excluded = entry.get("excludedMembers") or []
         if isinstance(selected, list) and not selected and excluded:
@@ -448,7 +453,7 @@ def normalize_decisions(raw: Any) -> list[dict[str, Any]]:
             continue
         values = entry.get("values") if isinstance(entry.get("values"), dict) else {}
         question = (entry.get("question") or values.get("cus_question") or values.get("question")
-                    or next((v.strip() for v in values.values() if isinstance(v, str) and v.strip()), ""))
+                    or next((v.strip() for k, v in values.items() if k != "drop_blocks" and isinstance(v, str) and v.strip()), ""))
         note_parts = [p.strip() for p in (entry.get("decisionLabel"), entry.get("applicability"), entry.get("note"))
                       if isinstance(p, str) and p.strip()]
         item: dict[str, Any] = {"id": entry.get("id"), "action": action, "note": "；".join(note_parts)}
@@ -456,6 +461,9 @@ def normalize_decisions(raw: Any) -> list[dict[str, Any]]:
             item["members"] = selected
         if question:
             item["question"] = question
+        raw_drop = entry.get("drop_blocks") or values.get("drop_blocks")
+        if raw_drop:
+            item["drop_blocks"] = raw_drop
         normalized.append(item)
     return normalized
 
@@ -509,6 +517,62 @@ def collect(build: Path, decisions: Any, dry_run: bool = False) -> dict[str, Any
             if scope:
                 item["rule_scope"] = scope
             note(item, f"{INTERNAL.get(item['status'], CUSTOMER.get(item['status']))}{'：' + text if text else ''}")
+        elif action in {"approve_doc", "drop_blocks", "drop_doc"}:
+            # Apply pending_review MAT decisions directly to review-decisions.json / kb-config.json (reusing d_review semantics)
+            chosen_keys = (
+                [k for k, m in item["members"].items() if k in targets or any(t and t in m["text"] for t in targets)]
+                if targets else [k for k, m in item["members"].items() if m["status"] not in DONE_MEMBER]
+            )
+            if not chosen_keys:
+                problems.append(f"{record_id}：没有可处理的成员")
+                continue
+            member_texts = [item["members"][k]["text"] for k in chosen_keys]
+            doc_ids = [m.group(1) for t in member_texts for m in [re.search(r"`(DOC-[A-Za-z0-9_-]+)`", t)] if m]
+            item_ids = [m.group(1) for t in member_texts for m in [re.search(r"资料编号\s*`([^`]+)`", t)] if m]
+            raw_drop = decision.get("drop_blocks") or ""
+            drop_ids = (
+                [x.strip() for x in raw_drop if str(x).strip()]
+                if isinstance(raw_drop, list)
+                else [x.strip() for x in re.split(r"[\s,，;；、]+", str(raw_drop)) if x.strip()]
+            )
+            if action == "drop_blocks" and not drop_ids:
+                # Fall back to flagged block_ids embedded in member text (e.g. `a1b2c3d4e5f6`:词)
+                for t in member_texts:
+                    drop_ids.extend(re.findall(r"`([0-9a-f]{8,16})`:", t))
+            if not dry_run:
+                rev_path = build / "review-decisions.json"
+                rev_doc = load_json(rev_path) if rev_path.is_file() else {}
+                rev_doc.setdefault("approve_docs", [])
+                rev_doc.setdefault("drop_blocks", [])
+                if action in {"approve_doc", "drop_blocks"}:
+                    for did in doc_ids or item_ids:
+                        if did not in rev_doc["approve_docs"]:
+                            rev_doc["approve_docs"].append(did)
+                    if action == "drop_blocks":
+                        for bid in drop_ids:
+                            if bid not in rev_doc["drop_blocks"]:
+                                rev_doc["drop_blocks"].append(bid)
+                    write_json(rev_path, rev_doc)
+                elif action == "drop_doc" and item_ids:
+                    for cfg_p in (build / "kb-config.json", build.parent / "kb-config.json"):
+                        if not cfg_p.is_file():
+                            continue
+                        cfg_obj = load_json(cfg_p)
+                        d_keep = [x for x in (cfg_obj.get("d_keep") or []) if x not in item_ids]
+                        d_drop = list(cfg_obj.get("d_drop") or [])
+                        for iid in item_ids:
+                            if iid not in d_drop:
+                                d_drop.append(iid)
+                        cfg_obj["d_keep"] = d_keep
+                        cfg_obj["d_drop"] = d_drop
+                        write_json(cfg_p, cfg_obj)
+            for key in chosen_keys:
+                item["members"][key]["status"] = "closed"
+            changed_members = len(chosen_keys)
+            act_cn = {"approve_doc": "通过批准", "drop_blocks": f"删段({len(drop_ids)}块)并批准", "drop_doc": "移出不用"}[action]
+            note(item, f"{len(chosen_keys)} 份资料{act_cn}{'：' + text if text else ''}")
+            if all(m["status"] in DONE_MEMBER for m in item["members"].values()):
+                item["status"] = "closed"
         elif action == "to_cus":
             question = decision.get("question")
             if not question:
@@ -517,6 +581,22 @@ def collect(build: Path, decisions: Any, dry_run: bool = False) -> dict[str, Any
             cus_id = registry.id_for("CUS", f"escalated:{record_id}:{member_key(question)}")
             if not any(e["id"] == cus_id for e in work_state["extra_cus"]):
                 work_state["extra_cus"].append({"id": cus_id, "from": record_id, "question": question, "at": today()})
+            if not dry_run and records[record_id].get("key") == "pending_review":
+                target_keys = (
+                    [k for k, m in item["members"].items() if k in targets or any(t and t in m["text"] for t in targets)]
+                    if targets else [k for k, m in item["members"].items() if m["status"] not in DONE_MEMBER]
+                )
+                iids = [m.group(1) for k in target_keys for m in [re.search(r"资料编号\s*`([^`]+)`", item["members"][k]["text"])] if m]
+                if iids:
+                    for cfg_p in (build / "kb-config.json", build.parent / "kb-config.json"):
+                        if not cfg_p.is_file():
+                            continue
+                        cfg_obj = load_json(cfg_p)
+                        ask_map = dict(cfg_obj.get("ask_client") or {})
+                        for iid in iids:
+                            ask_map[iid] = question
+                        cfg_obj["ask_client"] = ask_map
+                        write_json(cfg_p, cfg_obj)
             item["status"], item["cus"] = "escalated_cus", cus_id
             new_cus_id = cus_id
             note(item, f"转客户 {cus_id}：{question}")
@@ -1967,14 +2047,28 @@ def export_internal_webpage_json(build: Path, output: Path | None = None) -> Pat
             open_members = [m for m in members if m["status"] not in DONE_MEMBER]
             open_members.sort(key=lambda m: not any(place in m["text"] for place in cited))
             rec_choice = {"closed": "close", "risk_retained": "risk_retained"}.get(rec_action or "", "")
-            choices = [
-                {"value": "close", "label": "确认已处理并关闭", "detail": "完成核对或整组保留结论后关闭待办", "targetStatus": "closed"},
-                {"value": "risk_retained", "label": "归入风险保留（带 ⚠ 退出待办）", "detail": "内容继续使用并保留 ⚠，不再计入待办", "targetStatus": "risk_retained"},
-                {"value": "to_cus", "label": "转客户确认（进待汇总 CUS）", "detail": "原件存疑或需客户授权时填写客户问法", "targetStatus": "escalated_cus", "correctionField": "cus_question"},
-                {"value": "keep", "label": "暂留待内部处理", "detail": "本轮暂不结案，保留在待办列表", "targetStatus": "action_needed"},
-            ]
+            if record["key"] == "pending_review":
+                choices = [
+                    {"value": "approve_doc", "label": "通过批准（直接生效）", "detail": "确认原文无竞品/促销/内部备注，写入 approve_docs 生效", "targetStatus": "closed"},
+                    {"value": "drop_blocks", "label": "删掉可疑段后批准", "detail": "删除可疑段落（不填则自动删命中块）后批准其余正文", "targetStatus": "closed", "correctionField": "drop_blocks"},
+                    {"value": "to_cus", "label": "转客户确认（写进 ask_client / CUS）", "detail": "拿不准归属或授权时转给客户确认", "targetStatus": "escalated_cus", "correctionField": "cus_question"},
+                    {"value": "drop_doc", "label": "不用（移出知识库）", "detail": "整份资料不纳入知识库，写入 d_drop", "targetStatus": "closed"},
+                ]
+                extra_fields = [
+                    {"key": "drop_blocks", "label": "要删除的块编号（选“删掉可疑段”时可选填，留空则删命中块）", "placeholder": "多个块编号用逗号分隔"},
+                    {"key": "cus_question", "label": "转客户问法（仅选“转客户确认”时填写）", "placeholder": "写一句客户能直接回答的问题"},
+                ]
+            else:
+                choices = [
+                    {"value": "close", "label": "确认已处理并关闭", "detail": "完成核对或整组保留结论后关闭待办", "targetStatus": "closed"},
+                    {"value": "risk_retained", "label": "归入风险保留（带 ⚠ 退出待办）", "detail": "内容继续使用并保留 ⚠，不再计入待办", "targetStatus": "risk_retained"},
+                    {"value": "to_cus", "label": "转客户确认（进待汇总 CUS）", "detail": "原件存疑或需客户授权时填写客户问法", "targetStatus": "escalated_cus", "correctionField": "cus_question"},
+                    {"value": "keep", "label": "暂留待内部处理", "detail": "本轮暂不结案，保留在待办列表", "targetStatus": "action_needed"},
+                ]
+                extra_fields = [{"key": "cus_question", "label": "转客户问法（仅选“转客户确认”时填写）", "placeholder": "写一句客户能直接回答的问题"}]
             is_removal_check = record["key"] == "heavy_removal" or kind_of(record) in {"heavy_removal", "removal"}
             formatted_members = []
+            from kb_common import D_WATCH_PATTERN
             for m in open_members:
                 entry_m: dict[str, Any] = {
                     "memberId": m["key"],
@@ -1983,6 +2077,20 @@ def export_internal_webpage_json(build: Path, output: Path | None = None) -> Pat
                 }
                 if is_removal_check:
                     entry_m.update(_removal_evidence_for_member(entry_m["label"], docs_by_title, blocks_by_doc))
+                elif record["key"] == "pending_review":
+                    dm = re.search(r"`(DOC-[A-Za-z0-9_-]+)`", m["text"])
+                    if dm and dm.group(1) in blocks_by_doc:
+                        excerpts = []
+                        for blk in blocks_by_doc[dm.group(1)]:
+                            if blk.get("status") not in {"kept", "flagged", "pending_client"}:
+                                continue
+                            btxt = str(blk.get("text") or "")
+                            if D_WATCH_PATTERN.search(btxt) or any(f.get("type") in {"unverified_name", "brand_hidden"} for f in (blk.get("flags") or [])):
+                                excerpts.append(f"[{blk.get('block_id', '')}] {btxt[:160]}")
+                            if len(excerpts) >= 3:
+                                break
+                        if excerpts:
+                            entry_m["detail"] = (entry_m.get("detail") + " ｜ " if entry_m.get("detail") else "") + "可疑段原文：" + " / ".join(excerpts)
                 formatted_members.append(entry_m)
             issue_entry: dict[str, Any] = {
                 "id": record["id"],
@@ -1996,7 +2104,7 @@ def export_internal_webpage_json(build: Path, output: Path | None = None) -> Pat
                 "owner": record["row"][3] if len(record["row"]) > 3 else "知识库专员",
                 "originalValues": [["剩余证据", f"{len(open_members)} / {record.get('total', len(open_members))}"], ["根因键", record["key"]]],
                 "members": formatted_members,
-                "fields": [{"key": "cus_question", "label": "转客户问法（仅选“转客户确认”时填写）", "placeholder": "写一句客户能直接回答的问题"}],
+                "fields": extra_fields,
                 "choices": choices,
             }
             if rec_choice:
@@ -2025,6 +2133,9 @@ def export_internal_webpage_json(build: Path, output: Path | None = None) -> Pat
             "evidenceCount": len(record.get("items", [])) or 1,
         })
 
+    ckpt = load_json(build / "verify-checkpoint.json") if (build / "verify-checkpoint.json").is_file() else {}
+    build_id = str(ckpt.get("build_id") or "")
+    published_at = str(ckpt.get("verified_at") or "")
     payload = {
         "schema": "internal-review-input.v1",
         "mode": "internal",
@@ -2032,6 +2143,9 @@ def export_internal_webpage_json(build: Path, output: Path | None = None) -> Pat
         "revision": f"{date.today():%Y%m%d}-{len(state.get('history', [])) + 1}",
         "company": config.get("company", ""),
         "createdAt": today(),
+        "generatedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "buildId": build_id,
+        "publishedAt": published_at,
         "title": f"{project_id} 内部待办决策页",
         "autoResolved": auto_resolved,
         "riskRetained": risk_retained,
@@ -2398,8 +2512,6 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "apply-terms":
         result = apply_terms(build, load_json(Path(args.decisions)))
     elif args.command == "review":
-        if args.webpage_json:
-            _require_not_express(build, "review --webpage-json")
         result = {"review": str(review(build)), "template": str(build / "governance-decisions-template.json")}
         if args.webpage_json:
             target = None if args.webpage_json == "__DEFAULT__" else Path(args.webpage_json).resolve()
@@ -2411,17 +2523,26 @@ def main(argv: list[str] | None = None) -> int:
         if not args.dry_run and decisions_path.suffix.casefold() == ".json":
             from apply_answers import archive_feedback_file
             archived_decisions: dict[str, Any] = {}
-            staged = archive_feedback_file(decisions_path, build / "internal-decisions-archive")
-            if staged:
-                archived_decisions["staged"] = staged
+            archive_warnings: list[str] = []
+            try:
+                staged = archive_feedback_file(decisions_path, build / "internal-decisions-archive")
+                if staged:
+                    archived_decisions["staged"] = staged
+            except Exception as exc:  # noqa: BLE001 - archive failure must not abort after collect
+                archive_warnings.append(f"本地归档决策文件失败（已忽略）：{exc}")
             if args.vault:
-                vault_archived = archive_feedback_file(
-                    decisions_path, Path(args.vault).resolve() / "05_数据与审核/10_确认网页与反馈/内部决策"
-                )
-                if vault_archived:
-                    archived_decisions["vault"] = vault_archived
+                try:
+                    vault_archived = archive_feedback_file(
+                        decisions_path, Path(args.vault).resolve() / "05_数据与审核/10_确认网页与反馈/内部决策"
+                    )
+                    if vault_archived:
+                        archived_decisions["vault"] = vault_archived
+                except Exception as exc:  # noqa: BLE001 - archive failure must not abort after collect
+                    archive_warnings.append(f"共享库归档决策文件失败（已忽略）：{exc}")
             if archived_decisions:
                 result["archived_decisions"] = archived_decisions
+            if archive_warnings:
+                result["archive_warnings"] = archive_warnings
     elif args.command == "undo":
         result = undo(build, args.batch or None)
     elif args.command == "allow-term":

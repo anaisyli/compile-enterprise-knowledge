@@ -932,7 +932,14 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
                     lines.extend(["### 原文里搜到的（还没整理进知识页，用前核对，客户专属内容不要据此写成承诺）", ""])
                     for gap, hit in hits:
                         text = slim(hit["text"], False, False, Path(hit["path"]).stem, {})[:600]
-                        pending = "（待审资料，还没人看过）" if hit["status"] == "待审" else ""
+                        tags: list[str] = []
+                        if hit.get("tier") == "T4":
+                            tags.append("单次沟通要点，不可直接引用")
+                        elif hit.get("tier") == "T3":
+                            tags.append("产品表字段，不可直接引用")
+                        if hit["status"] == "待审":
+                            tags.append("待审资料，还没人看过")
+                        pending = f"（{'；'.join(tags)}）" if tags else ""
                         lines.extend([f"- 〔{gap}〕{Path(hit['path']).stem}{pending} · {hit['section']}：{text}", ""])
                 elif not with_hits and any(row["source_hits"] for row in gap_rows):
                     lines.extend(["（为了控制篇幅，原文里搜到的线索没有放进来；需要时去掉 --budget 再取一次。）", ""])

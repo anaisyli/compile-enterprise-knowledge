@@ -1793,7 +1793,7 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
 
         <h3>1. 极速版（默认）vs 完整版怎么选？</h3>
         <ul>
-          <li><strong>极速版（默认推荐）</strong>：照常通过 MinerU / Reducto 把厚画册、PPT 等所有可用资料读出来，并捞回你勾选保留的 D 类资料，也会在阶段 4 自动消化待办过滤杂音；<strong>只跳过最耗时的“阶段 3 逐页对照原图挑错”和“生成双确认网页”</strong>。以后随时可用 <code>kb_next.py resume-full</code> 补全，不重提旧文件。</li>
+          <li><strong>极速版（默认推荐）</strong>：照常通过 MinerU / Reducto 把厚画册、PPT 等所有可用资料读出来，并捞回你勾选保留的 D 类资料，也会在阶段 4 自动消化待办过滤杂音；<strong>自动消化后若还有剩余内部待办（含待审资料 MAT）仍会生成内部决策页放进知识库 <code>内部决策/</code></strong>（一条都不剩则不生成），只跳过最耗时的“阶段 3 逐页对照原图挑错”和“生成客户确认页”。此外，批次 D 类勾选页已支持<strong>按风险四桶合并显示</strong>（桶 4 置顶逐条，大组带随机抽查入口并支持单条改判）。以后随时可用 <code>kb_next.py resume-full</code> 补全，不重提旧文件。</li>
           <li><strong>完整版</strong>：重点大客户或需要发离线确认网页给客户核对时勾选，走完全部 5 个阶段。</li>
         </ul>
 
@@ -1871,10 +1871,10 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
             </thead>
             <tbody>
               <tr><td><strong>给谁用</strong></td><td><strong>仅内部团队</strong>（优化师 / 知识库专员）</td><td><strong>客户</strong>（由优化师发送）</td></tr>
-              <tr><td><strong>解决什么</strong></td><td>内部批量分流与决断待办项（尺寸图归属、词项放行、风险保留、决定哪些转 CUS）</td><td>CUS 事实核对、资料/图片公开使用授权、补交原件</td></tr>
+              <tr><td><strong>解决什么</strong></td><td>内部批量分流与决断待办项（尺寸图归属、词项放行、风险保留、<strong>已入库待审资料 MAT <code>pending_review</code> 的通过/删段/转客户/不用</strong>、决定哪些转 CUS）；顶部显示生成时间与 <code>buildId</code>，由治理看板「内部待办」小组统一追踪最新/过期/未生成状态</td><td>CUS 事实核对、资料/图片公开使用授权、补交原件</td></tr>
               <tr><td><strong>输出位置</strong></td><td><code>&lt;知识库&gt;/05_数据与审核/10_确认网页与反馈/内部决策/&lt;项目&gt;-内部待办决策页.html</code>（脚本<strong>禁止</strong>写入 <code>交付客户/</code>）</td><td><code>&lt;知识库&gt;/05_数据与审核/10_确认网页与反馈/交付客户/&lt;项目&gt;-客户确认页.html</code>（<strong>唯一可发给客户的文件</strong>）</td></tr>
               <tr><td><strong>安全隔离</strong></td><td>顶部固定红字警示 <strong>「⚠ 内部审核专用 · 严禁发给客户」</strong></td><td>剥离内部备注和本地/知识库路径，只留初筛包相对路径</td></tr>
-              <tr><td><strong>导出与回填</strong></td><td>导出 <code>governance-decisions.json</code> → 预览确认后回填刷新</td><td>客户导出 <strong>JSON + CSV</strong> → <code>--dry-run</code> 预演后正式回填刷新</td></tr>
+              <tr><td><strong>导出与回填</strong></td><td>导出 <code>governance-decisions.json</code> → 多项目可集中放同一文件夹用 <code>kb_hub.py intake --apply</code> 按项目号分发 → <code>governance_state.py collect</code> 写回并刷新</td><td>客户导出 <strong>JSON + CSV</strong> → <code>--dry-run</code> 预演后正式回填刷新</td></tr>
             </tbody>
           </table>
         </div>

@@ -506,12 +506,12 @@ def main() -> int:
     # Report the status actually rendered: reference drafts are not pending originals.
     statuses = load_json(build / "statuses.json")
     unapproved_hashes = {routes[i].get("source_hash") or i
-                         for i in unapproved_d(routes, load_json(d_path) if d_path.is_file() else {})}
+                         for i in unapproved_d(routes, load_json(d_path) if d_path.is_file() else {}, build=build)}
     waiting_d = {docs[d].get("source_sha256") or docs[d]["item_id"] for d in published
                  if statuses.get(d) == "待审"
                  and (docs[d].get("source_sha256") or docs[d]["item_id"]) in unapproved_hashes}
     if waiting_d:
-        warnings.append(f"{len(waiting_d)} 份保留的 D 类还没批准，现在是“待审”：看过原文没问题，把资料编号写进 review-decisions.json 的 approve_docs")
+        warnings.append(f"{len(waiting_d)} 份内部保留的 D 类命中内容扫描可疑词，当前为“待审”：处理可疑段或在 review-decisions.json 的 approve_docs 批准后生效")
     undecided_d = {r.get("source_hash") or i for i, r in routes.items() if r.get("decision") == "D" and r.get("reason") == "unresolved_item"}
     if undecided_d:
         warnings.append(f"{len(undecided_d)} 份 D 类还没决定要不要用：看过后写进 kb-config.json 的 d_keep / d_drop，"

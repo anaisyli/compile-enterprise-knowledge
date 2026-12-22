@@ -469,8 +469,43 @@ def build(
                  if r.get("decision") == "D" and r["reason"] == "unresolved_item"]
     mat("d_undecided", "D 类待决定的资料", undecided, "份", "待知识库专员判断",
         "看过原件后写进 kb-config.json 的 d_keep / d_drop；要客户定的写进 ask_client（进 CUS 和客户确认表）；"
-        "保留的文档入库后是“待审”，看过没问题写 approve_docs；保留的图片和视频直接进素材",
+        "内部保留的文档经内容自动扫描零命中则直接有效，命中可疑词时进入待审；保留的图片和视频直接进素材",
         "客户回答或资料更新时")
+    from kb_common import D_WATCH_PATTERN
+    pending_review_members: list[str] = []
+    blocks_by_doc: dict[str, list[dict[str, Any]]] = {}
+    for blk in blocks:
+        if blk.get("status") in {"kept", "flagged", "pending_client"}:
+            blocks_by_doc.setdefault(blk["doc_id"], []).append(blk)
+    for doc_id, doc in sorted(docs.items()):
+        if doc.get("unpublished"):
+            continue
+        item_id = doc.get("item_id") or ""
+        if doc.get("d_unapproved"):
+            hits = []
+            for blk in blocks_by_doc.get(doc_id, []):
+                m = D_WATCH_PATTERN.search(str(blk.get("text") or ""))
+                if m:
+                    hits.append(f"`{blk['block_id']}`:{m.group(0)}")
+                elif any(f.get("type") in {"unverified_name", "brand_hidden"} for f in (blk.get("flags") or [])):
+                    hits.append(f"`{blk['block_id']}`:品牌/词表")
+                if len(hits) >= 3:
+                    break
+            hit_str = f"；命中：{'、'.join(hits)}" if hits else ""
+            pending_review_members.append(
+                f"{doc['title']}（`{doc_id}`，资料编号 `{item_id}`，[D类待审]{hit_str}）"
+            )
+        elif doc.get("role") == "reference":
+            pending_review_members.append(
+                f"{doc['title']}（`{doc_id}`，资料编号 `{item_id}`，[参考稿] 归属待确认）"
+            )
+        elif doc.get("tier") == "T3" and not (build_dir / "samples-reviewed.json").is_file():
+            pending_review_members.append(
+                f"{doc['title']}（`{doc_id}`，资料编号 `{item_id}`，[T3产品表] 尚未完成逐格核对）"
+            )
+    mat("pending_review", "已入库待审的资料", pending_review_members, "份", "待知识库专员判断",
+        "在内部决策页复核可疑段落原文：通过（写 approve_docs）、删掉可疑段（写 drop_blocks）、转客户确认（写 ask_client）或不用（写 d_drop）",
+        "资料更新或新扫描命中可疑词时")
     failed = [f"{show(s['display_name'])}（{s['status']}，资料编号 `{item}`）" for item, s in extract_status.items()
               if s.get("status") in {"hash_mismatch", "missing_file", "failed", "needs_pdf_reader", "needs_libreoffice"}]
     mat("extract", "提取失败的资料", failed, "份", "待知识库专员判断", "按状态补 pypdf、LibreOffice，或换回原文件", "重新提取后仍失败")

@@ -16,8 +16,20 @@
     "seo_ops": "(?<![A-Za-z])SEO(?![A-Za-z])|外链|关键词排名|关键词库|收录报告|选题库|博客选题|发文计划|内容排期",
     "internal_ops": "接待SOP|接待流程|客户接待"
   },
+  "deterministic_exclude": {
+    "shipping_logistics": "shipping|shipment|booking|bookin(?![A-Za-z0-9])|(?<![A-Za-z0-9])vgm(?![A-Za-z0-9])|(?<![A-Za-z0-9])ens(?:\\s*信息|信息)|(?<![A-Za-z0-9])b/?l(?![A-Za-z0-9])|bill[ _-]?of[ _-]?lading|packing[ _-]?list|(?<![A-Za-z0-9])ci\\s*\\+\\s*pl(?![A-Za-z0-9])|(?<![A-Za-z0-9])pl\\s*\\+\\s*co(?![A-Za-z0-9])|certificate[ _-]?of[ _-]?origin|fumigation|container|(?<![A-Za-z0-9])[124]\\s*x\\s*(?:20|40)\\s*'?\\s*[a-z]{0,3}(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?:20|40)'?\\s*(?:gp|hq|hc|ft)(?![A-Za-z0-9])|(?<![A-Za-z0-9])awb(?![A-Za-z0-9])|waybill|customs|freight|cargo|manifest|tracking|delivery[ _-]?note|dispatch|palett|箱信息|装箱|箱单|提单|订舱|报关|出货|发货|拖车|货代|清关|海运|空运|熏蒸|放单|电放|保函|进仓|托书|自拉自报|唛头|托盘",
+    "rfq_quote": "(?<![A-Za-z0-9])rfq(?![A-Za-z0-9])|inquiry|enquiry|tooling[ _-]?cost|询价|核价|费用单|总费用|无费用证明",
+    "batch_qc_or_ops": "(?<![A-Za-z0-9])mtc(?![A-Za-z0-9])|inspection[ _-]?report|检验报告|质检报告|supplier[ _-]?qa[ _-]?question|供应商调查|问卷",
+    "order_finance_strict": "purchase[ _-]?order|sales[ _-]?order|(?<![A-Za-z0-9])order(?![A-Za-z0-9])|proforma|invoice|remittance|bank[ _-]?detail|swift|(?<![A-Za-z0-9])soa(?![A-Za-z0-9])|statement[ _-]?of[ _-]?account|credit[ _-]?note|debit[ _-]?note|水单|回单|退税|结汇|结算|保费|реквизиты"
+  },
+  "deterministic_keep": {
+    "drawing": "drawing|(?<![A-Za-z0-9])(?:drw|dwg|cad|2d|3d)(?![A-Za-z0-9])|blueprint|dimension|图纸|工程图|零件图|尺寸图|效果图",
+    "spec_catalog_guide": "spec(?:ification)?|datasheet|data[ _-]?sheet|catalog(?:ue)?|brochure|manual|handbook|(?<![A-Za-z0-9])guide(?:line)?(?![A-Za-z0-9])|technical|规格书|技术规范|样册|画册|产品目录|手册|指南|产品介绍|参数表",
+    "standard_cert": "(?<![A-Za-z0-9])din\\s*\\d{2,5}(?![A-Za-z0-9])|(?<![A-Za-z0-9])iso\\s*\\d{2,5}(?![A-Za-z0-9])|(?<![A-Za-z0-9])asme(?![A-Za-z0-9])|(?<![A-Za-z0-9])ansi(?![A-Za-z0-9])|(?<![A-Za-z0-9])astm(?![A-Za-z0-9])|(?<![A-Za-z0-9])bs\\s*\\d{2,5}(?![A-Za-z0-9])|(?<![A-Za-z0-9])gb/?t?\\s*\\d{2,5}(?![A-Za-z0-9])|(?<![A-Za-z0-9])jis(?![A-Za-z0-9])|(?<![A-Za-z0-9])en\\s*\\d{3,5}(?![A-Za-z0-9])|(?<![A-Za-z0-9])cbam(?![A-Za-z0-9])|(?<![A-Za-z0-9])rohs(?![A-Za-z0-9])|(?<![A-Za-z0-9])reach(?![A-Za-z0-9])|(?<![A-Za-z0-9])efda(?![A-Za-z0-9])|iso\\s*9001|iso\\s*14001|iatf\\s*16949|(?<![A-Za-z0-9])(?:sgs|tuv|ul)(?![A-Za-z0-9])|ce\\s*认证|资质证书|检测证书|行业标准"
+  },
+  "unclear_filename_pattern": "^(?:fax|skan|scan|img|doc|skm)?[\\d_\\-\\s]+$",
   "suspect_filename_patterns": {
-    "url_plus_title": "[A-Za-z]+\\+[A-Za-z]+\\+[A-Za-z]+",
+    "url_plus_title": "[A-Za-z]{3,}\\+[A-Za-z]{3,}\\+[A-Za-z]{3,}",
     "system_download_domain": "(?:^|[_\\-\\s])[a-z0-9-]+(?:\\.[a-z0-9-]+)+\\.(?:com|cn|net|org|io|cloud)[_\\-]",
     "english_article_title": "^(?:what|how|why|when|where|which|top\\s+\\d+|best\\s+|guide\\s+to|types\\s+of|benefits\\s+of|advantages\\s+of)[+ _-].{12,}"
   },

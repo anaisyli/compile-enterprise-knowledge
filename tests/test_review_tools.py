@@ -222,7 +222,8 @@ class ReviewToolTests(Base):
         folder = self.build / "d-review"
         approve = [json.loads(line) for line in (folder / "todo-approve.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
         decide = [json.loads(line) for line in (folder / "todo-decide.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
-        self.assertEqual(approve, [])
+        # d1 contains "Buy One" (WATCH hit), so kept_internally must route into todo-approve.jsonl instead of silently becoming valid.
+        self.assertEqual([a["item_id"] for a in approve], ["d1"])
         self.assertEqual([d["item_id"] for d in decide], ["z1"])
         (folder / "answer-1.jsonl").write_text(
             json.dumps({"folder": decide[0]["folder"], "decision": "drop", "reason": "压缩包"}, ensure_ascii=False) + "\n",

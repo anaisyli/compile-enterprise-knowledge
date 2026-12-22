@@ -137,10 +137,11 @@ description: 编译并维护两层企业 Obsidian 知识库（内置客户授权
    - MAT“官网大类还没有中文名”：在 `categories` 里补中文名再重跑。
    - 《源资料与可检索性台账》最上面的“初筛包处理对照”：把 A–E 每类进了多少、到了哪一步、还有几页图片没识别告诉用户。
 
-5. **D 类：先决定，保留的先待审**（规则见合同“入库判断”和 `kb-config.json` 的 `d_keep`、`ask_client`）：
+5. **D 类：先决定，内容自动扫描零命中直接有效**（规则见合同“入库判断”和 `kb-config.json` 的 `d_keep`、`ask_client`）：
    - 没人决定的 D 类不读、不进库。先运行 `d_review.py export --out <运行目录>`，按 `04_知识库构建/d-review/README.md` 判断，写 `answer-*.jsonl`，再 `d_review.py collect --out <运行目录> --config <kb-config.json>` 写回配置，然后重跑。不要另写脚本改这些文件。
    - 决定有三种，客户的回答优先：我们看过原件自己定（`d_keep` / `d_drop`）；要客户定（`ask_client`，写为什么问）。不要把我们的判断写进 `client_answers`，也不要用 `route_overrides` 代替，它会挡住客户的回答。
-   - 保留的文档整份先“待审”。看过原文没问题才批准（`approve_docs`）；个别段不能用就删这几段（`drop_blocks`）；拿不准的不要批准，只有客户能定的转 `ask_client`。
+   - **内容扫描放行规则**：客户明确同意保留（`resolved_by_answer`）或我方共用行业知识库（`行业知识库`）直接有效（行业知识库自动在来源卡片与 frontmatter 写 `usage_scope: industry_background_only` 用途限定）；内部保留（`kept_internally`）经 `WATCH` 正则与品牌词表扫描全文，**零命中直接有效，有命中才进入「待审」并归入 MAT `pending_review`（已入库待审的资料）进入内部决策页**。个别段不能用就删这几段（`drop_blocks`）；拿不准归属的转 `ask_client`。
+   - **旧初筛包统一重筛**：原始资料中的旧初筛包除 **C 类（邮件要点 / T4）保持原判不动** 外，其余 A/B/D/E 一律按当前规则（含 SHA256 与规范化同名去重）重筛并写入 `embedded_overrides.json`，旧判断只记入 `reason_note`；`screen_sources.py sniff --render-first-page` 支持为无文字层扫描 PDF 输出第 1 页缩略图供轻量视觉 AI 分流。
    - 规格参数里的面板、芯片、平台、元器件品牌（BOE、MediaTek、Google EDLA 等）不算要拦的第三方品牌；代言、授权、IP、竞品才算。
 
 6. **MinerU / Reducto 手动独立运行**（走上方 `kb_next.py` 阶段 1 已通过 `apply-plan` 一次授权的，直接跑 `run` 即可，不再重复 `plan` 停顿；以下仅用于事后单独补跑或手动模式；规则见合同“MinerU”“Reducto”）：
@@ -234,7 +235,7 @@ description: 编译并维护两层企业 Obsidian 知识库（内置客户授权
      - `human`：只有**真正拿不准**（疑似客户自有商标/高风险授权争议）的极少数词才留下来。
    - **③ 提取差异（ANM `text_errors`）**：按 `review` 里 ★（被整理页引用）优先顺序，Agent 自己对照原页图判定和精校（页多时分给子 Agent 并行）：排版/无影响差异直接 `collect` 关闭或归风险保留；原图清楚的提取错走 `source_fidelity.py` 修正采纳并逐页关闭；原件本身看不清、疑似印错（如 `292`）或资料冲突用 `flag-value` / `to_cus` 转客户，**绝不编造或改原件数值**。
    - **④ 来源风险提示与证书资质（ANM `ai_read` / `report_page` / `reference_draft` / `unverified_name_retained`）**：默认归**风险保留**（带 ⚠ 退出待办）；参考整理稿需客户确认归属的转 CUS，不留在内部待办。**证书与资质默认放行规则**：主体一致且在有效期内的证书（含外贸常见的第三方 CE 符合性证书/自愿性证明、ISO、检测报告）默认直接入库可用，**不转 CUS**，不拿证面标准免责小字（如“自愿出具”“不表示已完成符合性评定”“需配合测试报告使用”）、`Trade Name` 栏为空或已有明确归类的行业型号代号去追问客户；只有**证书已过期**或**证面主体与本项目对外主体不一致**时才转客户，且标题用客户认识的证书名（如《XX CE 证书》），不用发证机构英文缩写当标题。
-   - **⑤ D 类文件（MAT `d_undecided` 及待审 D 类）**：Agent 自己跑 `d_review.py export` 逐份/按文件夹判断（压缩包/临时文件/明显无用 → `drop`；明显公司产品资料且通读无客户/竞品风险 → `keep` / `approve` / `approve_after_drop`；**我方内部共用行业知识库（文件名含 `行业知识库`，如 `xxxxx行业知识库 - 中文版/英文版`）** → 直接内部批准并限定为“行业背景与术语参考，不代表客户自身能力”，正文含外部品牌/竞品词走内部清理或风险保留，**严禁转 `ask_client` / CUS 问客户**；其余可能露出客户标志或需客户定归属 → `ask_client` 进 CUS），通过 `d_review.py collect` 写回；只把真正拿不准业务取舍的极少数留 `hold` 给人。
+   - **⑤ D 类文件与待审资料（MAT `d_undecided` / MAT `pending_review`）**：Agent 自己跑 `d_review.py export` 逐份/按文件夹判断（压缩包/临时文件/明显无用 → `drop`；明显公司产品资料且内容扫描零命中直接有效，命中可疑词的进入 MAT `pending_review` 走 `approve` / `approve_after_drop` / `drop_doc` / `to_cus`；**我方内部共用行业知识库（文件名含 `行业知识库`）** → 直接有效并自动写入 `usage_scope: industry_background_only` 用途限定，仅作行业背景参考、不代表客户能力，**严禁转 `ask_client` / CUS 问客户**；其余可能露出客户标志或需客户定归属 → `ask_client` 进 CUS），通过 `d_review.py collect` 或内部决策页 `governance_state.py collect` 写回；只把真正拿不准业务取舍的极少数留给内部决策页拍板。
    - **⑥ 清理核验类（MAT `heavy_removal` / `removal` / `screening_overruled`）**：Agent 自己对照《内容清理记录》和对应原文块核查——删得合理/已无价格和联系方式/保留项确为产品信息的直接 `collect` 关闭；确实该删的写 `drop_blocks` / `remove_text`；规则误删的放行重跑，不要把原始列表抛给人逐条查。
    - **⑦ 尺寸图（MAT `dimension_drawing_model:*` / `drawing_review_withheld`）**：`neighbor_title` 核对后批量确认；`weak_hint` 抽看原图能定的改名、定不了的归待确认；`unknown` 整组关闭为“保留为型号待确认”，**不问客户**；`drawing_review_withheld` 由 Agent 按 `SPLIT-README.md` 自己拆完，只把真正“无法拆分”的留给人。
    - **⑧ 表格与分类配置（MAT `category_names` / `no_header` / `style_column` / `t3`）**：官网英文大类由 Agent 直接补中文名进 `categories`；缺表头/错款号列由 Agent 看样本行补 `header_map` / `sheet_columns`；产品表逐格判断由 Agent 批量走 `review_cells.py` 处理。

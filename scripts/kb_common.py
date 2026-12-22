@@ -458,6 +458,8 @@ def _apply_embedded_overrides(package: Path, assets: list[dict[str, Any]]) -> li
             item["screen_reason"] = ov["reason_code"]
         if "reason_note" in ov:
             item["screen_note"] = ov["reason_note"]
+        if ov.get("bucket"):
+            item["screen_bucket"] = ov["bucket"]
         if ov.get("resource_type"):
             item["resource_type"] = ov["resource_type"]
         updated.append(item)
@@ -758,17 +760,113 @@ def load_config(path: Path | None) -> dict[str, Any]:
     return normalize_file_decisions(config)
 
 
-def unapproved_d(routes: dict[str, Any], decisions: dict[str, Any]) -> list[str]:
-    """D files routed into the KB without an explicit keep decision (neither client-approved nor
-    internally kept via d_keep). Explicitly kept D files (kept_internally / resolved_by_answer)
-    take effect directly without a redundant second approve_docs pass."""
+D_WATCH_PATTERN = re.compile(
+    r"(?i)buy one|free gift|discount|限时|特价|促销|买一送一|优惠|"
+    r"price is valid|valid for \d+ days|有效期|warranty for free|免费保修|"
+    r"内部|备注|仅供参考|参考款|参考供应商|草稿|draft|待确认|"
+    r"客户名单|合作客户|our (?:clients|customers|partners)|cooperat\w+ with|such as:"
+)
+SHARED_INDUSTRY_KB_RE = re.compile(r"行业知识库|行业通用知识库")
+
+
+def is_shared_industry_kb(name: str = "", screen_reason: str = "") -> bool:
+    return screen_reason == "shared_industry_kb" or bool(SHARED_INDUSTRY_KB_RE.search(name or ""))
+
+
+def _compile_guard_terms_regex(terms: list[str]) -> list[tuple[str, re.Pattern[str]]]:
+    compiled: list[tuple[str, re.Pattern[str]]] = []
+    for raw in terms:
+        term = str(raw or "").strip()
+        if len(term) < 2:
+            continue
+        esc = re.escape(term)
+        if term[0].isascii() and term[0].isalnum():
+            esc = rf"(?<![A-Za-z0-9]){esc}"
+        if term[-1].isascii() and term[-1].isalnum():
+            esc = rf"{esc}(?![A-Za-z0-9])"
+        compiled.append((term, re.compile(esc, re.I)))
+    return compiled
+
+
+def d_content_hits(blocks: list[dict[str, Any]], guard_terms: dict[str, Any] | None = None) -> list[str]:
+    """Scan visible blocks of an internally kept D-class doc for risky passages (brands, promos, notes)."""
+    hits: list[str] = []
+    term_patterns: list[tuple[str, re.Pattern[str]]] = []
+    if isinstance(guard_terms, dict):
+        raw_terms = list(guard_terms.get("hard") or []) + list(guard_terms.get("soft") or []) + list(guard_terms.get("brands") or [])
+        term_patterns = _compile_guard_terms_regex(raw_terms)
+    for block in blocks:
+        if block.get("status") not in {"kept", "flagged", "pending_client"}:
+            continue
+        text = str(block.get("text") or "")
+        for m in D_WATCH_PATTERN.finditer(text):
+            hits.append(f"可疑词：{m.group(0)}")
+            if len(hits) >= 12:
+                return hits
+        for flag in block.get("flags") or []:
+            ftype = flag.get("type")
+            if ftype in {"unverified_name", "brand_hidden", "reference_draft"}:
+                hits.append(f"标记：{ftype}")
+                if len(hits) >= 12:
+                    return hits
+        for term, pat in term_patterns:
+            if pat.search(text):
+                hits.append(f"品牌/词表：{term}")
+                if len(hits) >= 12:
+                    return hits
+    return hits
+
+
+def unapproved_d(
+    routes: dict[str, Any],
+    decisions: dict[str, Any],
+    *,
+    blocks_by_item: dict[str, list[dict[str, Any]]] | None = None,
+    guard_terms: dict[str, Any] | None = None,
+    build: Path | None = None,
+) -> list[str]:
+    """D files routed into the KB that still require review before becoming 有效.
+
+    - resolved_by_answer (client explicitly approved) -> directly 有效
+    - shared industry KB (行业知识库) -> directly 有效 (with industry-background usage scope)
+    - kept_internally -> scan content with WATCH + guard brand terms; zero hits -> 有效, hits -> 待审
+    """
     approved = set(decisions.get("approve_docs", []))
-    return sorted(
-        i for i, r in routes.items()
-        if r.get("decision") == "D" and r.get("route") == "kb"
-        and r.get("reason") not in {"kept_internally", "resolved_by_answer"}
-        and i not in approved and f"DOC-{(r.get('source_hash') or '')[:10]}" not in approved
-    )
+    loaded_blocks = blocks_by_item
+    loaded_terms = guard_terms
+    if loaded_blocks is None and build is not None:
+        docs_path = build / "docs.jsonl"
+        blocks_path = build / "blocks.jsonl"
+        if docs_path.is_file() and blocks_path.is_file():
+            doc_to_item = {d["doc_id"]: d["item_id"] for d in load_jsonl(docs_path) if d.get("doc_id") and d.get("item_id")}
+            by_item: dict[str, list[dict[str, Any]]] = {}
+            for blk in load_jsonl(blocks_path):
+                iid = doc_to_item.get(blk.get("doc_id", ""))
+                if iid:
+                    by_item.setdefault(iid, []).append(blk)
+            loaded_blocks = by_item
+        if loaded_terms is None and (build / "guard-terms.json").is_file():
+            loaded_terms = load_json(build / "guard-terms.json")
+
+    pending: list[str] = []
+    for item_id, r in routes.items():
+        if r.get("decision") != "D" or r.get("route") != "kb":
+            continue
+        if item_id in approved or f"DOC-{(r.get('source_hash') or '')[:10]}" in approved:
+            continue
+        reason = r.get("reason") or ""
+        if reason == "resolved_by_answer":
+            continue
+        disp = str(r.get("display_name") or r.get("path") or "")
+        if is_shared_industry_kb(disp, str(r.get("screen_reason") or "")):
+            continue
+        if reason == "kept_internally":
+            if loaded_blocks is not None:
+                doc_blocks = loaded_blocks.get(item_id)
+                if doc_blocks is not None and not d_content_hits(doc_blocks, loaded_terms):
+                    continue  # Clean scan: zero hits -> directly 有效
+        pending.append(item_id)
+    return sorted(pending)
 
 
 EXCEL_ESCAPE = re.compile(r"_x([0-9A-Fa-f]{4})_")
