@@ -148,6 +148,7 @@ def _is_skipped_section(heading: str) -> bool:
 
 def sections(body: str) -> list[tuple[str, str]]:
     """(heading, text) per ## section and per ### inside it; a ### chunk is named "parent > child"."""
+    body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
     found, parent, title, lines = [], "正文", "正文", []
 
     def flush() -> None:

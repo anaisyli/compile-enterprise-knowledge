@@ -180,6 +180,11 @@ class TestSection10ProgramTablesAuditLedger(unittest.TestCase):
         self.assertEqual(once, twice)
         self.assertIn(r"C:\Parts\100", twice)
 
+        # HTML program-block comments must be stripped during indexing so they never leak into pack text.
+        secs = kb_index.sections(once)
+        self.assertTrue(secs)
+        self.assertFalse(any("程序生成" in text for _, text in secs))
+
     def test_04_page_audit_numbers_citations_negatives_and_client_terms(self) -> None:
         vault = self.root / "audit_vault"
         _write_json(vault, "05_数据与审核/70_构建状态/客户词典.json", {
