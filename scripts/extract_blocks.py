@@ -985,6 +985,54 @@ def main() -> int:
 
     write_json(build / "media.json", collect_media(routes, package_of, build, int(args.max_image_mb * 1024 * 1024)))
 
+    # Generate lightweight compressed preview images for standalone text-bearing images (e.g. certificates/reports)
+    # so pictures.py + render_kb.py embed a preview right above the transcribed text, just like PDF/PPT pages.
+    preview_status_changed = False
+    assets_dir = build / "assets"
+    for item_id, route in routes.items():
+        if route["route"] != "kb":
+            continue
+        asset = route["asset"]
+        ext = extension_of(asset.get("display_name") or "")
+        if not (asset.get("asset_kind") == "image" or ext in IMAGE_TYPES):
+            continue
+        rec = status.setdefault(item_id, {"status": "read_ok"})
+        pimgs = rec.setdefault("page_images", {})
+        if pimgs.get("1") and (assets_dir / pimgs["1"]).is_file():
+            continue
+        src_path = asset_file(package_of[item_id], asset) if asset.get("path") else None
+        if src_path is None or not Path(long_path(src_path)).is_file():
+            continue
+        preview_name = f"img-{asset['source_hash'][:16]}-p1.jpg"
+        preview_path = assets_dir / preview_name
+        assets_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            from PIL import Image
+            with Image.open(long_path(src_path)) as im:
+                if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+                    bg = Image.new("RGB", im.size, (255, 255, 255))
+                    rgba = im.convert("RGBA")
+                    bg.paste(rgba, mask=rgba.split()[3])
+                    im = bg
+                elif im.mode != "RGB":
+                    im = im.convert("RGB")
+                im.thumbnail((1600, 1600))
+                im.save(preview_path, format="JPEG", quality=82, optimize=True)
+            pimgs["1"] = preview_name
+            preview_status_changed = True
+        except Exception:
+            if Path(long_path(src_path)).stat().st_size <= 1_500_000:
+                fallback_name = f"img-{asset['source_hash'][:16]}-p1{ext or '.png'}"
+                shutil.copyfile(long_path(src_path), assets_dir / fallback_name)
+                pimgs["1"] = fallback_name
+                preview_status_changed = True
+    if preview_status_changed:
+        existing_status = load_json(build / EXTRACT_STATUS) if (build / EXTRACT_STATUS).is_file() else {}
+        write_json(build / EXTRACT_STATUS, {
+            "items": status,
+            "missing_page_images": existing_status.get("missing_page_images", []),
+        })
+
     docs, blocks, terms, sheet_reports = [], [], [], {}
     for item_id, route in routes.items():
         asset = route["asset"]

@@ -896,7 +896,8 @@ class ScreenSourcesTests(unittest.TestCase):
                              ("D", "suspect_empty_content"))
             self.assertEqual(by_rel["产品画册图.docx"]["decision"], "A")
             self.assertEqual(by_rel["管件小课堂.doc"]["decision"], "A")
-            self.assertEqual(by_rel["证书资质/ISO9001证书.jpg"]["needs_ocr"], "否")
+            self.assertEqual(by_rel["产品图/IMG_001.jpg"]["needs_ocr"], "否")
+            self.assertEqual(by_rel["证书资质/ISO9001证书.jpg"]["needs_ocr"], "是")
 
             brief_path = root / "brief.md"
             code, out = run_cli("brief", "--record", str(rec), "--out", str(brief_path))

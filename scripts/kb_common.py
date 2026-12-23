@@ -66,6 +66,7 @@ TIERS = {
 
 # Same labels as prepare-seo-knowledge-materials uses for resource_type.
 RESOURCE_LABELS = {
+    "company": "公司与资质资料",
     "marketing": "营销宣传",
     "business_scenario": "业务场景",
     "product": "产品资料",

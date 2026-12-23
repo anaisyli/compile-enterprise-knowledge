@@ -72,3 +72,27 @@ class EvidenceRegression(unittest.TestCase):
             kb_index.build(self.root)
             hits = kb_index.search(self.root, "LegacyExample", 5, None, None)
             self.assertEqual(bool(hits), not mapping)
+
+    def test_screen_cert_defaults_and_module(self):
+        import screen_sources
+        rules = screen_sources.load_rules()
+        cert = screen_sources.judge("1222 补充资料/证书/1-OEKO-TEX STANDARD 100.png", 1024, rules)
+        self.assertEqual(cert["decision"], "A")
+        self.assertEqual(cert["needs_ocr"], "是")
+        self.assertEqual(cert["resource_type"], "company")
+        self.assertEqual(routing.module_for(cert, "T2", "图片资料"), "company")
+
+        photo = screen_sources.judge("产品图/factory-front.jpg", 1024, rules)
+        self.assertEqual(photo["decision"], "A")
+        self.assertEqual(photo["needs_ocr"], "否")
+        self.assertEqual(photo["resource_type"], "product")
+
+    def test_date_guard_matches_chinese_and_iso(self):
+        pat = kb_evidence.guard_token("2026-12-27")
+        for sample in ("2026-12-27", "2026/12/27", "2026.12.27", "2026 年 12 月 27 日", "2026年12月27日"):
+            self.assertIsNotNone(pat.search(f"初次获证日期 {sample}"), sample)
+        self.assertIsNone(pat.search("初次获证日期 2026 年 12 月 28 日"))
+
+        pat_single = kb_evidence.guard_token("2026-01-05")
+        self.assertIsNotNone(pat_single.search("2026年1月5日"))
+        self.assertIsNotNone(pat_single.search("2026-01-05"))

@@ -144,6 +144,8 @@ def load_rules() -> dict[str, Any]:
         for code, pattern in (rules.get("suspect_filename_patterns") or {}).items()
         if pattern
     }
+    auto_ocr_pat = rules.get("auto_ocr_image_hints") or ""
+    rules["_auto_ocr_image_hints"] = re.compile(auto_ocr_pat, re.I) if auto_ocr_pat else None
     ocr_pat = rules.get("ocr_image_hints") or ""
     rules["_ocr_image_hints"] = re.compile(ocr_pat, re.I) if ocr_pat else None
     ind_pat = rules.get("shared_industry_kb") or ""
@@ -364,6 +366,10 @@ def rule_decision(relpath: str, size: int, rules: dict[str, Any]) -> tuple[str, 
 
 def resource_type(relpath: str, kind: str, rules: dict[str, Any]) -> str:
     folder, name = relpath.rpartition("/")[0], relpath.rpartition("/")[2]
+    if "company" in rules["_resource"] and (
+        rules["_resource"]["company"].search(name) or rules["_resource"]["company"].search(folder)
+    ):
+        return "company"
     if rules["_resource"]["marketing"].search(name) or rules["_resource"]["marketing"].search(folder) \
             or extension(name) in {".ppt", ".pptx"}:
         return "marketing"
@@ -1014,8 +1020,12 @@ def judge(relpath: str, size: int, rules: dict[str, Any], member: bool = False, 
             decision, code, note = "D", "suspect_empty_content", empty_note
     if decision == "A" and member:
         code = "archive_member"
+    auto_ocr_re = rules.get("_auto_ocr_image_hints")
+    needs_ocr = ""
+    if kind == "image":
+        needs_ocr = "是" if (decision == "A" and auto_ocr_re and auto_ocr_re.search(relpath)) else "否"
     return {"decision": decision, "reason_code": code, "reason_note": note, "decided_by": "rule",
-            "resource_type": resource_type(relpath, kind, rules), "needs_ocr": "否" if kind == "image" else ""}
+            "resource_type": resource_type(relpath, kind, rules), "needs_ocr": needs_ocr}
 
 
 def add_members(rows: dict[str, dict[str, str]], order: list[str], seen: set[str], archive_id: str, folder: str,

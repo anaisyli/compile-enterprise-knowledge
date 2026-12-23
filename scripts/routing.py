@@ -304,7 +304,7 @@ def module_for(asset: dict[str, Any], tier: str, folder: str = "") -> str:
         return "product"
     if asset.get("resource_type") == "business_scenario" or folder == "解决方案":
         return "solution"
-    if folder == "公司介绍":
+    if asset.get("resource_type") == "company" or folder == "公司介绍":
         return "company"
     return "product"
 

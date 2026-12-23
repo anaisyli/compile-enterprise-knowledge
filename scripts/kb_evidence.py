@@ -237,7 +237,19 @@ def row_matches(row: str, text: str) -> bool:
     return not row or bool(re.search(r"(?<![a-zA-Z0-9])" + re.escape(row) + r"(?![a-zA-Z0-9])", text, re.I))
 
 
+_ISO_DATE_RE = re.compile(r"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$")
+_ZH_DATE_RE = re.compile(r"^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?$")
+
+
 def guard_token(value: str):
+    m = _ISO_DATE_RE.match(value.strip()) or _ZH_DATE_RE.match(value.strip())
+    if m:
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        mo_pat = f"0?{mo}" if mo < 10 else str(mo)
+        d_pat = f"0?{d}" if d < 10 else str(d)
+        return re.compile(
+            rf"(?<![\d.]){y}(?:[-/.]{mo_pat}[-/.]{d_pat}|\s*年\s*{mo_pat}\s*月\s*{d_pat}\s*日?)(?!\d|\.\d)"
+        )
     return re.compile(r"(?<![\d.])" + re.escape(value) + r"(?!\d|\.\d)")
 
 
