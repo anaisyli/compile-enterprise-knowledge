@@ -269,6 +269,61 @@ class LookupTests(unittest.TestCase):
         self.assertEqual(len(row_facts), 1)
         self.assertTrue(row_facts[0]["risky"])
 
+    def test_light_mode_vault_enables_source_evidence_by_default(self) -> None:
+        cfg_path = self.vault / "05_数据与审核/70_构建状态/kb-config.json"
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        cfg_path.write_text(json.dumps({"curation": {"mode": "light"}}, ensure_ascii=False), encoding="utf-8")
+        res = kb_lookup.pack(self.vault, ["产品系列-YFD71F#一句话说明"], [], None, False, False)
+        self.assertTrue(res["source_evidence_enabled"])
+
+    def test_thin_pack_warning_triggers_when_only_confirm_section_and_no_gaps(self) -> None:
+        page = self.vault / "03_正式知识/10_客户知识/20_产品介绍/产品大类-测试配件.md"
+        page.write_text(
+            "---\n"
+            'doc_id: "KNOW-cat-test"\n'
+            'title: "产品大类-测试配件"\n'
+            'layer: "整理层"\n'
+            'status: "有效"\n'
+            "---\n\n"
+            "# 产品大类-测试配件\n\n"
+            "## 客户确认口径\n\n"
+            "- 问：确认型号。答：W201 / W202。\n"
+            "- 问：确认材质。答：PP。\n"
+            "- 问：确认接口。答：1/4T。\n"
+            "- 问：确认颜色。答：白色。\n",
+            encoding="utf-8",
+        )
+        thin = kb_lookup.pack(self.vault, ["产品大类-测试配件#客户确认口径"], [], None, False, False)
+        self.assertIn("⚠ 资料密度偏低", thin["text"])
+        self.assertIn("客户确认口径", thin["thin_pack_warning"])
+        with_gap = kb_lookup.pack(self.vault, ["产品大类-测试配件#客户确认口径"], ["清洗线玻璃夹选型边界"], None, False, False)
+        self.assertEqual(with_gap["thin_pack_warning"], "")
+        self.assertNotIn("⚠ 资料密度偏低", with_gap["text"])
+
+    def test_constraint_self_censorship_warning_triggers_without_gaps(self) -> None:
+        warned = kb_lookup.pack(
+            self.vault,
+            ["产品系列-YFD71F#一句话说明"],
+            [],
+            None,
+            False,
+            False,
+            constraints="产品信息准确，保留未知接口条件，不推断检测原理或夹具结构。",
+        )
+        self.assertIn("⚠ 大纲约束提示", warned["text"])
+        self.assertIn("research.py", warned["constraint_warning"])
+        resolved = kb_lookup.pack(
+            self.vault,
+            ["产品系列-YFD71F#一句话说明"],
+            ["清洗线玻璃感应开关常见检测原理与选型边界"],
+            None,
+            False,
+            False,
+            constraints="产品信息准确，保留未知接口条件，不推断检测原理或夹具结构。",
+        )
+        self.assertEqual(resolved["constraint_warning"], "")
+        self.assertNotIn("⚠ 大纲约束提示", resolved["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,7 +24,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from kb_common import parse_frontmatter, vault_lock, write_json, write_text
+from kb_common import is_light_mode, parse_frontmatter, vault_lock, write_json, write_text
 from kb_evidence import (BLOCKED_STATUSES, expand_guards, guard_token, row_matches, qualifiers,
                          condition_text, load_client_corrections, load_writing_guards)
 from kb_evidence import evidence_to_fact_record, parse_questions, retrieve_for_questions
@@ -40,6 +40,11 @@ TASK_LEDGER = Path("04_文章任务/00_文章台账.md")
 RULES = Path(__file__).resolve().parents[1] / "assets" / "research-rules.json"
 BRIEF_STEM = "公司-速查卡"
 CHECK_HEADING = "需核实"
+SELF_CENSOR_RE = re.compile(
+    r"(?:不推断|避免推断|禁止推断|不假设|不讨论|不展开|保留未知)[^，。；;\n]{0,16}(?:原理|结构|机理|接口|选型|工艺|类型)|"
+    r"(?:do not|don't|avoid)\s+(?:infer|assume|discuss)\s+[^.,;\n]{0,30}(?:principle|mechanism|structure|type|interface)",
+    re.IGNORECASE,
+)
 SKIP = {
     "来源", "另见",
     "各大类具体单品原件地图（点击直达具体产品页）",
@@ -747,7 +752,8 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
          brief: bool = True, budget: int | None = None, task_groups: list[tuple[str, list[str]]] | None = None,
          id_prefix: str = "K", questions: list[dict[str, Any]] | None = None,
          source_evidence: bool | None = None,
-         selections: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+         selections: dict[str, dict[str, Any]] | None = None,
+         constraints: str = "") -> dict[str, Any]:
     pages = load_pages(vault)
     disputed = apply_guards(vault, pages)
     active_guards = list(expand_guards(load_writing_guards(vault)))
@@ -755,7 +761,9 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
     rules = load_rules(vault)
     config_path = vault / STATE / "kb-config.json"
     vcfg = json.loads(config_path.read_text(encoding="utf-8")) if config_path.is_file() else {}
-    use_source_evidence = bool(vcfg.get("pilot_source_evidence", False)) if source_evidence is None else bool(source_evidence)
+    use_source_evidence = (
+        bool(vcfg.get("pilot_source_evidence", False)) or is_light_mode(vcfg)
+    ) if source_evidence is None else bool(source_evidence)
     chosen: list[Section] = []
     problems: list[str] = []
     grouped: list[tuple[str, list[Section]]] = []
@@ -989,9 +997,45 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
     if len(body) > limit:
         sizes = "、".join(f"{p.stem} {sum(len(s.text) for s in chosen if s.page is p)}" for p in used_pages)
         head.append(f"> ⚠ 资料包约 {len(body)} 字，超过 {limit} 字（各页约：{sizes}）。内容照常全给；需要时少挑几个小板块。")
+    non_brief_facts = [
+        f for f in facts
+        if f.get("layer") != "速查卡" and not str(f.get("text", "")).strip().startswith("<!--")
+    ]
+    non_brief_chosen = [s for s in chosen if s.page is not brief_page]
+    only_confirm_sections = bool(non_brief_chosen) and all(
+        s.h2 == "客户确认口径" or s.name == "客户确认口径" for s in non_brief_chosen
+    )
+    has_citable_evidence = bool(
+        evidence_bundle and any(qr.get("citable") for qr in evidence_bundle.get("questions", []))
+    )
+    thin_pack_warning = ""
+    if id_prefix == "K" and not gaps and (
+        len(non_brief_facts) <= 3 or (only_confirm_sections and not has_citable_evidence)
+    ):
+        reason_parts = [f"除速查卡外仅有 {len(non_brief_facts)} 条可用事实"]
+        if only_confirm_sections and not has_citable_evidence:
+            reason_parts.append("且仅选中了「客户确认口径」小节")
+        thin_pack_warning = (
+            f"资料密度偏低（{'，'.join(reason_parts)}，且未填写「## 缺口」）。"
+            "请先检查大纲是否漏挂了 `#产品介绍` / `#参数` 等正文小节、轻量库是否按 `### Q1` 格式填写了「## 知识检索问题」，"
+            "或补充「## 缺口」运行 `research.py` 补齐行业公共知识，避免成稿引用率过低。"
+        )
+        head.append(f"> ⚠ {thin_pack_warning}")
+    constraint_warning = ""
+    if id_prefix == "K" and constraints and not gaps:
+        m = SELF_CENSOR_RE.search(constraints)
+        if m:
+            constraint_warning = (
+                f"大纲约束提示：检测到 constraints 中限制了原理/结构/接口展开（“{m.group(0)}”）且未填写「## 缺口」。"
+                "请区分“不把未公开原理归为本公司型号参数”与“讲解行业通用原理/常见结构分类”——"
+                "不要因客户资料未写就自我设限，建议把通用行业选型/原理主题补充进「## 缺口」走 `research.py` 外部调研。"
+            )
+            head.append(f"> ⚠ {constraint_warning}")
     return {"text": "\n".join(head) + "\n\n" + body, "sections": [f"{s.page.stem}#{s.name}" for s in chosen],
             "gaps": gap_rows, "problems": problems, "characters": len(body), "facts": facts,
             "vault_express_mode": express_mode, "page_check_skipped": page_check_skipped,
+            "thin_pack_warning": thin_pack_warning,
+            "constraint_warning": constraint_warning,
             "disputed_values": [d for d in disputed if d["page"] in {p.stem for p in used_pages}],
             "schema_version": 2 if evidence_bundle else 1,
             "source_evidence_enabled": use_source_evidence,
@@ -1083,7 +1127,8 @@ def main() -> int:
                   task_groups=task["mapping"] if task else None, id_prefix=args.id_prefix,
                   questions=task.get("questions") if task else None,
                   source_evidence=True if args.source_evidence else None,
-                  selections=selections_map)
+                  selections=selections_map,
+                  constraints=str(task["fields"].get("constraints", "")) if task else "")
     if args.dump_candidates:
         write_json(Path(args.dump_candidates).resolve(), {
             "vault": str(vault),
@@ -1103,6 +1148,8 @@ def main() -> int:
             "id_prefix": args.id_prefix,
             "vault_express_mode": result.get("vault_express_mode", False),
             "page_check_skipped": result.get("page_check_skipped", False),
+            "thin_pack_warning": result.get("thin_pack_warning", ""),
+            "constraint_warning": result.get("constraint_warning", ""),
             "sections": result["sections"],
             "facts": result["facts"],
             # check_article.py reads these first: a value waiting for the client is flagged even if the pack shows it.
