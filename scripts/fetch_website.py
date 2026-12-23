@@ -182,9 +182,15 @@ class PageParser(HTMLParser):
             self.html_lang = (values.get("lang") or values.get("xml:lang") or "").strip()
         # Navigation is often a div rather than a semantic <nav>. Do not interpret its labels
         # as product/company prose. Track the opening element, so a nested div cannot end a skip.
-        semantic_skip = (tag in SKIP_TAGS or values.get("role") in {"navigation", "search"}
-                         or bool(re.search(r"(?i)(?:^|[\s_-])(?:breadcrumb|pagination|pagenav)(?:$|[\s_-])",
-                                           values.get("class") or "")))
+        semantic_skip = (
+            tag in SKIP_TAGS
+            or values.get("role") in {"navigation", "search"}
+            or (
+                tag not in {"html", "body", "main", "article"}
+                and bool(re.search(r"(?i)(?:^|[\s_-])(?:breadcrumb|pagination|pagenav)(?:$|[\s_-])",
+                                   values.get("class") or ""))
+            )
+        )
         if tag not in VOID_TAGS:
             self.stack.append((tag, semantic_skip))
         if semantic_skip:
