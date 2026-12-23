@@ -174,6 +174,38 @@ def load_triage_map(packages: list[Path]) -> dict[str, dict[str, Any]]:
     return found
 
 
+def _existing_cached_method(build: Path, item_id: str, source_hash: str) -> tuple[str, str] | None:
+    """Reuse an existing unchanged extraction/OCR cache so incremental merges do not re-route old files."""
+    if not source_hash:
+        return None
+    for engine, folder, label in (
+        ("reducto", build / "reducto-units", "复用已有 Reducto 缓存（原文件未变，不重复计费）"),
+        ("mineru", build / "mineru-units", "复用已有 MinerU 缓存（原文件未变）"),
+    ):
+        cache = folder / f"{item_id}.json"
+        if not cache.is_file():
+            continue
+        try:
+            rec = load_json(cache)
+        except Exception:
+            continue
+        if rec.get("source_hash") == source_hash and rec.get("units"):
+            src = str(rec.get("source") or engine).strip()
+            if src == "ai":
+                return "ai", "复用已有 AI 看图缓存（原文件未变）"
+            if src == engine:
+                return engine, label
+    pkg_cache = build / "package-text" / f"{item_id}.json"
+    if pkg_cache.is_file():
+        try:
+            rec = load_json(pkg_cache)
+        except Exception:
+            rec = {}
+        if rec.get("source_hash") == source_hash and rec.get("status") == "read_ok" and rec.get("units"):
+            return "local", "复用已有本地文字层提取缓存（原文件未变）"
+    return None
+
+
 def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -> dict[str, Any]:
     """Scan manifests + quick PDF/PPT layout to produce Stage 1 routing, D-class list, and unhandled inventory."""
     packages = expand_packages(packages, config.get("drive_mappings"))
@@ -305,7 +337,10 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
             method = rec["method"]
             reason = rec["reason"]
             orig_method = ""
-            if method == "reducto" and not layout_ok:
+            cached = _existing_cached_method(out / BUILD_DIRECTORY, item_id, str(asset.get("source_hash") or ""))
+            if cached and method in {"mineru", "reducto", "ai"}:
+                method, reason = cached
+            elif method == "reducto" and not layout_ok:
                 orig_method = "reducto"
                 method = "ai"
                 reason = f"{reason}（本机未配 Extend/Reducto API，默认改由 AI 自己处理）"
