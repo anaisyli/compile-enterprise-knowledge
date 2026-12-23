@@ -293,6 +293,77 @@ class FeedbackJsonTests(unittest.TestCase):
             self.assertTrue(vault_copy.is_file())
             self.assertEqual(vault_copy.read_bytes(), feedback.read_bytes())
 
+    def test_csv_feedback_archives_and_reports_unmatched_and_facts(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            run = Path(temp) / "run"
+            build = run / "04_知识库构建"
+            build.mkdir(parents=True)
+            config = build / "kb-config.json"
+            config.write_text(json.dumps({"project_id": "P-999"}, ensure_ascii=False), encoding="utf-8")
+            (build / "governance.json").write_text(json.dumps({
+                "CUS": [
+                    {
+                        "id": "P-999-CUS-001",
+                        "items": [
+                            {
+                                "sub_id": "P-999-CUS-001.1",
+                                "question": "M2 面积以 36.8㎡ 还是 37.95㎡ 为准？",
+                                "answer_type": "text",
+                            },
+                        ],
+                    },
+                ],
+            }, ensure_ascii=False), encoding="utf-8")
+
+            csv_path = Path(temp) / "客户确认表.csv"
+            csv_path.write_text(
+                "类别,编号,要确认的问题,原文件名,在文件里的位置,回答（保留 / 不用 / 文字）,备注\n"
+                "事实,P-999-CUS-001.1,M2 面积以 36.8㎡ 还是 37.95㎡ 为准？,2026画册.pdf,第24页,以 36.8㎡ 为准（不含露台）,已核对研发\n"
+                "事实,P-999-CUS-999.1,旧批次问题,旧画册.pdf,第5页,以新版为准,\n",
+                encoding="utf-8-sig",
+            )
+            vault = Path(temp) / "vault"
+            vault.mkdir()
+
+            result = subprocess.run([
+                sys.executable, str(ROOT / "scripts" / "apply_answers.py"),
+                "--out", str(run), "--config", str(config), "--answers", str(csv_path),
+                "--vault", str(vault),
+            ], capture_output=True, text=True, encoding="utf-8", check=False)
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = json.loads(result.stdout)
+            # 1) CSV is archived to both staged feedback-archive/ and vault 交付客户/
+            self.assertEqual(output["archived_feedback"]["staged"]["status"], "archived")
+            self.assertEqual(output["archived_feedback"]["vault"]["status"], "archived")
+            vault_copy = vault / "05_数据与审核/10_确认网页与反馈/交付客户" / csv_path.name
+            self.assertTrue(vault_copy.is_file())
+            self.assertEqual(vault_copy.read_bytes(), csv_path.read_bytes())
+
+            # 2) Fact answer carries source & remark into resolution_summary and client-notes.jsonl
+            facts = output["resolution_summary"]["facts_for_curation"]
+            self.assertEqual(len(facts), 1)
+            self.assertEqual(facts[0]["id"], "P-999-CUS-001.1")
+            self.assertEqual(facts[0]["source"], "2026画册.pdf")
+            self.assertEqual(facts[0]["note"], "已核对研发")
+
+            # 3) Unmatched CSV ID is reported instead of silently ignored
+            self.assertEqual([u["id"] for u in output["unmatched_ids"]], ["P-999-CUS-999.1"])
+            notes = [json.loads(line) for line in (build / "client-notes.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+            self.assertEqual(len(notes), 2)
+            self.assertEqual(notes[0]["from"], "客户确认表 CSV")
+            self.assertEqual(notes[1]["from"], "客户确认表 CSV（旧编号待映射）")
+
+            # 4) Re-running with the already-archived vault CSV path does not fail or overwrite itself
+            res2 = subprocess.run([
+                sys.executable, str(ROOT / "scripts" / "apply_answers.py"),
+                "--out", str(run), "--config", str(config), "--answers", str(vault_copy),
+                "--vault", str(vault),
+            ], capture_output=True, text=True, encoding="utf-8", check=False)
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            out2 = json.loads(res2.stdout)
+            self.assertEqual(out2["archived_feedback"]["vault"]["status"], "already_archived")
+
 
 if __name__ == "__main__":
     unittest.main()

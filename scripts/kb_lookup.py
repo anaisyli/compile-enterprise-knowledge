@@ -25,6 +25,8 @@ from pathlib import Path
 from typing import Any
 
 from kb_common import parse_frontmatter, vault_lock, write_json, write_text
+from kb_evidence import (BLOCKED_STATUSES, expand_guards, guard_token, row_matches, qualifiers,
+                         condition_text, load_client_corrections, load_writing_guards)
 from kb_evidence import evidence_to_fact_record, parse_questions, retrieve_for_questions
 from kb_index import aliases_of, search, tokens
 from sections import keyword_pattern, load_dictionary
@@ -690,12 +692,12 @@ def apply_guards(vault: Path, pages: list[Page]) -> list[dict[str, Any]]:
     path = vault / GUARDS
     guards = json.loads(path.read_text(encoding="utf-8")).get("guards", []) if path.is_file() else []
     applied = []
-    for guard in guards:
+    for guard in expand_guards(guards):
         page = find_page(pages, guard.get("page", ""))
         if not page:
             continue
         value = str(guard.get("value", ""))
-        token = re.compile(r"(?<![\d.])" + re.escape(value) + r"(?![\d.])")
+        token = guard_token(value)
         mark = f"[待客户核实，不可引用：{guard['id']}]"
         wanted = squeeze(guard.get("section", ""))
         targets = [s for s in page.sections if s.h2 != CHECK_HEADING
@@ -707,7 +709,7 @@ def apply_guards(vault: Path, pages: list[Page]) -> list[dict[str, Any]]:
                 def mask_tr(match: re.Match[str]) -> str:
                     nonlocal hit
                     tr_html = match.group(0)
-                    if not token.search(tr_html) or (row_key and row_key not in squeeze(tr_html)):
+                    if not token.search(tr_html) or (row_key and not row_matches(guard["row"], tr_html)):
                         return tr_html
                     def mask_cell_text(cell: re.Match[str]) -> str:
                         nonlocal hit
@@ -722,7 +724,7 @@ def apply_guards(vault: Path, pages: list[Page]) -> list[dict[str, Any]]:
             for i, line in enumerate(lines):
                 if "<" in line and ">" in line:
                     continue
-                if token.search(line) and (not row_key or row_key in squeeze(line)):
+                if token.search(line) and (not row_key or row_matches(guard["row"], line)):
                     lines[i] = token.sub(mark, line)
                     hit = True
             section.text = "\n".join(lines)
@@ -748,6 +750,8 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
          selections: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     pages = load_pages(vault)
     disputed = apply_guards(vault, pages)
+    active_guards = list(expand_guards(load_writing_guards(vault)))
+    client_rules = load_client_corrections(vault)
     rules = load_rules(vault)
     config_path = vault / STATE / "kb-config.json"
     vcfg = json.loads(config_path.read_text(encoding="utf-8")) if config_path.is_file() else {}
@@ -802,7 +806,9 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
         if not reuse and (vault / "02_源资料/knowledge-index.sqlite").is_file():
             # Material waiting for the client's answer is not used before the answer comes.
             hits = [h for h in search(vault, gap, FALLBACK_HITS * 3, None, None, ["原文"])
-                    if h["status"] not in {"待客户确认", "已失效", "待重整"}][:FALLBACK_HITS]
+                    if h["status"] not in BLOCKED_STATUSES and not any(
+                        row_matches(g.get("row", ""), str(h)) and guard_token(g["value"]).search(str(h))
+                        for g in active_guards)][:FALLBACK_HITS]
         gap_rows.append({"gap": gap, "kind": kind, "reused": [f"{s.page.stem}#{s.name}" for s in reuse], "source_hits": hits})
     used_pages = list(dict.fromkeys(s.page for s in chosen))
     brief_page = next((p for p in pages if p.stem == BRIEF_STEM), None)
@@ -901,6 +907,12 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
         for s in chosen:
             all_picked_codes |= item_codes(f"{s.page.stem}\n{s.name}\n{s.text}")
         checks = []
+        for fact in facts:
+            for rule in qualifiers(client_rules, fact.get("text", "")):
+                note = condition_text(rule)
+                if note not in fact.setdefault("conditions", []):
+                    fact["conditions"].append(note)
+                checks.append(f"- 已更新 {rule['object']} {rule['current_value']}，{note}")
         for page in [*([brief_page] if brief and brief_page else []), *used_pages]:
             picked_on_page = [s for s in chosen if s.page is page]
             for section in page.sections:

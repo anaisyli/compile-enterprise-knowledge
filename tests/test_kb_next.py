@@ -653,7 +653,7 @@ class KbNextTests(unittest.TestCase):
             plan = json.loads(
                 self.run_cli(
                     "plan", "--package", str(pkg), "--out", str(out), "--config", str(cfg), "--json",
-                    extra_env={"REDUCTO_API_KEY": None},
+                    extra_env={"REDUCTO_API_KEY": None, "EXTEND_API_KEY": None},
                 ).stdout
             )
             by_id = {f["item_id"]: f for f in plan["routed_files"]}
@@ -678,7 +678,7 @@ class KbNextTests(unittest.TestCase):
                     "apply-plan", "--out", str(out), "--config", str(cfg),
                     "--approved-by", "测试员", "--evidence", "无 Reducto 走 AI 自己处理",
                     "--d-decisions", str(d_file),
-                    extra_env={"REDUCTO_API_KEY": None},
+                    extra_env={"REDUCTO_API_KEY": None, "EXTEND_API_KEY": None},
                 ).stdout
             )
             self.assertEqual(ap["cloud_approvals"], ["mineru"])
@@ -697,7 +697,7 @@ class KbNextTests(unittest.TestCase):
                     "apply-plan", "--out", str(out), "--config", str(cfg),
                     "--approved-by", "测试员", "--evidence", "改用 MinerU",
                     "--d-decisions", str(d_file), "--fallback-mineru", "--dry-run",
-                    extra_env={"REDUCTO_API_KEY": None},
+                    extra_env={"REDUCTO_API_KEY": None, "EXTEND_API_KEY": None},
                 ).stdout
             )
             self.assertEqual(ap_m["effective_pages"]["mineru_pages"], 14)

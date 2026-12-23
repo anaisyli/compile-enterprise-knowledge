@@ -266,7 +266,7 @@ def overlay(build: Path, records: dict[str, list[dict[str, Any]]], state: dict[s
 
 def write_guards(build: Path, state: dict[str, Any]) -> None:
     """Values the client has not confirmed: kb_lookup keeps them out of citable facts, check_article flags them."""
-    guards = [{k: v for k, v in value.items() if k in {"id", "page", "section", "row", "column", "value", "question"}}
+    guards = [{k: v for k, v in value.items() if k in {"id", "page", "section", "row", "column", "value", "values", "question"}}
               for value in state["disputed_values"]
               if state["items"].get(value["id"], {}).get("status", "draft") != "closed"]
     config_path = build / "kb-config.json"
@@ -711,16 +711,20 @@ def undo(build: Path, batch_id: str | None = None) -> dict[str, Any]:
 
 
 def flag_value(build: Path, page: str, section: str, value: str, question: str, row: str = "", column: str = "",
-               vault: Path | None = None) -> dict[str, Any]:
+               vault: Path | None = None, *, multiple: bool = False) -> dict[str, Any]:
     from governance import Registry
     config = load_json(build / "kb-config.json") if (build / "kb-config.json").is_file() else {}
     registry = Registry(build / "governance-ids.json", config.get("project_id", "P-000"))
+    values = sorted({v.strip() for v in value.split(",") if v.strip()}) if multiple else [value]
+    if not values:
+        raise ValueError("请至少指定一个待确认值")
+    value = ",".join(values)
     cus_id = registry.id_for("CUS", f"value:{page}|{section}|{row}|{column}|{value}")
     registry.save()
     state = load_state(build)
     if not any(v["id"] == cus_id for v in state["disputed_values"]):
         state["disputed_values"].append({"id": cus_id, "page": page, "section": section, "row": row, "column": column,
-                                         "value": value, "question": question, "at": today()})
+                                         "value": value, **({"values": values} if multiple else {}), "question": question, "at": today()})
     save_state(build, state)
     summary = rewrite(build, state)
     if vault:  # Writers read the vault: the guard works before the next publish.
@@ -2559,7 +2563,10 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--scope", default="project", help="project | industry:<name> | doc:<doc_id>")
             p.add_argument("--rule-version", default="manual")
         if name == "flag-value":
-            for field in ("page", "section", "value", "question"):
+            group = p.add_mutually_exclusive_group(required=True)
+            group.add_argument("--value")
+            group.add_argument("--values", help="同一问题的多个待核值，逗号分隔")
+            for field in ("page", "section", "question"):
                 p.add_argument(f"--{field}", required=True)
             p.add_argument("--row", default="")
             p.add_argument("--column", default="")
@@ -2622,8 +2629,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "allow-term":
         result = allow_term(build, args.term, args.scope, args.rule_version)
     elif args.command == "flag-value":
-        result = flag_value(build, args.page, args.section, args.value, args.question, args.row, args.column,
-                            Path(args.vault).resolve() if args.vault else None)
+        result = flag_value(build, args.page, args.section, args.values if args.values is not None else args.value, args.question, args.row, args.column,
+                            Path(args.vault).resolve() if args.vault else None, multiple=args.values is not None)
     elif args.command == "cus-export":
         _require_not_express(build, "cus-export")
         if args.batch:

@@ -725,6 +725,12 @@ def retained_record(entry: dict[str, Any], forbidden: re.Pattern[str] | None = N
     else:
         kind, note = "素材", ""
     status = {"media_awaiting_client": AWAITING_MEDIA, "drawing_unrendered": UNRENDERED_MEDIA}.get(entry.get("status"), CONFIRMED_MEDIA)
+    hold = entry.get("media_hold")
+    if hold:
+        status = "暂勿使用"
+        reason = hold.get("reason") if isinstance(hold, dict) else hold
+        if reason and not (forbidden and forbidden.search(str(reason))):
+            note = str(reason)
     folder = Path(relpath).parent.as_posix()
     hidden = bool(relpath) and (bool(forbidden and forbidden.search(relpath)) or any(p.search(relpath) for p in HARD_PATTERNS.values()))
     source = media_file(entry)

@@ -230,7 +230,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Apply answers from 客户确认表.csv, .xlsx, or customer-feedback.v1 .json to kb-config.json.")
     parser.add_argument("--out", required=True, help="Run directory")
     parser.add_argument("--config", required=True, help="kb-config.json to update")
-    parser.add_argument("--vault", help="Optional project vault path; when set, raw client feedback JSON is also archived into 05_数据与审核/10_确认网页与反馈/交付客户/")
+    parser.add_argument("--vault", help="Optional project vault path; when set, raw client feedback JSON/CSV is also archived into 05_数据与审核/10_确认网页与反馈/交付客户/")
     parser.add_argument("--answers", help="Filled 客户确认表.csv (default), customer-feedback.v1 .json, or screening 客户确认表.xlsx")
     parser.add_argument("--release-awaiting-overrides", action="store_true",
                         help="For an explicitly confirmed build CSV, remove its obsolete awaiting-client route overrides")
@@ -377,15 +377,19 @@ def cleanup_denied_caches(build: Path, denied_items: set[str], *, dry_run: bool 
 APPLIED_FEEDBACK = "applied-feedback.jsonl"
 FEEDBACK_ARCHIVE_SUBDIR = "feedback-archive"
 VAULT_FEEDBACK_DIR = Path("05_数据与审核/10_确认网页与反馈/交付客户")
+ARCHIVE_FEEDBACK_SUFFIXES = {".json", ".csv"}
 
 
 def archive_feedback_file(answers_path: Path, dest_dir: Path) -> dict[str, Any] | None:
-    """Copy a raw client feedback JSON into dest_dir and verify SHA-256 without overwriting distinct files."""
-    if not answers_path.is_file() or answers_path.suffix.casefold() != ".json":
+    """Copy a raw client feedback JSON or CSV into dest_dir and verify SHA-256 without overwriting distinct files."""
+    suffix = answers_path.suffix.casefold()
+    if not answers_path.is_file() or suffix not in ARCHIVE_FEEDBACK_SUFFIXES:
         return None
     src_hash = sha256_file(answers_path)
     dest_dir.mkdir(parents=True, exist_ok=True)
-    for existing in sorted(dest_dir.glob("*.json")):
+    if answers_path.resolve().parent == dest_dir.resolve():
+        return {"path": str(answers_path.resolve()), "sha256": src_hash, "status": "already_archived"}
+    for existing in sorted(dest_dir.glob(f"*{suffix}")):
         if existing.is_file() and sha256_file(existing) == src_hash:
             return {"path": str(existing), "sha256": src_hash, "status": "already_archived"}
     target = dest_dir / answers_path.name
@@ -395,7 +399,7 @@ def archive_feedback_file(answers_path: Path, dest_dir: Path) -> dict[str, Any] 
     shutil.copy2(answers_path, target)
     copied_hash = sha256_file(target)
     if copied_hash != src_hash:
-        raise OSError(f"SHA-256 mismatch after archiving feedback JSON: {target}")
+        raise OSError(f"SHA-256 mismatch after archiving feedback file: {target}")
     return {"path": str(target), "sha256": copied_hash, "status": "archived"}
 
 
@@ -511,6 +515,31 @@ def main() -> int:
                                       "note": note_text,
                                       "from": "客户确认网页 JSON（旧编号待映射）",
                                       "at": datetime.now().isoformat(timespec="seconds")})
+            elif answer_id:
+                csv_question = (row.get(QUESTION_COLUMN) or "").strip()
+                csv_source = "、".join(part for part in (
+                    (row.get("原文件名") or "").strip(),
+                    (row.get("在文件里的位置") or row.get("在初筛包里的位置") or "").strip(),
+                ) if part)
+                csv_remark = (row.get("备注") or "").strip()
+                prior_note = any(
+                    note.get("id") == answer_id and note.get("answer") == answer
+                    and note.get("from") != "客户确认表 CSV（旧编号待映射）"
+                    for note in existing_client_notes
+                )
+                if not prior_note:
+                    unclear.append({"id": answer_id, "answer": answer,
+                                    "problem": "当前待处理清单中找不到此编号，答复未应用"})
+                    note_text = "；".join(part for part in (
+                        f"来源：{csv_source}" if csv_source else "",
+                        f"备注：{csv_remark}" if csv_remark else "",
+                    ) if part)
+                    notes.append({"id": answer_id,
+                                  "question": csv_question or answer_id,
+                                  "answer": answer,
+                                  **({"note": note_text} if note_text else {}),
+                                  "from": "客户确认表 CSV（旧编号待映射）",
+                                  "at": datetime.now().isoformat(timespec="seconds")})
             continue
         decision = normalized(answer)
         low_dec = row.get("_json_decision") or ""
@@ -568,10 +597,12 @@ def main() -> int:
         if (not effective_item_id
                 or (record.get("answer_type") == "text" and not binary_permission)
                 or row.get("_force_note")):
-            # Which fabric, which year, or partial scope from webpage JSON: a person/AI applies to curated pages.
+            # Which fabric, which year, or partial scope from webpage JSON or CSV: a person/AI applies to curated pages.
+            row_note = row.get("_json_note") or (row.get("备注") or "").strip()
+            row_source = row.get("_source_name") or (row.get("原文件名") or "").strip()
             notes.append({"id": record["id"], "question": record["question"], "answer": answer,
-                          **({"note": row["_json_note"]} if row.get("_json_note") else {}),
-                          **({"from": "客户确认网页 JSON"} if row.get("_from_json") else {}),
+                          **({"note": row_note} if row_note else {}),
+                          "from": "客户确认网页 JSON" if row.get("_from_json") else "客户确认表 CSV",
                           "at": datetime.now().isoformat(timespec="seconds")})
             label_and_ans = f"{row.get('_json_decision_label', '')} {answer}"
             decision_label = row.get("_json_decision_label") or answer.splitlines()[0].removeprefix("处理意见：").strip()
@@ -581,8 +612,8 @@ def main() -> int:
                 "question": record.get("question") or row.get("_json_question") or "",
                 "decision": decision_label,
                 **({"values": row["_json_values"]} if row.get("_json_values") else {}),
-                **({"note": row["_json_note"]} if row.get("_json_note") else {}),
-                **({"source": row["_source_name"]} if row.get("_source_name") else {}),
+                **({"note": row_note} if row_note else {}),
+                **({"source": row_source} if row_source else {}),
             }
             if low_dec in JSON_PENDING_DECISIONS or decision_label in {"稍后确认", "稍后回复"} or any(
                 k in label_and_ans for k in ("还需内部确认", "待定", "暂不确定")

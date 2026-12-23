@@ -24,7 +24,7 @@ CONFIG_PATH = Path("05_数据与审核/70_构建状态/kb-config.json")
 BILINGUAL_TERMS_PATH = Path(__file__).resolve().parents[1] / "assets" / "bilingual-query-terms.json"
 _BILINGUAL_CACHE: list[dict[str, list[str]]] | None = None
 RRF_K = 60
-MEASURE_RE = re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s*(?:mm|cm|m|T|齿|kg|g|bar|MPa|kPa|℃|°C|%|V|W|Hz|GHz|MHz|dB)(?![A-Za-z])", re.I)
+MEASURE_RE = re.compile(r"(?<![a-zA-Z0-9.])\d+(?:\.\d+)?\s*(?:㎡|m²|m2|sqm|mm|cm|m|T|齿|kg|g|bar|MPa|kPa|℃|°C|%|V|W|Hz|GHz|MHz|dB)(?![A-Za-z])", re.I)
 THICKNESS_RE = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*mm(?![A-Za-z])", re.I)
 VALID_SOURCE_STATUSES = {"有效", "已核实", "已确认"}
 BLOCKED_STATUSES = {"已失效", "待重整", "待客户确认", "待审", "作废", "已替代"}
@@ -116,6 +116,8 @@ def _extract_condition_rules(entry: dict[str, Any]) -> list[dict[str, Any]]:
         return [{
             "id": cid,
             "object": str(entry["object"]),
+            "qualifier": str(entry.get("qualifier") or "").strip(),
+            "scope_note": str(entry.get("scope_note") or "").strip(),
             "models": extract_models(str(entry["object"])),
             "condition": str(entry.get("condition") or ""),
             "current_value": str(entry["current_value"]),
@@ -220,6 +222,39 @@ def load_client_corrections(vault: Path) -> list[dict[str, Any]]:
         if isinstance(entry, dict):
             rules.extend(_extract_condition_rules(entry))
     return rules
+
+
+def expand_guards(guards):
+    for guard in guards:
+        values = guard.get("values") or [guard.get("value")]
+        for value in dict.fromkeys(values):
+            if value is not None and str(value).strip():
+                yield {**guard, "value": str(value).strip(),
+                       **({"values": [value]} if guard.get("values") else {})}
+
+
+def row_matches(row: str, text: str) -> bool:
+    return not row or bool(re.search(r"(?<![a-zA-Z0-9])" + re.escape(row) + r"(?![a-zA-Z0-9])", text, re.I))
+
+
+def guard_token(value: str):
+    return re.compile(r"(?<![\d.])" + re.escape(value) + r"(?!\d|\.\d)")
+
+
+def qualifiers(rules, text, title=""):
+    for rule in rules:
+        if rule.get("status") in BLOCKED_STATUSES or not (rule.get("qualifier") or rule.get("scope_note")):
+            continue
+        if not row_matches(rule["object"], title + " " + text):
+            continue
+        def area(s):
+            return re.sub(r"㎡|m²|m2(?!\d)|sqm", "㎡", re.sub(r"\s+", "", s), flags=re.I)
+        if guard_token(area(rule["current_value"])).search(area(text)):
+            yield rule
+
+
+def condition_text(rule):
+    return "，".join(filter(None, [("须注明" + rule["qualifier"]) if rule.get("qualifier") else "", rule.get("scope_note")]))
 
 
 def load_writing_guards(vault: Path) -> list[dict[str, Any]]:
@@ -349,13 +384,13 @@ def evaluate_evidence(
     q_models = extract_models(f"{question.get('subject', '')} {question.get('question', '')}")
 
     # 1. Check writing-guards.json (pending client confirmation values).
-    for g in guards:
+    for g in expand_guards(guards):
         val = str(g.get("value") or "").strip()
         if not val:
             continue
         row_hint = str(g.get("row") or "").strip()
-        if re.search(rf"(?<![\d.]){re.escape(val)}(?![\d.])", exact):
-            if not row_hint or row_hint.casefold() in exact.casefold() or row_hint.casefold() in str(ev.get("title", "")).casefold():
+        if guard_token(val).search(exact):
+            if row_matches(row_hint, exact + " " + str(ev.get("title", ""))):
                 return False, f"待客户确认（{g.get('id', 'guard')}）", [f"guard:{g.get('id', '')}:{val}"]
 
     # 2. Check authoritative client corrections (do not block client_confirmation itself!).
@@ -831,6 +866,8 @@ def retrieve_for_questions(
             allowed, label, reasons = evaluate_evidence(ev, q, corrections, guards, confirmed_aliases)
             enriched = {**ev, "citable": allowed, "status_label": label, "supersedes": reasons, "question_id": qid}
             if allowed:
+                enriched["required_conditions"] = [condition_text(r) for r in qualifiers(
+                    corrections, ev.get("exact_text", ""), ev.get("title", ""))]
                 citable.append(enriched)
             else:
                 blocked.append(enriched)
@@ -925,7 +962,7 @@ def evidence_to_fact_record(ev: dict[str, Any], citation_id: str, outline: str =
     if loc["table_id"] and loc["row_id"]:
         src_label += f" ({loc['table_id']}/{loc['row_id']})"
 
-    conditions: list[str] = []
+    conditions: list[str] = list(ev.get("required_conditions") or [])
     if ev.get("footnotes"):
         conditions.append(str(ev["footnotes"]))
     if ev.get("alias_candidate_for"):

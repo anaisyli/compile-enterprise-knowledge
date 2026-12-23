@@ -109,8 +109,15 @@ def export(build: Path, packages: list[str]) -> dict[str, Any]:
             if image_method(decisions, item_id)[0] == "reducto":
                 continue  # Chosen to be read by Reducto (reducto_ocr.py run).
             target = pictures / f"{item_id}-p1{asset['file'].suffix.casefold()}"
+            expected = route.get("source_hash")
+            if expected and sha256_file(asset["file"]) != expected:
+                skipped.append(f"{name}：图片已变更，请重新初筛")
+                continue
             shutil.copyfile(long_path(asset["file"]), target)
-            todo.append({"key": f"{item_id}|1", "item_id": item_id, "page": 1, "name": name, "image": str(target)})
+            image_key = f"{item_id}|1"
+            if route.get("fact_image") and expected:
+                image_key = f"{item_id}@{expected}|1"
+            todo.append({"key": image_key, "source_hash": expected, "item_id": item_id, "page": 1, "name": name, "image": str(target)})
             continue
         held_pdf = (route.get("route") == "hold" and route.get("reason") == "no_extractable_content"
                     and asset["file"].suffix.casefold() == ".pdf")
@@ -168,6 +175,7 @@ def collect(build: Path) -> dict[str, Any]:
             match = re.fullmatch(r"(?:page|slide) ([1-9]\d*) ocr", unit.get("locator", ""))
             if unit.get("engine") == "ai" and match:
                 already_collected.add(f"{item_id}|{match.group(1)}")
+                already_collected.add(f"{item_id}@{record.get('source_hash')}|{match.group(1)}")
     answers, rejected = {}, []
     for path in sorted(folder.glob("answer-*.jsonl")):
         for record in load_jsonl(path):
@@ -180,6 +188,9 @@ def collect(build: Path) -> dict[str, Any]:
     by_item: dict[str, list[dict[str, Any]]] = {}
     for key, record in answers.items():
         entry = todo[key]
+        if entry.get("source_hash") and entry["source_hash"] != routes.get(entry["item_id"], {}).get("source_hash"):
+            rejected.append(f"{key}：原图已更换，须重新导出")
+            continue
         dimension_drawing = record.get("kind") == "尺寸图"
         model = (record.get("drawing_model") or "").strip() or "型号待确认"
         name = (record.get("drawing_name") or "").strip() or "尺寸图"
@@ -202,6 +213,9 @@ def store_ai_units(build: Path, by_item: dict[str, list[dict[str, Any]]]) -> Non
         path = build / OCR_DIRECTORY / f"{item_id}.json"
         record = load_json(path) if path.is_file() else {"item_id": item_id, "source": "ai",
                                                          "source_hash": routes.get(item_id, {}).get("source_hash", "")}
+        current = routes.get(item_id, {}).get("source_hash")
+        if routes.get(item_id, {}).get("fact_image") and current and record.get("source_hash") != current:
+            record = {"item_id": item_id, "source": "ai", "source_hash": current}
         taken = {u["locator"] for u in record.get("units", []) if u.get("engine") != "ai"}
         kept = [u for u in record.get("units", []) if u.get("engine") != "ai" or u["locator"] not in {n["locator"] for n in units}]
         record["units"] = sorted(kept + [u for u in units if u["locator"] not in taken

@@ -929,7 +929,7 @@ def search_evidence(
     else:
         ver = schema_version or SCHEMA_VERSION
 
-    blocked_statuses = exclude_statuses if exclude_statuses is not None else {"已失效", "待重整"}
+    blocked_statuses = exclude_statuses if exclude_statuses is not None else {"已失效", "待重整", "已替代"}
     try:
         results: dict[str, dict[str, Any]] = {}
         order: list[str] = []
@@ -1009,7 +1009,7 @@ def search(project: Path, query: str, limit: int, visibility: str | None, tier: 
     sql += "from chunks c join docs d on d.doc_id = c.doc_id "
     if has_meta:
         sql += "left join doc_meta m on m.doc_id = d.doc_id "
-    sql += "where chunks match ? and d.status != '待重整'"
+    sql += "where chunks match ? and d.status not in ('待重整','已替代')"
     parameters: list[Any] = [" OR ".join(terms)]
     if visibility:
         sql += " and d.visibility = ?"

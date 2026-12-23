@@ -926,6 +926,16 @@ def main() -> int:
         for asset in assets
     }
     for item_id, route in routes.items():
+        if route.get("fact_image"):
+            # Never attach an old transcription to new bytes at the same path.
+            for folder in (ocr_dir, build / "reducto-units"):
+                cache = folder / f"{item_id}.json"
+                if cache.is_file() and load_json(cache).get("source_hash") != route["asset"]["source_hash"]:
+                    break
+            else:
+                cache = None
+            if cache is not None:
+                continue
         ocr_units = load_units([ocr_dir, build / "reducto-units"], item_id)
         drawing = next((unit for unit in ocr_units if unit.get("dimension_drawing")), None)
         if route["reason"] == "image_needs_review" and drawing:
@@ -1238,6 +1248,7 @@ def main() -> int:
                 "decision": route["asset"].get("decision"),
                 "resource_type": route["asset"].get("resource_type"),
                 "source_hash": route["asset"].get("source_hash", ""),
+                **({"fact_image": True} if route.get("fact_image") else {}),
                 "route": route["route"],
                 "reason": route["reason"],
                 # A PDF beside its Word or PowerPoint original: the item kept in its place.

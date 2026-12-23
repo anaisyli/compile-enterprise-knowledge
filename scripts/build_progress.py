@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from kb_common import (MANIFEST_NAME, SCREEN_CSV, SCREEN_SETTINGS, asset_file, canonical_path, file_extension, has_file,
@@ -14,7 +15,7 @@ RECEIPT_PATH = "05_数据与审核/50_运行记录/compile-enterprise-knowledge-
 ROUTING_KEYS = (
     "ask_client", "categories", "client_answer_confirmations", "client_answers", "client_answers_units",
     "d_drop", "d_keep", "doc_roles", "doc_titles", "drawing_items", "excluded_items", "header_map",
-    "no_ocr_items", "not_drawing_items", "own_terms", "route_overrides", "sample_review",
+    "fact_images", "media_holds", "no_ocr_items", "not_drawing_items", "own_terms", "route_overrides", "sample_review",
     "separate_format_items", "sheet_columns", "websites",
 )
 
@@ -70,27 +71,29 @@ def stat_digest(path: Path) -> str | None:
         return None
 
 
+def asset_input_digest(package: Path, asset: dict) -> tuple[str, str | None]:
+    source = asset_file(package, asset)
+    key = f"{package}::asset:{asset['item_id']}"
+    try:
+        if _use_stat_digest(asset):
+            return key, stat_digest(source)
+        exists = Path(long_path(source)).is_file()
+        return key, sha256_file(source) if exists else None
+    except OSError:
+        return key, None
+
+
 def package_input_digests(packages: list[Path]) -> dict[str, str | None]:
     """Hash copied source files and package sidecars consumed outside the manifest."""
     digests: dict[str, str | None] = {}
     for raw in packages:
         package = canonical_path(raw)
-        for asset in load_package(package)["assets"]:
-            if not has_file(asset):
-                continue
-            item_id = asset.get("item_id")
-            if not item_id:
-                continue
-            source = asset_file(package, asset)
-            try:
-                if _use_stat_digest(asset):
-                    digest = stat_digest(source)
-                else:
-                    exists = Path(long_path(source)).is_file()
-                    digest = sha256_file(source) if exists else None
-            except OSError:
-                digest = None
-            digests[f"{package}::asset:{item_id}"] = digest
+        assets = [asset for asset in load_package(package)["assets"] if has_file(asset) and asset.get("item_id")]
+        if str(package).startswith("\\\\") and len(assets) > 1:
+            with ThreadPoolExecutor(max_workers=8) as workers:
+                digests.update(workers.map(lambda asset: asset_input_digest(package, asset), assets))
+        else:
+            digests.update(asset_input_digest(package, asset) for asset in assets)
         if is_screen_record(package):
             continue  # A screening record has no triage, points or client workbook beside it.
         for relative in ("审计记录/triage-results.json", "C-知识点/knowledge-points.jsonl", "客户确认表.xlsx"):

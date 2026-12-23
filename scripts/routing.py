@@ -140,7 +140,39 @@ def ask_client_route(asset: dict[str, Any], why: Any) -> dict[str, Any]:
             "ask_reason": reason}
 
 
+FACT_IMAGE = re.compile(
+    r"证书|资质|检测报告|专利|认证|参数截图|规格截图|(?<![a-z])(?:iso|oeko|ce|rohs|certificates?)(?![a-z])", re.I
+)
+
+
+def fact_image(item_id: str, path: str, config: dict[str, Any]) -> bool:
+    if item_id in (config.get("no_ocr_items") or {}) or extension_of(path) not in IMAGE_TYPES:
+        return False
+    return (item_id in (config.get("fact_images") or {}) or bool(FACT_IMAGE.search(path))
+            or bool(re.search("报告|检测", Path(path).name)))
+
+
 def configured_route(asset: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+    route = _configured_route(asset, config)
+    item_id = asset["item_id"]
+    if route["route"] == "media":
+        hold = (config.get("media_holds") or {}).get(item_id)
+        if hold:
+            route["media_hold"] = hold
+    if asset.get("decision") != "A" or route.get("reason") not in {"media_kept", "image_needs_review"}:
+        return route
+    path = asset.get("source_relpath") or asset.get("path") or asset.get("display_name") or ""
+    if fact_image(item_id, path, config):
+        base = route_asset(asset, config.get("client_answers") or {})
+        if base["route"] != "skip" and base.get("reason") != "media_awaiting_client":
+            route.update(route="hold", reason="image_needs_review", fact_image=True)
+            hold = (config.get("media_holds") or {}).get(item_id)
+            if hold:
+                route["media_hold"] = hold
+    return route
+
+
+def _configured_route(asset: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """Apply explicit user exclusions before cached extraction can route an item back in."""
     normalize_file_decisions(config)
     item_id = asset["item_id"]
@@ -354,7 +386,7 @@ def collect_media(routes: dict[str, Any], package_of: dict[str, Path], build: Pa
     assets.mkdir(parents=True, exist_ok=True)
     media = []
     for item_id, route in sorted(routes.items()):
-        if route["route"] != "media":
+        if route["route"] != "media" and not route.get("fact_image"):
             continue
         asset = route["asset"]
         entry = {
@@ -364,7 +396,8 @@ def collect_media(routes: dict[str, Any], package_of: dict[str, Path], build: Pa
             "package": str(package_of[item_id]),
             "package_path": asset.get("path") or "",
             "bytes": asset.get("byte_size") or 0,
-            "status": route["reason"],
+            "status": "media_kept" if route.get("fact_image") else route["reason"],
+            **({"media_hold": route["media_hold"]} if route.get("media_hold") else {}),
             "review_group": asset.get("review_group") or "",
             "resource_type": asset.get("resource_type"),
             "picture_kind": route.get("picture_kind"),

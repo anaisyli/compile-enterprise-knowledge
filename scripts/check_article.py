@@ -420,6 +420,9 @@ def present(fact: str, zone: str) -> bool:
     return False
 
 
+from kb_evidence import expand_guards, guard_token, row_matches, qualifiers, load_client_corrections
+
+
 def disputed_values(pack_paths: list[Path], vault: Path | None) -> list[dict[str, Any]]:
     """Values waiting for the client: from each pack's 资料包.json, plus vault guards (scoped by context)."""
     found: dict[str, dict[str, Any]] = {}
@@ -429,14 +432,14 @@ def disputed_values(pack_paths: list[Path], vault: Path | None) -> list[dict[str
             data = json.loads(path.read_text(encoding="utf-8"))
             if "disputed_values" in data:
                 has_pack_json = True
-            for guard in data.get("disputed_values") or []:
+            for guard in expand_guards(data.get("disputed_values") or []):
                 if guard.get("value"):
                     found.setdefault(f"{guard.get('id')}|{guard['value']}", {**guard, "_from_pack": True})
     if vault:
         vault_guards = vault / "05_数据与审核/70_构建状态/writing-guards.json"
         if vault_guards.is_file():
             data = json.loads(vault_guards.read_text(encoding="utf-8"))
-            for guard in data.get("guards") or []:
+            for guard in expand_guards(data.get("guards") or []):
                 if guard.get("value"):
                     found.setdefault(f"{guard.get('id')}|{guard['value']}", {**guard, "_from_pack": not has_pack_json})
     return list(found.values())
@@ -463,11 +466,18 @@ def check(article: str, pack: str | list[str], prefixes: list[str], deny: list[s
     # A value waiting for the client is checked first: showing up in the pack's text must not pass it,
     # and a bare number with no unit is still caught.
     held = []
-    for guard in disputed or []:
+    sentences = re.split(r"[\n。！？；]|(?<!\d)\.\s+", article)
+    if vault:
+        load_rules = load_client_corrections(vault)
+        for sentence in sentences:
+            for rule in qualifiers(load_rules, sentence):
+                if rule.get("qualifier") and rule["qualifier"] not in sentence:
+                    risky.append({"kind": "缺少口径限定", "text": f"{rule['object']} {rule['current_value']} 须注明{rule['qualifier']}"})
+    for guard in expand_guards(disputed or []):
         if not _guard_applies_to_article(guard, article):
             continue
-        token = re.compile(r"(?<![\d.])" + re.escape(str(guard["value"])) + r"(?![\d.])")
-        if token.search(article):
+        token = guard_token(guard["value"])
+        if any(token.search(s) and (not guard.get("values") or row_matches(guard.get("row", ""), s)) for s in sentences):
             held.append(token)
             context = " ".join(x for x in (guard.get("row"), guard.get("column")) if x)
             risky.append({"kind": "待客户核实", "text": f"{guard['value']}（{guard.get('page', '')} {context}，{guard.get('id', '')}）"})

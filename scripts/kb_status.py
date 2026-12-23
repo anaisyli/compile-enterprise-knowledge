@@ -116,11 +116,17 @@ def gather(run: Path, vault: Path | None) -> dict[str, Any]:
             ledger_counts[kind] = count_stages(header, rows)
     pictures = read(build / "pictures.json", {})
     media = read(build / "media.json", [])
+    from routing import fact_image
+    config = read(build / "kb-config.json", {})
+    sources = {d.get("item_id") for d in docs.values()}
+    missing_images = sum(e.get("status") == "media_kept" and e.get("item_id") not in sources
+                         and fact_image(e.get("item_id", ""), e.get("relpath", ""), config) for e in media)
     flagged_terms = {term.casefold() for block in load_jsonl(build / "blocks.jsonl")
                      if block["doc_id"] in published and docs[block["doc_id"]]["tier"] in {"T1", "T2"}
                      and block["status"] in {"kept", "flagged"}
                      for flag in block.get("flags", []) if flag["type"] == "unverified_name" for term in flag["terms"]}
     return {
+        "image_notice": f"{missing_images} 张素材可按需补建图片证据" if missing_images else "",
         "ledger_names": names,
         "ledger_counts": ledger_counts,
         "build_stage": read(build / "kb-config.json", {}).get("build_stage", "full"),
@@ -1002,7 +1008,7 @@ def main() -> int:
                                                          "record": records[0] if records else "", "run": str(run)})
         except Exception as exc:  # noqa: BLE001
             print(f"提示：写进度卡失败（{exc}），不影响发布。", file=sys.stderr)
-    summary = {key: state[key] for key in ("verified", "ledgers", "terms_to_review", "cells", "t3", "token", "last_publish")}
+    summary = {key: state[key] for key in ("image_notice", "verified", "ledgers", "terms_to_review", "cells", "t3", "token", "last_publish")}
     print(json.dumps({**summary, "knowledge_pages": len(state["knowledge"]), "source_docs": len(state["published"])}, ensure_ascii=False, indent=2))
     return 0
 
