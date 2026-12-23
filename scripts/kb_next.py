@@ -968,8 +968,8 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
                           and checkpoint.get("package_inputs") == package_inputs
                           and checkpoint.get("routing") == routing_inputs(build, config))
     has_routes = routes_path.is_file() and triage_path.is_file() and checkpoint_current
-    mineru_missing, reducto_missing = missing_ocr(build, config, decisions, routes if has_routes else {}, triage, mineru_dir)
-    ai_missing = missing_ai_read(build, config, decisions, routes if has_routes else {}, mineru_dir)
+    mineru_missing, reducto_missing = missing_ocr(build, config, decisions, routes, triage, mineru_dir)
+    ai_missing = missing_ai_read(build, config, decisions, routes, mineru_dir)
     previous_inputs = checkpoint.get("source_inputs", {})
     pc_skip = bool((config.get("page_check") or {}).get("skip"))
     needs_pc_refresh = not pc_skip and previous_inputs.get("page_check") != source_inputs["page_check"]
@@ -977,11 +977,17 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
     needs_ocr_merge = bool(has_routes and ocr_changed and not needs_pc_refresh)
     if not docs_path.is_file() or not has_routes or mineru_missing or reducto_missing or ai_missing or needs_ocr_merge or not checkpoint.get("build_id"):
         if not has_routes:
-            step_hint = (
-                "先运行 run_pipeline.py --images all（生成 routes.json 与 page-triage.json），"
-                "再按已批准的分流方案运行 mineru_ocr.py run / reducto_ocr.py run（若为 AI 自己处理则在无字页时运行 ai_read.py export -> 看图转写 -> ai_read.py collect），"
-                "最后重跑一次 run_pipeline.py --images all 合入结果并生成 page-check 待办。"
-            )
+            if routes_path.is_file() and triage_path.is_file():
+                step_hint = (
+                    "配置或路由输入已变更（routes.json 需刷新，并非缺少 OCR 缓存）；"
+                    "请去掉 --from guard 重跑一次 run_pipeline.py（已有 Reducto/MinerU 缓存会自动复用，不重复计费）。"
+                )
+            else:
+                step_hint = (
+                    "先运行 run_pipeline.py --images all（生成 routes.json 与 page-triage.json），"
+                    "再按已批准的分流方案运行 mineru_ocr.py run / reducto_ocr.py run（若为 AI 自己处理则在无字页时运行 ai_read.py export -> 看图转写 -> ai_read.py collect），"
+                    "最后重跑一次 run_pipeline.py --images all 合入结果并生成 page-check 待办。"
+                )
         elif mineru_missing or reducto_missing or ai_missing:
             parts = []
             if mineru_missing or reducto_missing:
