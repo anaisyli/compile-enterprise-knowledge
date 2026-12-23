@@ -20,6 +20,7 @@ from typing import Any, Callable
 
 from guard_blocks import contact_hits
 from kb_common import load_json, normalize_space, remaining_ocr_pages, write_json, write_text
+from routing import clean_name
 
 
 LEDGERS = {
@@ -462,7 +463,13 @@ def build(
     ocr = [f"{doc['title']}（第 {'、'.join(map(str, left))} 页尚无可检索文字）" for i, r in routes.items()
            if r["route"] == "kb" and r.get("ocr_pages") and (doc := by_item.get(i))
            and (left := remaining_ocr_pages(build_dir, i, r["ocr_pages"]))]
-    unread = [show(r["display_name"]) for r in routes.values() if r["route"] == "hold" and r["reason"] == "no_extractable_content"]
+    unread = [
+        f"{show(r['display_name'])}（整份无可用文字未入库）"
+        if show(r["display_name"]) != f"资料编号 {i}"
+        else f"{clean_name(Path(r.get('display_name') or i).stem) or '未命名文件'}（整份无可用文字未入库；资料编号 `{i}`）"
+        for i, r in sorted(routes.items())
+        if r["route"] == "hold" and r["reason"] == "no_extractable_content"
+    ]
     mat("ocr", "需要核对或补充文字提取的资料", ocr + unread, "份", "等待材料或工具",
         "核对页面内容；需要补识别时运行 mineru_ocr.py plan，批准后 run", "资料更新或 Token 失效时")
     undecided = [f"{show(r['display_name'])}（资料编号 `{i}`）" for i, r in sorted(routes.items())

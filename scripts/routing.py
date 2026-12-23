@@ -52,7 +52,7 @@ VIDEO_FILES = {".mp4", ".mov", ".avi", ".mkv", ".wmv", ".m4v", ".flv", ".webm"}
 AUDIO_FILES = {".mp3", ".wav", ".m4a", ".aac", ".flac"}
 IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 
-DRAWING_NAME = re.compile(r"(?i)尺寸|六视图|三视图|视图|装配|图纸|效果图|外观图|结构图|\bcad\b|dimension|drawing|render")
+DRAWING_NAME = re.compile(r"(?i)尺寸|六视图|三视图|视图|装配|图纸|平面图|多视角|场景图|产品图|效果图|外观图|结构图|\bcad\b|dimension|drawing|render|floor\s*plan")
 NOT_DRAWING = re.compile(r"(?i)说明书|手册|技术参数|参数表|manual|guide|datasheet|brochure|画册|catalog")
 DRAWING_PAGES = 3
 DRAWING_MAX_PAGES = 6
@@ -337,7 +337,7 @@ def drawing_kind(asset: dict[str, Any], units: list[dict[str, Any]], config: dic
     if extension_of(asset.get("display_name") or path) != ".pdf" or item_id in set(config.get("not_drawing_items", [])):
         return ""
     named = " ".join(Path(path).parts[-3:])
-    kind = "效果图" if re.search(r"效果|render", named, re.I) else "尺寸图"
+    kind = "效果图" if re.search(r"效果|场景图|多视角|产品图|render", named, re.I) else "尺寸图"
     if item_id in set(config.get("drawing_items", [])):
         return kind
     if NOT_DRAWING.search(named):
