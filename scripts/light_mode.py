@@ -527,6 +527,23 @@ def finalize(vault: Path, *, strict: bool = False) -> dict[str, Any]:
         "dictionary_pending": dictionary_pending,
     }
     write_json(vault / FINALIZE_REL, receipt_payload)
+    summary_path = vault / "05_数据与审核/70_构建状态/kb-summary.json"
+    if summary_path.is_file():
+        try:
+            summary_data = json.loads(summary_path.read_text(encoding="utf-8"))
+            if isinstance(summary_data, dict):
+                summary_data.update({
+                    "generated_at": finished_at.replace(" ", "T"),
+                    "light_version": bool(ok),
+                    "finalize_ok": bool(ok),
+                    "section_counts": section_counts,
+                    "self_test": ledger_summary["self_test"],
+                    "dictionary_pending": dictionary_pending,
+                    "index_exists": True,
+                })
+                write_json(summary_path, summary_data)
+        except Exception:
+            pass
     return {
         "ok": ok,
         "strict": bool(strict),

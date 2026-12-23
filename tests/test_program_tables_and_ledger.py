@@ -438,7 +438,7 @@ class TestSection10ProgramTablesAuditLedger(unittest.TestCase):
         _write_md(
             vault, "03_正式知识/10_客户知识/20_产品介绍/产品-总览.md",
             {"doc_id": '"KNOW-OV"', "title": '"产品-总览"', "status": '"有效"', "module": '"20_产品介绍"'},
-            "# 产品-总览\n\n## 产品介绍\n\n| 中文 | 英文 | 出处 |\n| --- | --- | --- |\n| 配件 | Parts | [[02_源资料/10_净化原文/公司资料#公司简介|公司资料]] |\n",
+            "# 产品-总览\n\n## 产品介绍\n\n| 中文 | 英文 | 出处 |\n| --- | --- | --- |\n| 配件 | Parts | [[02_源资料/10_净化原文/公司资料#公司简介\\|公司资料]] |\n",
         )
 
         fin = light_mode.finalize(vault, strict=True)
