@@ -284,6 +284,18 @@ def _audit_curated_pages(vault: Path) -> tuple[list[str], list[str]]:
         if hits:
             warnings.append(f"{rel} 包含给 AI 看的内部操作说明词（{'、'.join(hits)}），建议删去只留业务干货")
 
+        bad_table_links = [
+            idx + 1
+            for idx, line in enumerate(txt.splitlines())
+            if line.lstrip().startswith("|") and re.search(r"\[\[[^\]\n]*(?<!\\)\|[^\]\n]*\]\]", line)
+        ]
+        if bad_table_links:
+            lines_str = "、".join(f"L{n}" for n in bad_table_links[:5])
+            errors.append(
+                f"{rel} 的 Markdown 表格内存在未转义竖线的 Obsidian 链接（{lines_str}），"
+                "会被拆成错列，请把表格内的 `[[路径|别名]]` 改为 `[[路径\\|别名]]`"
+            )
+
         # Validate H2 headings against canonical subsection names for this module.
         if allowed_h2:
             h2s = [line[3:].strip() for line in txt.splitlines() if line.startswith("## ")]
