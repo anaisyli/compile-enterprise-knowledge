@@ -13,6 +13,7 @@ Reader. Without either, the pages are listed for the knowledge-base specialist t
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import ipaddress
 import json
@@ -21,6 +22,7 @@ import re
 import sys
 import time
 import zipfile
+import zlib
 from datetime import datetime
 from html import escape
 from html.parser import HTMLParser
@@ -412,11 +414,31 @@ def allowed_hosts(config: dict[str, Any]) -> set[str]:
     return {host for host in hosts if host}
 
 
+def _decompress_response(raw: bytes, encoding: str) -> bytes:
+    """Decompress gzip/deflate HTTP bodies that urllib.request returns raw."""
+    enc = (encoding or "").strip().casefold()
+    if enc == "gzip" or raw[:2] == b"\x1f\x8b":
+        try:
+            return gzip.decompress(raw)
+        except OSError:
+            return raw
+    if enc == "deflate":
+        for wbits in (zlib.MAX_WBITS, -zlib.MAX_WBITS):
+            try:
+                return zlib.decompress(raw, wbits)
+            except zlib.error:
+                continue
+    return raw
+
+
 def fetch(url: str, timeout: int = 30) -> tuple[bytes, str]:
-    with urlopen(Request(url, headers={"User-Agent": USER_AGENT}), timeout=timeout) as response:
+    headers = {"User-Agent": USER_AGENT, "Accept-Encoding": "gzip, deflate"}
+    with urlopen(Request(url, headers=headers), timeout=timeout) as response:
         kind = response.headers.get("Content-Type", "")
+        encoding = response.headers.get("Content-Encoding", "")
         _FINAL_URLS[url] = response.geturl() or url
-        return response.read(5 * 1024 * 1024), kind
+        raw = response.read(5 * 1024 * 1024)
+        return _decompress_response(raw, encoding), kind
 
 
 def public_host(host: str) -> bool:
