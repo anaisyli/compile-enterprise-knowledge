@@ -172,6 +172,26 @@ class TestCanonicalPath(unittest.TestCase):
             self.assertEqual(report["missing_originals"], 1)
             self.assertTrue(any("公司介绍-缺链.md" in e for e in report["examples"]))
 
+    def test_check_links_ignores_nested_square_brackets_in_chemical_names(self) -> None:
+        from kb_relink import check_links
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "P-001_test-vault"
+            page = vault / "02_源资料" / "10_净化原文" / "chemistry.md"
+            target = vault / "known-note.md"
+            page.parent.mkdir(parents=True)
+            target.write_text("# Known note\n", encoding="utf-8")
+            page.write_text(
+                "Valid [[known-note]] link. Chemical name [4-[[4-anilino-1-naphthyl] "
+                "[4-(dimethylamino)phenyl] methylene]. Code `[[example]]`.\n",
+                encoding="utf-8",
+            )
+
+            report = check_links(vault)
+
+            self.assertEqual(report["wiki_links"], 1)
+            self.assertEqual(report["wiki_broken"], 0)
+
     def test_load_config_derives_own_terms_and_domains(self) -> None:
         from kb_common import load_config
 

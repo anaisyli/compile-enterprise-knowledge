@@ -32,8 +32,9 @@ from render_kb import ALIAS_FOLDER, NAME_MAP_CSV
 
 STATE_RUN_INFO = "05_数据与审核/70_构建状态/run-info.json"
 FILE_LINK = re.compile(r"file://[^)\s\]>|]+")
-# Keep code examples out of the audit and accept the escaped alias separator in tables.
-WIKI_LINK = re.compile(r"`[^`\n]*`|!?\[\[([^\]\n|#]+?)(?=\\?\||#|\])")
+# Keep code examples out of the audit and require a complete WikiLink pair. Some chemical
+# names contain nested square brackets that resemble an opening WikiLink but have no `]]`.
+WIKI_LINK = re.compile(r"`[^`\n]*`|!?\[\[([^\]\n|#]+?)(?=\\?\||#|\]\])[^\]\n]*\]\]")
 
 
 def plain(path: str) -> str:
