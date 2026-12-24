@@ -10,6 +10,10 @@ plan --from-outline  takes the outline sections a writer could not find; client-
                      reported (ask the client, never research), public ones already in
                      20_外部公共知识 are reused, the rest go straight to the to-do list, up to the
                      per-article budget.
+import-plan          takes candidate questions from enrich-external-knowledge (TOP- by topic library, PL- by
+                     product line), checks them (client-only, already researched, reusable) and merges them into
+                     the same plan.md; competitor sites go to research-exclusions.json, never to kb-config.json.
+                     Everything under 70_构建状态/research is written by this script only.
 approve              moves ticked plan items (or --gaps / --all) to the to-do list.
 collect              reads the model's answer-*.jsonl, checks every source and every line, and
                      writes evidence into 02_源资料/50_外部调研证据 and pages into
@@ -50,6 +54,13 @@ RECEIPT = Path("05_数据与审核/50_运行记录/research-receipt.json")
 LOG = Path("05_数据与审核/50_运行记录/外部调研记录.jsonl")
 EXT = re.compile(r"\{\{ext:(S\d+)-(\d+)\}\}")
 REUSE_SCORE = 0.35
+CLIENT_TEXT_SCORE = 0.6  # a plan item this close to a client page is flagged "原文可能已有"; a person decides
+# Competitor names and sites from the ops materials: they only refuse research sources. They never reach kb-config.json's
+# deny_terms, which the build's guard uses to delete words from the client's own text.
+EXCLUSIONS = STATE / "research-exclusions.json"
+ORIGINS = {"gaps": ("GAP-", "缺口"), "topics": ("TOP-", "话题库"), "product_lines": ("PL-", "产品线")}
+PLAN_KEY = re.compile(r"^(GAP|TOP|PL)-")
+TICKS = {"是", "要", "yes", "y", "Y", "✓", "√"}
 EXCERPT_MAX = 1500
 # Where an external page goes, by module key; industry knowledge is the usual one.
 FOLDERS = {key: value.split("/")[0] for key, value in MODULES.items()}
@@ -67,7 +78,9 @@ README = """# 外部调研：怎么做
 - 每个缺口最多搜 {searches} 次、用 {pages} 个网页（todo 里的 budget）。
 - 优先：标准组织、行业协会、政府机构、学术资料，其次专业技术媒体、工程手册；百科只作辅助。
 - **不用**：同行业其他制造商、品牌商、经销商的网站（竞品宣传）、电商平台、论坛、AI 生成内容，以及 kb-config.json 里 deny_terms 的名称。
-- 摘录要逐字抄网页原文（可以是英文），每段不超过 1500 字；不要改写。
+- 摘录要逐字抄网页原文（可以是英文），不要改写。**每段抄完整的一段话**（约 {suggest} 个字符），能看出上下文；不要只抄半句或一个短语。每段不超过 1500 字，也不要整页照搬。
+- **页面每条要点的意思都要能在它引用的摘录里找到。** 摘录里没有的推论、经验做法，要么不写，要么放进“## 需核实”。宁可页面短一点，也不要写摘录撑不住的话。
+- 每页至少 {min_sources} 个非百科来源；只找到 1 个时，把要点都放进“## 需核实”，或写 not_found。
 - 写进页面的数字至少要有 {numbers} 个不同来源（百科不算）对得上；对不上就并列写出来，标“需核实”。
 
 ## answer 的格式（一行一个 JSON）
@@ -110,6 +123,8 @@ def save_todo(vault: Path, items: list[dict[str, Any]], rules: dict[str, Any]) -
     budget = rules["budget"]
     write_text(folder / "README.md", README.format(searches=budget["searches_per_gap"], pages=budget["pages_per_gap"],
                                                    numbers=rules.get("number_sources", 2), today=date.today().isoformat(),
+                                                   suggest=(rules.get("excerpt") or {}).get("suggest_chars", "150–800"),
+                                                   min_sources=rules.get("sources_per_page", 2),
                                                    types="、".join(f"{k}（{v}）" for k, v in rules["source_types"].items())))
 
 
@@ -146,12 +161,20 @@ def coverage_gaps(vault: Path) -> list[dict[str, Any]]:
                 row = dict(zip(header, cells))
                 if row.get("状态") in {"缺", "薄弱"}:
                     rows.append({"module": module, "topic": topic, "section": row["小板块"], "status": row["状态"],
-                                 "hint": row.get("怎么补", "")})
+                                 "hint": row.get("怎么补") or row.get("说明 / 怎么补", "")})
         elif not line.strip():
             continue
         else:
             header = None if not line.startswith("|") else header
     return rows
+
+
+def asks_client(hint: str, rules: dict[str, Any]) -> bool:
+    """The coverage page's hint says only the client can fill this sub-section."""
+    hint = hint or ""
+    if any(term in hint for term in rules.get("public_hint_terms", [])):
+        return False
+    return any(term in hint for term in rules.get("client_hint_terms", []))
 
 
 def plan_from_gaps(vault: Path, rules: dict[str, Any]) -> dict[str, Any]:
@@ -165,29 +188,150 @@ def plan_from_gaps(vault: Path, rules: dict[str, Any]) -> dict[str, Any]:
         if state["gaps"].get(key, {}).get("status") in {"done", "todo"}:
             continue
         # A product's own parameters or a company's own capacity are the client's facts, whatever the section is called.
-        if row["module"] not in client_modules and row["section"] in public and classify(row["section"], rules) == "公共知识":
+        # A hint that says to ask the client (e.g. 产业链: which links they make in-house) also makes it the client's,
+        # unless the hint also offers research as a way to fill it.
+        if row["module"] not in client_modules and row["section"] in public and classify(row["section"], rules) == "公共知识" \
+                and not asks_client(row["hint"], rules):
             question = f"{industry}{row['section']}" if industry else f"{row['section']}（{row['topic'] or FOLDERS[row['module']]}）"
-            items.append({**row, "gap_key": key, "question": question, "approve": ""})
+            items.append({**row, "gap_key": key, "question": question, "approve": "", "origin": "gaps"})
         else:
             client_only.append({**row, "gap_key": key})
-    old = {i["gap_key"]: i for i in read(vault / STATE / "plan.json", {}).get("items", [])}
-    for item in items:  # A tick or a rewritten question survives a re-plan.
+    plan = read(vault / STATE / "plan.json", {})
+    keep_ticks(plan.get("items", []), items)
+    others = [i for i in plan.get("items", []) if i.get("origin", "gaps") != "gaps"]  # items imported by import-plan stay
+    plan = {**plan, "items": others + items, "client_only": client_only, "at": datetime.now().isoformat(timespec="seconds")}
+    write_json(vault / STATE / "plan.json", plan)
+    render_plan(vault, plan)
+    return {"plan": str(vault / STATE / "plan.md"), "public": len(items), "client_only": len(client_only),
+            "next": "在 plan.md 的“要调研”列写“是”（或运行 approve --gaps 编号 / --all），再运行 research.py approve"}
+
+
+def keep_ticks(old_items: list[dict[str, Any]], items: list[dict[str, Any]]) -> None:
+    """A tick or a rewritten question survives a re-plan."""
+    old = {i["gap_key"]: i for i in old_items}
+    for item in items:
         if item["gap_key"] in old:
             item["approve"] = old[item["gap_key"]].get("approve", "")
             item["question"] = old[item["gap_key"]].get("question") or item["question"]
-    write_json(vault / STATE / "plan.json", {"items": items, "client_only": client_only, "at": datetime.now().isoformat(timespec="seconds")})
+
+
+def cell(text: Any) -> str:
+    return str(text or "").replace("|", "/").replace("\n", " ").strip()
+
+
+def render_plan(vault: Path, plan: dict[str, Any]) -> None:
+    """plan.md: one table for every origin (缺口 / 话题库 / 产品线), written only here."""
+    imports = plan.get("imports") or {}
     lines = ["# 建议外部调研清单", "", "<!-- compile-enterprise-knowledge research -->",
-             "按知识库覆盖与缺口里“缺 / 薄弱”的小板块生成。只列网上能查到的公共知识；客户自己的事在最后，要问客户。",
-             "要调研的在“要调研”列写“是”，“调研问题”可以改得更具体，然后运行 `research.py approve --vault <知识库>`。", "",
-             "| 编号 | 模块 | 小板块 | 状态 | 调研问题 | 要调研 |", "| --- | --- | --- | --- | --- | --- |"]
-    lines.extend(f"| {i['gap_key']} | {MODULES[i['module']].split('/')[0]} | {i['section']} | {i['status']} | {i['question']} | {i['approve']} |"
-                 for i in items)
-    if client_only:
+             "只列网上能查到的公共知识；客户自己的事在后面，要问客户。",
+             "要调研的在“要调研”列写“是”，“调研问题”可以改得更具体，然后运行 `research.py approve --vault <知识库>`。", ""]
+    for origin, info in imports.items():
+        label = ORIGINS[origin][1]
+        lines.extend([f"## {label}识别摘要", "", *[f"- {s}" for s in info.get("summary") or []], ""])
+    lines.extend(["| 编号 | 来源 | 模块 | 小板块 | 状态 | 调研问题 | 要调研 |", "| --- | --- | --- | --- | --- | --- | --- |"])
+    lines.extend(f"| {i['gap_key']} | {ORIGINS[i.get('origin', 'gaps')][1]} | {MODULES[i['module']].split('/')[0]} | {cell(i['section'])} | "
+                 f"{cell(i['status'])} | {cell(i['question'])} | {i.get('approve', '')} |" for i in plan.get("items", []))
+    if plan.get("client_only"):
         lines.extend(["", "## 客户自己的事（不外部调研，要问客户）", "", "| 模块 | 页面 | 小板块 | 状态 | 怎么补 |", "| --- | --- | --- | --- | --- |"])
-        lines.extend(f"| {MODULES[c['module']].split('/')[0]} | {c['topic']} | {c['section']} | {c['status']} | {c['hint']} |" for c in client_only)
+        lines.extend(f"| {MODULES[c['module']].split('/')[0]} | {c['topic']} | {c['section']} | {c['status']} | {c['hint']} |"
+                     for c in plan["client_only"])
+    for origin, info in imports.items():
+        label = ORIGINS[origin][1]
+        for key, title in (("client_only", "客户自己的事（不外部调研，要问客户）"), ("out_of_scope", "和客户业务无关（要做就改成要调研的题再导入）"),
+                           ("pending", "待定（颜色或标注没说明，先不出题）"), ("already", "已经调研过或在待办里")):
+            rows = info.get(key) or []
+            if rows:
+                lines.extend(["", f"## {label}：{title}", "", "| 内容 | 出处 |", "| --- | --- |"])
+                lines.extend(f"| {cell(r.get('text'))} | {cell(r.get('source'))} |" for r in rows)
+        if info.get("later"):
+            lines.extend(["", f"{label}还有 {info['later']} 个题排在后几轮（本轮第 {info.get('round', 1)} 轮，共 {info.get('rounds', 1)} 轮）。"])
     write_text(vault / STATE / "plan.md", "\n".join(lines) + "\n")
-    return {"plan": str(vault / STATE / "plan.md"), "public": len(items), "client_only": len(client_only),
+
+
+def import_plan(vault: Path, rules: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
+    """Candidate questions from enrich-external-knowledge (by topic library or by product line) into plan.md / plan.json.
+
+    The other skill never writes this folder; it hands its candidates here, and this is where they are checked."""
+    origin = data.get("origin")
+    if origin not in {"topics", "product_lines"}:
+        raise SystemExit("origin 只能是 topics 或 product_lines")
+    prefix = ORIGINS[origin][0]
+    state, waiting = state_of(vault), {t["gap_key"] for t in todo_of(vault)}
+    pages = load_pages(vault)
+    external = [s for p in pages if p.layer == "外部公共知识" for s in p.sections if s.text]
+    client = [s for p in pages if p.layer == "客户知识" for s in p.sections if s.text]
+    items, client_only, already, errors = [], list(data.get("client_only") or []), list(data.get("already") or []), []
+    seen: set[str] = set()
+    for raw in data.get("items") or []:
+        key, question = str(raw.get("key") or ""), str(raw.get("question") or "").strip()
+        if not key.startswith(prefix) or not question:
+            errors.append(f"{key or '?'}：编号要以 {prefix} 开头，调研问题不能空")
+            continue
+        if raw.get("module", "industry") not in MODULES:
+            errors.append(f"{key}：module 只能是 {'、'.join(MODULES)}")
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        source = raw.get("source") or ORIGINS[origin][1]
+        if classify(question, rules) == "客户专属":
+            client_only.append({"text": question, "source": source})
+            continue
+        known = state["gaps"].get(key, {}).get("status")
+        if key in waiting or known in {"todo", "done"}:
+            already.append({"text": question, "source": f"{key}（{known or 'todo'}）"})
+            continue
+        wanted = set(tokens(question).split())
+        status_text = "新题"
+        best = max(((score(s, wanted), s) for s in external), key=lambda x: x[0], default=(0, None))
+        if best[1] is not None and best[0] >= REUSE_SCORE:
+            status_text = f"可复用：{best[1].page.stem}"
+        else:
+            near = max(((score(s, wanted), s) for s in client), key=lambda x: x[0], default=(0, None))
+            if near[1] is not None and near[0] >= CLIENT_TEXT_SCORE:
+                status_text = f"原文可能已有：{near[1].page.stem}"
+        items.append({"gap_key": key, "origin": origin, "module": raw.get("module", "industry"),
+                      "section": raw.get("section") or raw.get("product_line") or "", "status": status_text,
+                      "question": question, "approve": "", "aliases": [str(a) for a in raw.get("aliases") or []],
+                      "covered_topics": [str(t) for t in raw.get("covered_topics") or []], "product_line": raw.get("product_line", ""),
+                      "priority": raw.get("priority", ""), "batch": data.get("batch", "")})
+    if errors:
+        return {"failed": {"import": errors[:20]}}
+    plan = read(vault / STATE / "plan.json", {"items": []})
+    keep_ticks(plan.get("items", []), items)
+    others = [i for i in plan.get("items", []) if i.get("origin", "gaps") != origin]
+    imports = {**(plan.get("imports") or {}), origin: {
+        "batch": data.get("batch", ""), "summary": [str(s) for s in data.get("summary") or []], "client_only": client_only,
+        "out_of_scope": data.get("out_of_scope") or [], "pending": data.get("pending") or [], "already": already,
+        "round": data.get("round", 1), "rounds": data.get("rounds", 1), "later": data.get("later", 0),
+        "at": datetime.now().isoformat(timespec="seconds")}}
+    plan = {**plan, "items": others + items, "imports": imports}
+    write_json(vault / STATE / "plan.json", plan)
+    excluded = merge_exclusions(vault, data.get("exclusions") or {}, data.get("batch", ""))
+    render_plan(vault, plan)
+    return {"plan": str(vault / STATE / "plan.md"), "imported": len(items), "client_only": len(client_only), "already": len(already),
+            "reusable": sum(1 for i in items if i["status"].startswith("可复用")), "excluded_sources": excluded,
             "next": "在 plan.md 的“要调研”列写“是”（或运行 approve --gaps 编号 / --all），再运行 research.py approve"}
+
+
+def merge_exclusions(vault: Path, new: dict[str, Any], batch: str) -> dict[str, int]:
+    path = vault / EXCLUSIONS
+    current = read(path, {"domains": [], "names": []})
+    own = {d.casefold().removeprefix("www.") for d in load_rules(vault).get("_own_domains", [])}
+    domains = sorted({*current.get("domains", []), *(str(d).casefold().removeprefix("www.") for d in new.get("domains") or [] if str(d).strip())} - own)
+    names = sorted({*current.get("names", []), *(str(n).strip() for n in new.get("names") or [] if len(str(n).strip()) >= 2)})
+    if domains != current.get("domains") or names != current.get("names"):
+        write_json(path, {"note": "只用于外部调研拒收来源；不是 kb-config.json 的 deny_terms，建库不读它", "domains": domains, "names": names,
+                          "batches": sorted({*current.get("batches", []), *([batch] if batch else [])})})
+    return {"domains": len(domains), "names": len(names)}
+
+
+def with_exclusions(vault: Path, rules: dict[str, Any]) -> dict[str, Any]:
+    """Research checks refuse kb-config's deny_terms and the ops materials' competitors together."""
+    extra = read(vault / EXCLUSIONS, {})
+    rules["_deny"] = list(dict.fromkeys([*rules.get("_deny", []), *extra.get("names", [])]))
+    rules["_deny_domains"] = list(extra.get("domains", []))
+    return rules
 
 
 def approve(vault: Path, rules: dict[str, Any], keys: list[str], everything: bool) -> dict[str, Any]:
@@ -197,18 +341,22 @@ def approve(vault: Path, rules: dict[str, Any], keys: list[str], everything: boo
     if page.is_file():
         for line in page.read_text(encoding="utf-8").splitlines():
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            if len(cells) == 6 and cells[0].startswith("GAP-"):
-                ticked[cells[0]] = cells[4] if cells[5] in {"是", "要", "yes", "y", "Y", "✓", "√"} else ""
+            # 7 columns now (with 来源); 6 in plans written before it. The question and the tick are always the last two.
+            if len(cells) in {6, 7} and PLAN_KEY.match(cells[0]):
+                ticked[cells[0]] = cells[-2] if cells[-1] in TICKS else ""
     chosen = [i for i in plan["items"] if everything or i["gap_key"] in keys or ticked.get(i["gap_key"])]
     state, todo = state_of(vault), todo_of(vault)
     waiting = {t["gap_key"] for t in todo}
     hints = context(vault)
     for item in chosen:
         question = ticked.get(item["gap_key"]) or item["question"]
+        origin = item.get("origin", "gaps")
+        extra = {k: item[k] for k in ("aliases", "covered_topics", "product_line", "batch") if item.get(k)}
         if item["gap_key"] not in waiting:
-            todo.append(todo_item(item["gap_key"], question, "gaps", rules, module=item["module"], section=item["section"], context=hints))
+            todo.append(todo_item(item["gap_key"], question, origin, rules, module=item["module"], section=item["section"],
+                                  context=hints, **extra))
         state["gaps"][item["gap_key"]] = {**state["gaps"].get(item["gap_key"], {}), "status": "todo", "question": question,
-                                          "origin": "gaps", "planned_at": date.today().isoformat()}
+                                          "origin": origin, "planned_at": date.today().isoformat(), **extra}
     save_todo(vault, todo, rules)
     save_state(vault, state)
     return {"approved": [i["gap_key"] for i in chosen], "todo": len(todo), "next": f"按 {vault / STATE / 'README.md'} 调研，写 answer-*.jsonl，再运行 research.py collect"}
@@ -277,6 +425,8 @@ def check_answer(answer: dict[str, Any], item: dict[str, Any], rules: dict[str, 
             errors.append(f"{name}：{source.get('publisher_type')} 类来源不能用")
         if any(domain(url) == d or domain(url).endswith("." + d) for d in own_domains):
             errors.append(f"{name}：客户自己的网站已经在知识库里，不算外部资料")
+        if any(domain(url) == d or domain(url).endswith("." + d) for d in rules.get("_deny_domains", [])):
+            errors.append(f"{name}：{domain(url)} 是运营资料里的竞品或参考网站（research-exclusions.json），不能当来源")
         blob = " ".join([url, str(source.get("title", "")), str(source.get("publisher", "")), *map(str, source.get("excerpts") or [])]).casefold()
         hit = [t for t in deny if t in blob]
         if hit:
@@ -342,6 +492,22 @@ def check_answer(answer: dict[str, Any], item: dict[str, Any], rules: dict[str, 
     return errors
 
 
+def soft_warnings(answer: dict[str, Any], rules: dict[str, Any]) -> list[str]:
+    """Not refusals: an answer with one-line excerpts or a single source still goes in, flagged for the spot check.
+
+    Short excerpts are how a page ends up saying more than its evidence does (P-006: 23-124 characters per excerpt)."""
+    notes = []
+    least = int((rules.get("excerpt") or {}).get("min_chars", 80))
+    short = [f"{s.get('id')}-{i}" for s in answer.get("sources") or [] for i, e in enumerate(s.get("excerpts") or [], start=1)
+             if len(str(e).strip()) < least]
+    if short:
+        notes.append(f"摘录太短（少于 {least} 个字符）：{'、'.join(short[:8])}{' 等' if len(short) > 8 else ''}。抽检时看要点是不是超出了摘录的意思")
+    solid = {s.get("id") for s in answer.get("sources") or [] if s.get("publisher_type") != "reference"}
+    if len(solid) < rules.get("sources_per_page", 2):
+        notes.append(f"只有 {len(solid)} 个非百科来源，少于 {rules.get('sources_per_page', 2)} 个")
+    return notes
+
+
 def evidence_path(gap_key: str, source: dict[str, Any]) -> Path:
     digest = hashlib.sha256(str(source["url"]).encode("utf-8")).hexdigest()[:8]
     return EVIDENCE / safe_name(gap_key) / f"证据-{safe_name(str(source.get('publisher') or domain(source['url'])))[:40]}-{digest}.md"
@@ -364,8 +530,10 @@ def evidence_text(gap_key: str, source: dict[str, Any], question: str) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def page_text(vault: Path, gap_key: str, answer: dict[str, Any], files: dict[str, str], rules: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+def page_text(vault: Path, gap_key: str, answer: dict[str, Any], files: dict[str, str], rules: dict[str, Any],
+              item: dict[str, Any] | None = None, warnings: list[str] | None = None) -> tuple[str, dict[str, Any]]:
     page = answer["page"]
+    item = item or {}
     prefix = obsidian_prefix(vault)
     numbers: dict[tuple[str, str], int] = {}
 
@@ -382,8 +550,14 @@ def page_text(vault: Path, gap_key: str, answer: dict[str, Any], files: dict[str
               "module": f"{PAGES.name}/{FOLDERS[page.get('module', 'industry')]}", "gap_key": gap_key,
               "researched_at": today.isoformat(), "review_due": due.isoformat(), "sources": len(answer["sources"]),
               "generated_by": "compile-enterprise-knowledge research"}
-    if page.get("aliases"):
-        fields["aliases"] = [str(a) for a in page["aliases"]]
+    # The topic library's keywords come along as aliases, so a writer searching by keyword lands on this page.
+    aliases = list(dict.fromkeys([str(a) for a in [*(page.get("aliases") or []), *(item.get("aliases") or [])] if str(a).strip()]))
+    if aliases:
+        fields["aliases"] = aliases
+    if item.get("batch"):
+        fields["ops_batch"] = item["batch"]
+    if warnings:
+        fields["check_notes"] = warnings  # what the spot check should look at first
     body = EXT.sub(cite, str(page["markdown"]).strip())
     notice = (f"> 外部公共知识：由 AI 按外部资料整理，每条〔n〕链接到证据摘录；只作行业背景和论据，不代表客户的能力、承诺或认证。"
               f"状态：待抽检；复查日期 {due.isoformat()}。")
@@ -408,6 +582,7 @@ def collect(vault: Path, rules: dict[str, Any]) -> dict[str, Any]:
     receipt = read(vault / RECEIPT, {"files": {}})
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     done, failed, not_found = [], {}, []
+    warned: dict[str, list[str]] = {}
     answers = sorted(folder.glob("answer-*.jsonl"))
     for answer_file in answers:
         keep_lines = []
@@ -444,7 +619,10 @@ def collect(vault: Path, rules: dict[str, Any]) -> dict[str, Any]:
                 write_text(vault / relative, text)
                 files[source["id"]] = relative.as_posix()
                 receipt["files"][relative.as_posix()] = hashlib.sha256(text.encode("utf-8")).hexdigest()
-            text, fields = page_text(vault, key, answer, files, rules)
+            notes = soft_warnings(answer, rules)
+            if notes:
+                warned[key] = notes
+            text, fields = page_text(vault, key, answer, files, rules, item, notes)
             previous = state["gaps"].get(key, {}).get("page")
             relative = (PAGES / FOLDERS[answer["page"].get("module", "industry")] / f"{safe_name(fields['title'])}.md").as_posix()
             for old in {previous, relative} - {None}:
@@ -454,12 +632,15 @@ def collect(vault: Path, rules: dict[str, Any]) -> dict[str, Any]:
             write_text(vault / relative, text)
             receipt["files"][relative] = hashlib.sha256(text.encode("utf-8")).hexdigest()
             state["gaps"][key] = {**state["gaps"].get(key, {}), "status": "done", "page": relative, "evidence": list(files.values()),
-                                  "researched_at": fields["researched_at"], "review_due": fields["review_due"], "question": item["question"]}
+                                  "researched_at": fields["researched_at"], "review_due": fields["review_due"], "question": item["question"],
+                                  **{k: item[k] for k in ("covered_topics", "batch") if item.get(k)},
+                                  **({"check_notes": notes} if notes else {})}
             done.append({"gap_key": key, "page": relative})
             todo.pop(key)
             (vault / LOG).parent.mkdir(parents=True, exist_ok=True)
             with (vault / LOG).open("a", encoding="utf-8", newline="\n") as handle:
                 handle.write(json.dumps({"at": stamp, "gap_key": key, "origin": item.get("origin"), "article": item.get("article", ""),
+                                         "batch": item.get("batch", ""), "covered_topics": item.get("covered_topics", []),
                                          "page": relative, "sources": [s["url"] for s in answer["sources"]]}, ensure_ascii=False) + "\n")
         collected = folder / "collected"
         collected.mkdir(exist_ok=True)
@@ -473,7 +654,7 @@ def collect(vault: Path, rules: dict[str, Any]) -> dict[str, Any]:
     if done:
         index = build_index(vault)["chunks"]
         write_catalog(vault)
-    return {"done": done, "not_found": not_found, "failed": failed, "todo_left": len(todo), "index_chunks": index,
+    return {"done": done, "not_found": not_found, "failed": failed, "warnings": warned, "todo_left": len(todo), "index_chunks": index,
             "next": "改好 failed 里列出的问题再运行 collect" if failed else "完成；写作时用 kb_lookup.py pack 取用"}
 
 
@@ -540,6 +721,9 @@ def main() -> int:
     source.add_argument("--from-gaps", action="store_true", help="From the coverage page's 缺 / 薄弱 sub-sections")
     source.add_argument("--from-outline", action="append", help="Outline sections the knowledge base has nothing for; ; separated")
     plan.add_argument("--article", help="Article title, for the record")
+    imp = sub.add_parser("import-plan", help="Candidates from enrich-external-knowledge (topic library / product lines)")
+    imp.add_argument("--vault", required=True)
+    imp.add_argument("--input", required=True, help="候选 JSON (schema research-import.v1)")
     ok = sub.add_parser("approve")
     ok.add_argument("--vault", required=True)
     ok.add_argument("--gaps", default="", help="Comma separated gap keys; without it, the ticks in plan.md")
@@ -555,7 +739,7 @@ def main() -> int:
     if not (vault / "01_工作台").is_dir():
         print(f"{vault} 不是知识库项目（没有 01_工作台）。")
         return 2
-    rules = load_rules(vault)
+    rules = with_exclusions(vault, load_rules(vault))
     if args.command == "status":
         print(json.dumps(status(vault), ensure_ascii=False, indent=2))
         return 0
@@ -566,6 +750,12 @@ def main() -> int:
     elif args.command == "plan":
         parts = [p.strip() for value in args.from_outline for p in re.split(r"[;；\n]", value) if p.strip()]
         result = plan_from_outline(vault, rules, parts, args.article)
+    elif args.command == "import-plan":
+        data = read(Path(args.input), None)
+        if not isinstance(data, dict) or data.get("schema") != "research-import.v1":
+            print(f"{args.input} 不是 research-import.v1 的候选 JSON。")
+            return 2
+        result = import_plan(vault, rules, data)
     elif args.command == "approve":
         result = approve(vault, rules, [k.strip() for k in args.gaps.split(",") if k.strip()], args.all)
     elif args.command == "collect":

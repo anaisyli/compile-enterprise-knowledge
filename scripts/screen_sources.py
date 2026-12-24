@@ -718,6 +718,32 @@ class LegacyIds:
 
 # ---------------------------------------------------------------- scan
 
+OPS_FOLDER = "03_运营策划"
+OPS_NOTE = """# 运营策划资料
+
+优化师给的运营资料放这里（话题库、关键词表、规划、GEO 问句、竞品网站等），格式和文件名都不限。
+
+- 按收到的日期建文件夹，原样放进去：`原件\\2026-05-13\\话题库.xlsx`。不改名、不改格式，新版本放新的日期文件夹。
+- 微信里的文字、截图也存成文件放进来。
+- 这里不是客户资料：初筛不扫描这个文件夹，建库也不读它。
+- 放好后用 `enrich-external-knowledge` 识别和出题；`识别\\`、`运营输入.jsonl`、`识别结果.md` 由它生成。
+"""
+
+
+def ensure_ops_folder(record: Path) -> None:
+    """Next to 02_初筛记录, an empty 03_运营策划/原件 for the optimiser's files; never touches one that exists."""
+    if not record.name.startswith("02_初筛记录"):
+        return
+    ops = record.parent / OPS_FOLDER
+    try:
+        (ops / "原件").mkdir(parents=True, exist_ok=True)
+        note = ops / "说明.md"
+        if not note.exists():
+            note.write_text(OPS_NOTE, encoding="utf-8")
+    except OSError:
+        pass  # a read-only share must not stop screening
+
+
 def scan(args: argparse.Namespace) -> int:
     warnings: list[str] = []
     config = load_config(Path(args.config)) if args.config else {}
@@ -788,6 +814,7 @@ def scan(args: argparse.Namespace) -> int:
     if not run_lock(record, "screen_sources.py scan"):
         return 3
     (record / AUDIT).mkdir(parents=True, exist_ok=True)
+    ensure_ops_folder(record)
     rules = load_rules()
     cache = HashCache(record)
     old_rows = read_screen_rows(record) if (record / SCREEN_CSV).is_file() else []

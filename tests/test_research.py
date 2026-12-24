@@ -88,7 +88,7 @@ class ResearchTests(unittest.TestCase):
         result = research.plan_from_gaps(self.vault, self.rules)
         self.assertEqual((result["public"], result["client_only"]), (1, 1))
         page = (self.vault / research.STATE / "plan.md").read_text(encoding="utf-8")
-        self.assertIn("| GAP-industry-技术知识 | 50_行业知识与洞察 | 技术知识 | 缺 |", page)
+        self.assertIn("| GAP-industry-技术知识 | 缺口 | 50_行业知识与洞察 | 技术知识 | 缺 |", page)
         self.assertIn("| 10_公司概述 |  | 公司能力 | 薄弱 | 向客户要产能", page)
         self.assertNotIn("市场趋势", page)
         self.assertEqual(research.approve(self.vault, self.rules, [], False)["approved"], [])
@@ -99,6 +99,90 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual(todo[0]["question"], "蝶阀阀座材料的耐化学性")
         self.assertEqual(todo[0]["budget"], {"searches": 3, "pages": 5})
         self.assertIn("不查客户自己的事", (self.vault / research.STATE / "README.md").read_text(encoding="utf-8"))
+
+    def test_light_mode_hints_are_read_and_ask_the_client_hints_skip_research(self) -> None:
+        coverage = self.vault / research.COVERAGE
+        coverage.write_text("""# 知识库覆盖与缺口
+
+## 50_行业知识与洞察
+
+| 小板块 | 正式页 | 原文索引 | 状态 | 说明 / 怎么补 |
+| --- | --- | --- | --- | --- |
+| 行业介绍 | 未写 | 0 段 | 缺 | 向客户要行业介绍资料，或另行调研后补 |
+| 产业链 | 未写 | 0 段 | 缺 | 向客户确认上下游供应链中哪些环节自己做、哪些外协 |
+| 专业术语 | 未写 | 0 段 | 缺 | 从产品、工艺与行业资料里整理常用术语 |
+| 市场趋势 | 未写 | 0 段 | 缺 | 看新品画册，或向客户确认今年主推 |
+""", encoding="utf-8")
+        result = research.plan_from_gaps(self.vault, self.rules)
+        plan = json.loads((self.vault / research.STATE / "plan.json").read_text(encoding="utf-8"))
+        self.assertEqual([i["section"] for i in plan["items"]], ["行业介绍", "专业术语"])
+        self.assertEqual([c["section"] for c in plan["client_only"]], ["产业链", "市场趋势"])
+        self.assertEqual(result["client_only"], 2)
+        page = (self.vault / research.STATE / "plan.md").read_text(encoding="utf-8")
+        self.assertIn("| 产业链 | 缺 | 向客户确认上下游", page)
+
+    def imported(self, **extra) -> dict:
+        data = {"schema": "research-import.v1", "origin": "topics", "batch": "2026-05-13", "summary": ["话题库 120 个标题合成 2 题"],
+                "items": [{"key": "TOP-abc", "question": "PTFE 阀座的耐化学性", "section": "阀座", "aliases": ["ptfe seat"],
+                           "covered_topics": ["Why PTFE seats"]},
+                          {"key": "TOP-def", "question": "工厂有哪些证书 certifications", "section": "证书"}],
+                "out_of_scope": [{"text": "真空镀膜", "source": "总表第 10 行"}],
+                "exclusions": {"domains": ["www.rival-blog.com", "yifavalve.com"], "names": ["RivalTwo"]}, **extra}
+        return research.import_plan(self.vault, self.rules, data)
+
+    def test_import_plan_merges_with_gaps_and_keeps_competitors_out_of_kb_config(self) -> None:
+        research.plan_from_gaps(self.vault, self.rules)
+        result = self.imported()
+        self.assertEqual((result["imported"], result["client_only"]), (1, 1))
+        page = (self.vault / research.STATE / "plan.md").read_text(encoding="utf-8")
+        self.assertIn("| GAP-industry-技术知识 | 缺口 |", page)
+        self.assertIn("| TOP-abc | 话题库 | 50_行业知识与洞察 | 阀座 | 新题 | PTFE 阀座的耐化学性 |  |", page)
+        self.assertIn("话题库 120 个标题合成 2 题", page)
+        self.assertIn("| 真空镀膜 | 总表第 10 行 |", page)
+        # Re-planning gaps keeps the imported items; re-importing keeps the gap items.
+        research.plan_from_gaps(self.vault, self.rules)
+        self.assertIn("TOP-abc", (self.vault / research.STATE / "plan.md").read_text(encoding="utf-8"))
+        exclusions = json.loads((self.vault / research.EXCLUSIONS).read_text(encoding="utf-8"))
+        self.assertEqual(exclusions["domains"], ["rival-blog.com"])  # the client's own site is never a competitor
+        config = json.loads((self.vault / "05_数据与审核/70_构建状态/kb-config.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["deny_terms"], ["RivalCo"])
+        # The tick, the origin and the aliases travel to the to-do list; a competitor site is refused as a source.
+        page = (self.vault / research.STATE / "plan.md").read_text(encoding="utf-8")
+        (self.vault / research.STATE / "plan.md").write_text(page.replace("| PTFE 阀座的耐化学性 |  |", "| PTFE 阀座的耐化学性 | 是 |"),
+                                                             encoding="utf-8")
+        self.assertEqual(research.approve(self.vault, self.rules, [], False)["approved"], ["TOP-abc"])
+        todo = research.todo_of(self.vault)[0]
+        self.assertEqual((todo["origin"], todo["aliases"], todo["batch"]), ("topics", ["ptfe seat"], "2026-05-13"))
+        rules = research.with_exclusions(self.vault, kb_lookup.load_rules(self.vault))
+        bad = answer(); bad["gap_key"] = "TOP-abc"; bad["sources"][0]["url"] = "https://blog.rival-blog.com/seat"
+        errors = research.check_answer(bad, todo, rules)
+        self.assertTrue(any("research-exclusions" in e for e in errors))
+        self.assertIn("RivalTwo", rules["_deny"])
+        self.assertEqual(self.imported()["already"], 1)
+
+    def test_short_excerpts_and_a_single_source_are_flagged_not_refused(self) -> None:
+        good = answer()
+        self.assertTrue(any("摘录太短" in n for n in research.soft_warnings(good, self.rules)))
+        long = "PTFE seats resist most acids and alkalis across the usual process range, and the seat material is chosen " \
+               "by the medium, the temperature and the cycle count, as the guide explains in its selection section."
+        for s in good["sources"]:
+            s["excerpts"] = [long, long + " 180 °C"]
+        self.assertEqual(research.soft_warnings(good, self.rules), [])
+        good["sources"] = good["sources"][:1]
+        self.assertTrue(any("非百科来源" in n for n in research.soft_warnings(good, self.rules)))
+        self.planned()
+        self.answer_file(answer())
+        result = research.collect(self.vault, self.rules)
+        self.assertEqual(len(result["done"]), 1)
+        self.assertIn("GAP-industry-技术知识", result["warnings"])
+        page = (self.vault / result["done"][0]["page"]).read_text(encoding="utf-8")
+        self.assertIn("check_notes", page)
+        self.assertIn("每段抄完整的一段话", (self.vault / research.STATE / "README.md").read_text(encoding="utf-8"))
+
+    def test_import_plan_refuses_bad_keys(self) -> None:
+        result = self.imported(items=[{"key": "GAP-x", "question": "q"}])
+        self.assertIn("failed", result)
+        self.assertFalse((self.vault / research.STATE / "plan.json").exists())
 
     def test_outline_gaps_are_sorted_capped_and_reused(self) -> None:
         result = research.plan_from_outline(self.vault, self.rules, [

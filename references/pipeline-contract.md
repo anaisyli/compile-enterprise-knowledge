@@ -480,10 +480,14 @@
   - `source_types`：standard、association、government、academic、media、reference（百科，只作辅助，不能单独支撑数字）。
   - `excluded_publishers`：manufacturer、brand、distributor（同行业其他厂家、品牌商、经销商）、marketplace、forum、ai。
   - kb-config.json 的 `deny_terms` 出现在来源网址、标题、发布方或摘录里时不能用；`own_domains`（客户自己的网站）不算外部资料。
-- `plan --from-gaps`：读覆盖与缺口页里“缺”“薄弱”的行（只读 `| 小板块 |` 开头的表），属于 `public_sections` 且不是客户专属的进《建议外部调研清单》（`plan.md`、`plan.json`），其余列在“客户自己的事”。已经调研过或在待办里的不再列。重跑保留人写的“要调研”和改过的“调研问题”。
-- `approve [--gaps 编号,…] [--all]`：不带参数时读 `plan.md` 里“要调研”写了“是”的行，写进 `todo.jsonl`，同时写 `README.md`（调研规则和回答格式）。
+  - `research/research-exclusions.json`（`import-plan` 写）：运营资料里的竞品、参考网站域名和名称，和 `deny_terms` 取并集，按缺口、按文章、按话题库都生效。它**只拒收调研来源**，不是 `deny_terms`，建库净化层不读它；要让建库也删这些词，人工确认后单独写 kb-config.json。
+- `plan --from-gaps`：读覆盖与缺口页里“缺”“薄弱”的行（只读 `| 小板块 |` 开头的表），属于 `public_sections`、不是客户专属、且“怎么补”（轻量模式表头为“说明 / 怎么补”）提示里没有 `client_hint_terms`（向客户、问客户、客户确认；同时写了 `public_hint_terms` 如“调研”的不算）的进《建议外部调研清单》（`plan.md`、`plan.json`），其余列在“客户自己的事”。已经调研过或在待办里的不再列。重跑保留人写的“要调研”和改过的“调研问题”。
+- `import-plan --input <候选.json>`：接收 `enrich-external-knowledge` 的候选题（`schema: research-import.v1`，`origin` 为 `topics`（编号 `TOP-`）或 `product_lines`（编号 `PL-`），带 `summary`、`batch`、`items[].question/section/module/aliases/covered_topics/priority`、`client_only`、`out_of_scope`、`pending`、`exclusions`、`round/rounds/later`）。加锁后逐题核对：编号前缀和 `module` 不对的整批退回；命中 `client_terms` 的转“客户自己的事”；已调研或在待办里的列“已经调研过”；`20_外部公共知识` 里已有相近小节的状态写“可复用：页名”，客户知识页里很接近的写“原文可能已有：页名”（都由人决定勾不勾）。同一 `origin` 重新导入时替换上一轮的题、保留人写的勾选和改过的问题；按缺口的题不受影响，反之亦然。
+- `plan.md` 只由 `research.py` 写，七列：编号、来源（缺口 / 话题库 / 产品线）、模块、小板块、状态、调研问题、要调研；导入的题在表格上方附“识别摘要”，表格下方列客户自己的事、范围外、待定和后几轮的数量。
+- `approve [--gaps 编号,…] [--all]`：不带参数时读 `plan.md` 里“要调研”写了“是”的行（认 `GAP-` / `TOP-` / `PL-`，也认旧的六列表），写进 `todo.jsonl`，同时写 `README.md`（调研规则和回答格式）。导入题的 `aliases`、`covered_topics`、`batch` 随待办带过去；`collect` 时别名并进外部页的 `aliases`（写作按关键词能找到），批次写进页面 `ops_batch`，覆盖的原始标题记进 `state.json` 和调研记录。
 - `plan --from-outline "节;…" [--article 标题]`：客户专属的返回 `client_only`；`20_外部公共知识` 里已有相关小节的返回 `reused`；已在待办或已调研的返回 `already`；其余直接进待办（编号 `OL-<哈希>`），超过每篇上限的返回 `over_budget`。
-- **回答**（`answer-*.jsonl`，一行一个缺口）：`gap_key`、`status`（done / not_found）、`searches`、`sources`（`id`、`url`、`title`、`publisher`、`publisher_type`、`fetched_at`、`excerpts` 逐字摘录，每段不超过 1500 字）、`page`（`title`、`module`、`aliases`（必须同时有中文和英文叫法）、`markdown`）。页面每条要点、表格行标 `{{ext:来源编号-摘录序号}}`。
+- **回答**（`answer-*.jsonl`，一行一个缺口）：`gap_key`、`status`（done / not_found）、`searches`、`sources`（`id`、`url`、`title`、`publisher`、`publisher_type`、`fetched_at`、`excerpts` 逐字摘录，每段不超过 1500 字）、`page`（`title`、`module`、`aliases`（必须同时有中文和英文叫法）、`markdown`）。页面每条要点、表格行标 `{{ext:来源编号-摘录序号}}`。摘录抄完整的一段话（约 150–800 个字符），每条要点的意思都要能在所引摘录里找到，摘录撑不住的推论放“## 需核实”；每页至少 `sources_per_page`（默认 2）个非百科来源。
+- **提醒（不拒收）**：摘录短于 `excerpt.min_chars`（默认 80）或非百科来源少于 `sources_per_page` 时，`collect` 照常入库，但在结果的 `warnings`、页面的 `check_notes` 和 `state.json` 里写明，抽检先看这些页。
 - `collect` 逐条核对，过不了的列原因并留在 answer 文件里：搜索次数、网页数超上限；来源类型不在允许范围或属于排除类；出现竞品名或客户自己的网站；没有摘录或日期格式错；页面没有“## 一句话说明”；行没有出处或引用的摘录不存在；数字、标准号不在引用的摘录里；有数字的行没有至少 2 个非百科来源同时支撑、又没写“需核实”；写到客户（`own_terms`、“我们”“本公司”）。
 - 通过的：
   - 每个来源一份证据 `02_源资料/50_外部调研证据/<缺口编号>/证据-<发布方>-<网址哈希>.md`：来源卡片（网址、发布方、类型、抓取日期、调研问题）和“## 摘录 n”。
