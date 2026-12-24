@@ -543,6 +543,44 @@ def gather_website_vault(vault: Path) -> tuple[int, str | None, bool]:
     return count, oldest, stale
 
 
+def gather_website_fetch_health(vault: Path) -> dict[str, Any]:
+    """Read fetch-report.json to detect timeouts/SSL failures, JS needs_browser pages, and page-limit truncation."""
+    report_path = next(
+        (p for p in (vault / "02_源资料/30_官网快照/fetch-report.json",
+                     vault / "05_数据与审核/70_构建状态/website/fetch-report.json") if p.is_file()),
+        None,
+    )
+    if report_path is None:
+        return {"failed_non404": 0, "needs_browser": 0, "hit_limit": False}
+    fr = read(report_path, {})
+    if not isinstance(fr, dict):
+        return {"failed_non404": 0, "needs_browser": 0, "hit_limit": False}
+    lc = fr.get("last_crawl") if isinstance(fr.get("last_crawl"), dict) else fr
+    failed = lc.get("failed") or fr.get("failed") or []
+    failed_non404 = 0
+    for item in failed if isinstance(failed, list) else []:
+        err = str(item.get("error") if isinstance(item, dict) else item).casefold()
+        if "404" not in err and "not found" not in err:
+            failed_non404 += 1
+    needs_b = lc.get("needs_browser") or fr.get("needs_browser") or []
+    needs_browser = len(needs_b) if isinstance(needs_b, list) else int(needs_b or 0)
+    hit_limit = bool(lc.get("hit_page_limit") or fr.get("hit_page_limit"))
+    return {"failed_non404": failed_non404, "needs_browser": needs_browser, "hit_limit": hit_limit}
+
+
+def format_website_health_issue(wh: dict[str, Any] | None) -> str:
+    if not isinstance(wh, dict):
+        return ""
+    parts: list[str] = []
+    if int(wh.get("failed_non404") or 0) >= 3:
+        parts.append(f"抓取失败/超时 {int(wh['failed_non404'])} 页")
+    if int(wh.get("needs_browser") or 0) >= 3:
+        parts.append(f"需浏览器补读 {int(wh['needs_browser'])} 页")
+    if wh.get("hit_limit"):
+        parts.append("触达抓取上限")
+    return f"官网抓取不全（{'、'.join(parts)}）" if parts else ""
+
+
 def gather_coverage_vault(vault: Path) -> dict[str, Any]:
     cov_path = vault / COVERAGE
     state_dir = vault / "05_数据与审核/70_构建状态"
@@ -606,6 +644,7 @@ def gather_vault(vault: Path, month: str, token_info: dict[str, Any] | None = No
     source_docs = len(list(source_root.rglob("*.md"))) if source_root.is_dir() else 0
     ledger_names, ledger_counts = gather_ledgers_vault(vault)
     website_pages, website_oldest, website_stale = gather_website_vault(vault)
+    website_health = gather_website_fetch_health(vault)
     index_path = vault / "02_源资料/knowledge-index.sqlite"
     index_exists = index_path.is_file()
     index_updated = datetime.fromtimestamp(index_path.stat().st_mtime).strftime("%Y-%m-%d") if index_exists else None
@@ -626,6 +665,7 @@ def gather_vault(vault: Path, month: str, token_info: dict[str, Any] | None = No
         "website_pages": website_pages,
         "website_oldest": website_oldest,
         "website_stale": website_stale,
+        "website_health": website_health,
         "links": check_links(vault),
         "index_exists": index_exists,
         "index_updated": index_updated,
@@ -670,6 +710,9 @@ def classify_health(vstate: dict[str, Any]) -> tuple[str, list[str]]:
         yellow.append("待处理 " + "/".join(pending_parts))
     if vstate["website_stale"]:
         yellow.append(f"官网超 {WEBSITE_STALE_DAYS} 天（{vstate['website_oldest']}）")
+    web_health_issue = format_website_health_issue(vstate.get("website_health"))
+    if web_health_issue:
+        yellow.append(web_health_issue)
     ext = vstate.get("external") or {}
     if ext.get("to_spot_check") or ext.get("overdue"):
         yellow.append(f"外部知识 待抽检 {len(ext.get('to_spot_check', []))} / 过期 {len(ext.get('overdue', []))}")
@@ -751,12 +794,14 @@ def render_vault_monthly(vstate: dict[str, Any]) -> str:
     web_note = (f"{vstate['website_pages']} 页，最早抓取 {vstate['website_oldest']}"
                 + (f"（⚠ 已超 {WEBSITE_STALE_DAYS} 天，建议人工确认后重抓）" if vstate["website_stale"] else "（新鲜）")
                 if vstate["website_pages"] else "暂无官网快照")
+    web_health_issue = format_website_health_issue(vstate.get("website_health"))
     idx_note = f"正常（更新于 {vstate['index_updated']}）" if vstate["index_exists"] else "⚠ 缺失（请运行 `kb_index.py` 重建）"
     lines.extend([
         "",
         "## 五、官网新鲜度与链接/检索健康",
         "",
         f"- 官网快照：{web_note}",
+        *([f"- 官网抓取完整性：⚠ {web_health_issue}"] if web_health_issue else []),
         f"- 链接检查：原件链接 {links['file_links']} 条（断链 **{links['broken']}**），Wiki 链接 {links['wiki_links']} 条（断链 **{links['wiki_broken']}**）",
         f"- 检索索引（`knowledge-index.sqlite`）：{idx_note}",
         f"- 本机 MinerU Token：{vstate['token']}",
@@ -774,6 +819,8 @@ def render_vault_monthly(vstate: dict[str, Any]) -> str:
         actions.append("- 运行 `python scripts/kb_index.py --vault <知识库>` 重建检索索引")
     if vstate["website_stale"]:
         actions.append(f"- 官网已超 {WEBSITE_STALE_DAYS} 天未更新，确认需要时用 `fetch_website.py` 重读（变动页才会更新）")
+    if web_health_issue:
+        actions.append(f"- {web_health_issue}，建议复核后重抓官网（调高 `website_max_pages` 或用浏览器补读）")
     if ext["to_spot_check"] or ext["overdue"]:
         actions.append("- 抽检外部公共知识的“待抽检”页、重查“已过复查日期”页，完成后用 `research.py mark` 标记")
     if any(lc[k]["pending"] for k in ("CUS", "MAT", "ANM")):
