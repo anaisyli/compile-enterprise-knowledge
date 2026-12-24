@@ -167,6 +167,64 @@ class DictionaryWorkflowTests(unittest.TestCase):
         path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         self.assertTrue(kb_index.index_info(self.vault, verify_sources=True)["needs_rebuild"])
 
+    def test_apply_blocks_mass_noise_and_guessed_business_override(self) -> None:
+        # 1. Mass-noise batch (>=20 headings with >=85% marked noise) is rejected unless explicitly overridden.
+        sections = "\n\n".join(f"## Topic {n}\n\nDetails for topic {n}." for n in range(1, 22))
+        _source(self.vault, "BulkWeb", "70_其他", f"# BulkWeb\n\n{sections}\n")
+        kb_index.build(self.vault)
+        res = kb_dictionary.draft(self.vault)
+        self.assertGreaterEqual(res["headings"], 20)
+        work = self.vault / kb_dictionary.WORK_REL
+        items = json.loads((work / "headings.json").read_text(encoding="utf-8"))
+        (work / "answer-001.jsonl").write_text(
+            "\n".join(json.dumps({"id": i["id"], "tags": ["noise"]}, ensure_ascii=False) for i in items) + "\n",
+            encoding="utf-8",
+        )
+        blocked = kb_dictionary.apply(self.vault)
+        self.assertFalse(blocked["ok"])
+        self.assertTrue(any("疑似批量敷衍标注" in e for e in blocked["errors"]), blocked)
+
+        # Explicit --allow-high-noise allows it when a human genuinely confirms.
+        allowed = kb_dictionary.apply(self.vault, allow_high_noise=True)
+        self.assertTrue(allowed["ok"], allowed)
+
+        # 2. Overriding >=5 keyword-guessed business headings as noise is rejected even on smaller batches.
+        _source(self.vault, "BizCompany", "10_公司概述",
+                "# BizCompany\n\n## Company Profile\n\nA.\n\n## Development History\n\nB.\n\n## Certified Quality\n\nC.\n")
+        _source(self.vault, "BizProduct", "20_产品介绍",
+                "# BizProduct\n\n## Product Advantages\n\nD.\n\n## Technical Specifications\n\nE.\n")
+        _source(self.vault, "BizOther", "70_其他",
+                "# BizOther\n\n## Installation Steps\n\nF.\n")
+        kb_index.build(self.vault)
+        kb_dictionary.draft(self.vault)
+        items2 = json.loads((work / "headings.json").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(sum(1 for i in items2 if i.get("guess")), 5)
+        (work / "answer-001.jsonl").write_text(
+            "\n".join(json.dumps({"id": i["id"], "tags": ["noise"]}, ensure_ascii=False) for i in items2) + "\n",
+            encoding="utf-8",
+        )
+        blocked2 = kb_dictionary.apply(self.vault)
+        self.assertFalse(blocked2["ok"])
+        self.assertTrue(any("初判命中业务小板块" in e for e in blocked2["errors"]), blocked2)
+
+    def test_finalize_strict_warns_on_poisoned_high_noise_dictionary(self) -> None:
+        sections = "\n\n".join(f"## Web Section {n}\n\nDetailed website paragraph {n} about equipment." for n in range(1, 56))
+        _source(self.vault, "BigSite", "70_其他", f"# BigSite\n\n{sections}\n")
+        kb_index.build(self.vault)
+        kb_dictionary.draft(self.vault)
+        work = self.vault / kb_dictionary.WORK_REL
+        items = json.loads((work / "headings.json").read_text(encoding="utf-8"))
+        lines = []
+        for idx, item in enumerate(items):
+            tags = ["company/公司介绍"] if idx < 5 else ["noise"]
+            lines.append(json.dumps({"id": item["id"], "tags": tags}, ensure_ascii=False))
+        (work / "answer-001.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.assertTrue(kb_dictionary.apply(self.vault, allow_high_noise=True)["ok"])
+
+        fin = light_mode.finalize(self.vault, strict=True)
+        self.assertFalse(fin["ok"])
+        self.assertTrue(any("疑似存在批量误标" in w for w in fin["warnings"]), fin["warnings"])
+
 
 if __name__ == "__main__":
     unittest.main()

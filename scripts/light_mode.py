@@ -487,6 +487,20 @@ def finalize(vault: Path, *, strict: bool = False) -> dict[str, Any]:
     ledger = source_ledger.build(vault, audits=audits)
     if ledger["totals"].get("未归类"):
         warnings.append(f"{ledger['totals']['未归类']} 段原文没有去处（多为客户词典没判过的新标题），运行 kb_dictionary.py draft 补判")
+    dictionary_data = load_dictionary(vault)
+    if dictionary_data:
+        judged_vals = [*(dictionary_data.get("headings") or {}).values(), *(dictionary_data.get("titles") or {}).values()]
+        total_judged = len(judged_vals)
+        noise_judged = sum(1 for vals in judged_vals if kb_dictionary._is_noise_tags(vals if isinstance(vals, list) else [str(vals)]))
+        noise_passages = int(ledger["totals"].get("噪音") or 0)
+        total_passages = int(ledger.get("passages") or 0)
+        if (total_judged >= 50 and noise_judged / total_judged >= 0.75
+                and total_passages >= 50 and noise_passages / total_passages >= 0.55):
+            warnings.append(
+                f"客户词典中 {noise_judged}/{total_judged}（{round(noise_judged * 100 / total_judged)}%）个标题被标为 noise，"
+                f"导致 {noise_passages}/{total_passages}（{round(noise_passages * 100 / total_passages)}%）段原文归入噪音，"
+                "疑似存在批量误标；请核查 02_客户词典.md 并用 kb_dictionary.py draft --all 重判"
+            )
     section_counts = _refresh_light_coverage_report(vault, audits, ledger)
     cov_updated = True
     cat_path = kb_lookup.write_catalog(vault)

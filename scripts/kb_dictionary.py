@@ -171,6 +171,7 @@ def draft(vault: Path, *, everything: bool = False, batch_size: int = BATCH_SIZE
 - 一个标题可以属于几个小板块；不属于任何小板块的（导航、页脚、“Leave a Message”“Skip to content”、目录、联系方式、纯标题党）写 `"tags": ["noise"]`。
 - 按标题本身讲的是什么判断，不按它出现在哪个模块判断：画册里的公司简介页照样归 `company/公司介绍`。
 - “关键词初判”只是通用词的猜测，常常不对，不要照抄。
+- 严禁偷懒把整批标题统一标成 `noise`：`apply` 会拦截异常高比例 `noise` 或大面积把初判业务标题标成噪音的答案。
 - 每个编号都要有答案，`apply` 会逐条检查。
 
 可用的小板块（`模块/小板块`）：
@@ -204,8 +205,12 @@ def _load_answers(work: Path) -> dict[str, list[str]]:
     return answers
 
 
+def _is_noise_tags(values: list[str] | None) -> bool:
+    return bool(values) and all(str(v).strip().casefold() in NOISE_TAGS for v in values)
+
+
 def validate(vault: Path, items: list[dict[str, Any]], answers: dict[str, list[str]],
-             draft_data: dict[str, Any]) -> tuple[list[str], list[str]]:
+             draft_data: dict[str, Any], *, allow_high_noise: bool = False) -> tuple[list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
     tags = allowed_tags(vault, draft_data)
@@ -221,6 +226,22 @@ def validate(vault: Path, items: list[dict[str, Any]], answers: dict[str, list[s
                 continue
             if value.strip() not in valid:
                 errors.append(f"{hid} 用了不存在的小板块：{value}")
+    if not allow_high_noise and items and not missing:
+        noise_items = [i for i in items if _is_noise_tags(answers.get(i["id"]))]
+        if len(items) >= 20 and len(noise_items) / len(items) >= 0.85:
+            pct = round(len(noise_items) * 100 / len(items))
+            errors.append(
+                f"本批 {len(noise_items)}/{len(items)}（{pct}%）个标题被标为 noise，疑似批量敷衍标注；"
+                "请逐条对照 batch-*.md 的标题与开头一句重新归类（如经人工核实确为导航/页脚噪音，可加 --allow-high-noise 重跑）"
+            )
+        guessed = [i for i in items if i.get("guess")]
+        guessed_noise = [i for i in guessed if _is_noise_tags(answers.get(i["id"]))]
+        if len(guessed) >= 5 and len(guessed_noise) / len(guessed) >= 0.80:
+            samples = "；".join(str(i.get("raw") or i["id"])[:40] for i in guessed_noise[:5])
+            errors.append(
+                f"脚本初判命中业务小板块的 {len(guessed)} 个标题中有 {len(guessed_noise)} 个被标为 noise"
+                f"（示例：{samples}），疑似误把业务标题批量标为噪音；请复核后重跑（确认无误可加 --allow-high-noise）"
+            )
     for tag in (draft_data.get("not_applicable") or {}):
         if tag not in valid:
             errors.append(f"not_applicable 里的小板块不存在：{tag}")
@@ -298,7 +319,7 @@ def readable(vault: Path, dictionary: dict[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def apply(vault: Path, *, rebuild: bool = True) -> dict[str, Any]:
+def apply(vault: Path, *, rebuild: bool = True, allow_high_noise: bool = False) -> dict[str, Any]:
     work = vault / WORK_REL
     heads_path = work / "headings.json"
     draft_path = work / "draft.json"
@@ -307,7 +328,7 @@ def apply(vault: Path, *, rebuild: bool = True) -> dict[str, Any]:
     items = json.loads(heads_path.read_text(encoding="utf-8"))
     draft_data = {**DRAFT_TEMPLATE, **json.loads(draft_path.read_text(encoding="utf-8"))}
     answers = _load_answers(work)
-    errors, warnings = validate(vault, items, answers, draft_data)
+    errors, warnings = validate(vault, items, answers, draft_data, allow_high_noise=allow_high_noise)
     if errors:
         return {"ok": False, "errors": errors, "warnings": warnings}
     dictionary = load_dictionary(vault)
@@ -361,6 +382,7 @@ def main() -> int:
     a = sub.add_parser("apply")
     a.add_argument("--vault", required=True)
     a.add_argument("--no-index", action="store_true", help="只写词典，不重建索引")
+    a.add_argument("--allow-high-noise", action="store_true", help="人工核实确属高比例噪音时放行高 noise 占比拦截")
     s = sub.add_parser("status")
     s.add_argument("--vault", required=True)
     args = parser.parse_args()
@@ -368,7 +390,7 @@ def main() -> int:
     if args.command == "draft":
         result = draft(vault, everything=args.all, batch_size=args.batch_size)
     elif args.command == "apply":
-        result = apply(vault, rebuild=not args.no_index)
+        result = apply(vault, rebuild=not args.no_index, allow_high_noise=args.allow_high_noise)
     else:
         result = status(vault)
     print(json.dumps(result, ensure_ascii=False, indent=2))
