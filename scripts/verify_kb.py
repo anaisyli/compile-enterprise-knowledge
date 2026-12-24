@@ -500,7 +500,8 @@ def main() -> int:
     errors.extend(page_picture_errors(build, clean, docs, published, blocks, routes, picture_warnings))
     curation = build / "curation-report.json"
     curation_warnings: list[str] = []
-    if not light_mode:
+    build_full = config.get("build_stage", "full") == "full"
+    if not light_mode and build_full:
         for slug, result in (load_json(curation).items() if curation.is_file() else []):
             if not result["ok"]:
                 errors.append(f"整理页没通过核对，未发布：{result['title']}（{'；'.join(result['errors'][:2])}）")
@@ -524,12 +525,11 @@ def main() -> int:
         warnings.append(f"{len(undecided_d)} 份 D 类还没决定要不要用：看过后写进 kb-config.json 的 d_keep / d_drop，"
                         "要问客户的写进 ask_client")
     usage_path = build / "curation-used.json"
-    if not light_mode:
+    if not light_mode and build_full:
         topics_path = build / "curation" / "topics.json"
         topics = load_json(topics_path) if topics_path.is_file() else []
         topics = [t for t in topics if t.get("blocks")]  # A topic with no source text has nothing to write.
         unwritten = [t for t in topics if not (build / "curation" / t["slug"] / "page.md").is_file() and not t.get("skipped")]
-        build_full = config.get("build_stage", "full") == "full"
         if unwritten and len(unwritten) < len(topics):
             names = "、".join(f"{t['topic']}（{t['slug']}）" for t in unwritten)
             errors.append(f"整理页没写完：缺 {names}。写好 page.md 后重跑；确实不写的，在 kb-config.json 的 skip_topics 里写明理由")
