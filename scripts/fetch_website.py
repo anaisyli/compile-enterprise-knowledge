@@ -29,7 +29,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urldefrag, urljoin, urlparse, urlsplit, urlunsplit
+from urllib.parse import quote, urldefrag, urljoin, urlparse, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 from urllib.robotparser import RobotFileParser
 from xml.etree import ElementTree as ET
@@ -383,7 +383,7 @@ def save_pictures(url: str, images: list[tuple[int, str, str]], owners: list[int
             continue
         try:
             data, kind = fetch(address)
-        except (HTTPError, URLError, OSError, TimeoutError):
+        except (HTTPError, URLError, OSError, TimeoutError, UnicodeError, ValueError):
             continue
         if not kind.casefold().startswith("image/") or len(data) < PICTURE_MIN_BYTES:
             continue
@@ -437,9 +437,27 @@ def _decompress_response(raw: bytes, encoding: str) -> bytes:
     return raw
 
 
+def _ascii_url(url: str) -> str:
+    """Percent-encode non-ASCII characters (e.g. Chinese image filenames) and spaces for urllib/http.client."""
+    parts = urlsplit(url.strip())
+    netloc = parts.netloc
+    if netloc and not netloc.isascii():
+        host = parts.hostname or ""
+        try:
+            ascii_host = host.encode("idna").decode("ascii")
+        except UnicodeError:
+            ascii_host = host
+        port = f":{parts.port}" if parts.port else ""
+        netloc = f"{ascii_host}{port}"
+    path = quote(parts.path, safe="/:@!$&'()*+,;=-._~%")
+    query = quote(parts.query, safe="=&/:@!$'()*+,;?-._~%")
+    fragment = quote(parts.fragment, safe="/:@!$&'()*+,;=?-._~%")
+    return urlunsplit((parts.scheme, netloc, path, query, fragment))
+
+
 def fetch(url: str, timeout: int = 30) -> tuple[bytes, str]:
     headers = {"User-Agent": USER_AGENT, "Accept-Encoding": "gzip, deflate"}
-    with urlopen(Request(url, headers=headers), timeout=timeout) as response:
+    with urlopen(Request(_ascii_url(url), headers=headers), timeout=timeout) as response:
         kind = response.headers.get("Content-Type", "")
         encoding = response.headers.get("Content-Encoding", "")
         _FINAL_URLS[url] = response.geturl() or url
@@ -531,11 +549,11 @@ class PageRenderer:
             if key:
                 headers["Authorization"] = f"Bearer {key}"
             try:
-                with urlopen(Request(JINA_READER + url, headers=headers), timeout=90) as response:
+                with urlopen(Request(JINA_READER + _ascii_url(url), headers=headers), timeout=90) as response:
                     data = response.read(5 * 1024 * 1024)
                 self._last_jina = time.time()
                 return data, url
-            except (HTTPError, URLError, OSError, TimeoutError) as exc:
+            except (HTTPError, URLError, OSError, TimeoutError, UnicodeError, ValueError) as exc:
                 self._last_jina = time.time()
                 self._jina_failures += 1
                 if self._jina_failures >= 3:
