@@ -793,6 +793,8 @@
         <a href="https://github.com/anaisyli/batch-kb" target="_blank" rel="noopener">batch-kb</a>
         <span>·</span>
         <a href="https://github.com/anaisyli/customer-confirmation-webpage" target="_blank" rel="noopener">customer-confirmation-webpage</a>
+        <span>·</span>
+        <a href="https://github.com/anaisyli/enrich-external-knowledge" target="_blank" rel="noopener">enrich-external-knowledge</a>
       </div>
     </div>
   </header>
@@ -819,6 +821,7 @@
         <li><a href="#skill-4-share" class="toc-sub">3.4 共享盘分工与修链接</a></li>
         <li><a href="#batch-kb">批量通道 · batch-kb（多项目）</a></li>
         <li><a href="#skill-5">4 · 离线决策网页（阶段 4）</a></li>
+        <li><a href="#enrich-external">可选 · 统一补外部知识（话题库）</a></li>
         <li><a href="#writing">5 · 接入写作与日常写作</a></li>
         <li><a href="#restore">6 · 降AI还原与知识复核</a></li>
         <li><a href="#redlines">四、协作注意事项与红线</a></li>
@@ -924,7 +927,8 @@
           <div class="flow-back-note">
             🔁 步骤 4 回传客户 <code>JSON / CSV</code> 后使用 <code>--from guard</code> 回到步骤 3 刷新正式知识库；<br />
             📧 <strong>业务员带回的邮箱初筛包</strong>：直接放进客户 <code>原始资料\</code> 文件夹里（文件夹或 <code>.zip</code> 都行），程序会自动识别隔离并合并进知识库；<br />
-            ⚡ <strong>多项目批量通道</strong>：手头有 <strong>≥ 3 个项目</strong>需要批量建库时，直接从第 2 步之后改走 <a href="#batch-kb"><strong>batch-kb 批量建库通道</strong></a>（原位轻量初筛 + 批量建库，离线勾选一次后达标库自动发布到共享盘 <code>知识库\&lt;分组&gt;\</code>）。
+            ⚡ <strong>多项目批量通道</strong>：手头有 <strong>≥ 3 个项目</strong>需要批量建库时，直接从第 2 步之后改走 <a href="#batch-kb"><strong>batch-kb 批量建库通道</strong></a>（原位轻量初筛 + 批量建库，离线勾选一次后达标库自动发布到共享盘 <code>知识库\&lt;分组&gt;\</code>）；<br />
+            🌐 <strong>统一补外部知识（可选）</strong>：建库发布后、批量写作前，可由专员用 <a href="#enrich-external"><strong>enrich-external-knowledge</strong></a> 按优化师给的话题库（或客户产品线）统一补一轮行业公共知识；内容运营只写文章不用装它。
           </div>
         </div>
 
@@ -983,6 +987,14 @@
                 <td><a href="https://github.com/anaisyli/customer-confirmation-webpage" target="_blank" rel="noopener">查看仓库</a></td>
               </tr>
               <tr>
+                <td><strong>可选 · 统一补外部知识</strong></td>
+                <td><code>enrich-external-knowledge</code></td>
+                <td><strong>知识库专员</strong>（运行调研）<br /><strong>优化师</strong>（提供话题库/竞品，写文章不用装）</td>
+                <td>建库后、批量写作前，自动识别优化师给的话题库/关键词表（含 Excel 底色与审核意见），按专题（无表时按产品线）调用 <code>compile</code> 统一补一轮行业公共知识</td>
+                <td><code>03_运营策划/运营输入.jsonl</code> + 知识库 <code>20_外部公共知识/</code> &amp; <code>50_外部调研证据/</code></td>
+                <td><a href="https://github.com/anaisyli/enrich-external-knowledge" target="_blank" rel="noopener">查看仓库</a></td>
+              </tr>
+              <tr>
                 <td><strong>5. 写作应用</strong></td>
                 <td>任意写作 Skill（接入 <code>writer-guide.md</code>）</td>
                 <td><strong>优化师</strong></td>
@@ -1022,7 +1034,7 @@
           <button type="button" class="btn-ghost" id="resetChecklistBtn">重置勾选</button>
         </div>
         <ul class="checklist" id="checklistItems">
-          <li><label><input type="checkbox" data-check="env1" /><span><strong>0.1 装齐 Skill</strong>：发下面 1 句 Prompt 给 AI，一口气把 6 个 Skill（或批量 2 件套）装齐并对齐到最新</span></label></li>
+          <li><label><input type="checkbox" data-check="env1" /><span><strong>0.1 装齐 Skill</strong>：发下面 1 句 Prompt 给 AI，一口气把 7 个 Skill（或批量 2 件套）装齐并对齐到最新</span></label></li>
           <li><label><input type="checkbox" data-check="env2" /><span><strong>0.2 一键装环境 + 绑免费 MinerU</strong>：跑一遍本机一键脚本装软件并绑定免费 MinerU Token（按图操作 1 分钟搞定）</span></label></li>
           <li><label><input type="checkbox" data-check="env3" /><span><strong>0.3 完全退出并重启</strong> Codex / Claude Code（Mac 用 <code>Cmd+Q</code> 彻底退出再开）</span></label></li>
         </ul>
@@ -1031,32 +1043,34 @@
         <p>新电脑首次配置、或者我通知群里所有 Skill 有大更新时，复制下面任意一段 Prompt 发给 Codex / Claude Code / WorkBuddy 即可（只想装或更其中几个，把列表里不需要的删掉）：</p>
         <div class="tab-group">
           <div class="tabs">
-            <button type="button" class="tab-btn active" data-tab="install-all">方式 A：一口气装 / 更全套 6 个 Skill</button>
+            <button type="button" class="tab-btn active" data-tab="install-all">方式 A：一口气装 / 更全套 7 个 Skill</button>
             <button type="button" class="tab-btn" data-tab="install-batch">方式 B：只装 / 更「批量建库 2 件套」</button>
           </div>
           <div class="tab-panel active" id="install-all">
             <div class="prompt-box">
-              <div class="prompt-bar"><span>Prompt · 一口气安装或更新全套 6 个 Skill</span><button type="button" class="copy-btn">复制</button></div>
-              <pre data-template="帮我一口气安装或更新下面这 6 个企业知识库相关 Skill 到我的本地 skills 目录（只做安装和更新，先不要执行任何建库或写作任务）：
+              <div class="prompt-bar"><span>Prompt · 一口气安装或更新全套 7 个 Skill（第 7 个仅建库专员选装）</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="帮我一口气安装或更新下面这 7 个企业知识库相关 Skill 到我的本地 skills 目录（只做安装和更新，先不要执行任何建库或写作任务）：
 1. https://github.com/anaisyli/generate-enterprise-knowledge-checklist
 2. https://github.com/anaisyli/audit-enterprise-knowledge
 3. https://github.com/anaisyli/compile-enterprise-knowledge
 4. https://github.com/anaisyli/batch-kb
 5. https://github.com/anaisyli/customer-confirmation-webpage
 6. https://github.com/anaisyli/restore-humanized-article
+7. https://github.com/anaisyli/enrich-external-knowledge
 
 请逐个检查：
 - 本机还没安装的：直接克隆/下载到 skills 目录；
 - 已安装且是 git 仓库的：运行 git pull --ff-only 更新；
 - 已安装但不是 git 仓库的：从对应 GitHub 仓库拉取最新版覆盖更新。
 - 克隆或 git pull 连不上 GitHub 时：不要直接判定离线，先申请沙盒外/联网权限重试一次（我会批准；本机开了代理软件就让 git 带上 Windows 系统代理）。
-完成后给我列一张简表，汇报每个 Skill 是“新装 / 已更新 / 已是最新 / 失败原因”。">帮我一口气安装或更新下面这 6 个企业知识库相关 Skill 到我的本地 skills 目录（只做安装和更新，先不要执行任何建库或写作任务）：
+完成后给我列一张简表，汇报每个 Skill 是“新装 / 已更新 / 已是最新 / 失败原因”。">帮我一口气安装或更新下面这 7 个企业知识库相关 Skill 到我的本地 skills 目录（只做安装和更新，先不要执行任何建库或写作任务）：
 1. https://github.com/anaisyli/generate-enterprise-knowledge-checklist
 2. https://github.com/anaisyli/audit-enterprise-knowledge
 3. https://github.com/anaisyli/compile-enterprise-knowledge
 4. https://github.com/anaisyli/batch-kb
 5. https://github.com/anaisyli/customer-confirmation-webpage
 6. https://github.com/anaisyli/restore-humanized-article
+7. https://github.com/anaisyli/enrich-external-knowledge
 
 请逐个检查：
 - 本机还没安装的：直接克隆/下载到 skills 目录；
@@ -1681,9 +1695,9 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
                 <td><div class="prompt-cell"><pre class="inline-tpl" data-template="给 &lt;知识库路径&gt; 登记一个待客户核实数值：&lt;页名&gt; &lt;小板块&gt; &lt;行&gt; 的 &lt;数值&gt; 疑似有误，立刻加写作护栏并进待汇总 CUS。">给 &lt;知识库路径&gt; 登记一个待客户核实数值：&lt;页名&gt; &lt;小板块&gt; &lt;行&gt; 的 &lt;数值&gt; 疑似有误，立刻加写作护栏并进待汇总 CUS。</pre><button type="button" class="copy-btn inline">复制</button></div></td>
               </tr>
               <tr>
-                <td><strong>按缺口做外部调研 / 抽检</strong></td>
+                <td><strong>统一补外部知识 / 外部页抽检</strong></td>
                 <td>
-                  <div class="prompt-cell"><pre class="inline-tpl" data-template="按 &lt;知识库路径&gt; 的缺口做外部调研，先给我看建议清单，我勾选后再查。">按 &lt;知识库路径&gt; 的缺口做外部调研，先给我看建议清单，我勾选后再查。</pre><button type="button" class="copy-btn inline">复制</button></div>
+                  <div class="prompt-cell"><pre class="inline-tpl" data-template="用 enrich-external-knowledge 给 &lt;知识库路径&gt; 统一补一轮外部知识：先识别运营资料，再出题，把 plan.md 给我看。">用 enrich-external-knowledge 给 &lt;知识库路径&gt; 统一补一轮外部知识：先识别运营资料，再出题，把 plan.md 给我看。</pre><button type="button" class="copy-btn inline">复制</button></div>
                   <div class="prompt-cell" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border)"><pre class="inline-tpl" data-template="列出 &lt;知识库路径&gt; 待抽检和过期的外部公共知识。">列出 &lt;知识库路径&gt; 待抽检和过期的外部公共知识。</pre><button type="button" class="copy-btn inline">复制</button></div>
                 </td>
               </tr>
@@ -1964,6 +1978,81 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
         </div>
       </section>
 
+      <!-- Optional Step: Enrich External Knowledge -->
+      <section class="card" id="enrich-external">
+        <div class="step-header">
+          <span class="step-num teal">可选环节 · 建库后 / 写作前</span>
+          <h2>统一补外部知识（按优化师话题库或客户产品线批量打底）</h2>
+        </div>
+
+        <p>
+          <strong>使用 Skill：</strong><code>enrich-external-knowledge</code>
+          （<a href="https://github.com/anaisyli/enrich-external-knowledge" target="_blank" rel="noopener">GitHub 仓库</a>，依赖 <code>compile-enterprise-knowledge</code> 的 <code>research.py</code>，两边共用同一套权威来源校验规则）
+        </p>
+
+        <div class="callout info">
+          <strong>什么时候用它？和写作时的外部调研有什么区别？</strong><br />
+          • <strong>本 Skill（批量打底）</strong>：建库初版发布后、批量写文章前使用（尤其是客户资料较少或已有话题库/关键词表的项目），由<strong>知识库专员</strong>按优化师的话题库（无表时按客户产品线）一次补 1 轮（最多 20 题）行业公共知识底座。<br />
+          • <strong>写作时自动补缺（日常单篇）</strong>：写单篇文章时缺哪一节仍由 <code>compile</code> 自动补（每篇最多 2 个），<strong>只写文章的优化师不需要安装本 Skill</strong>。
+        </div>
+
+        <h3>1. 优化师只需做什么？（交两样原件，不整理）</h3>
+        <ul>
+          <li><strong>固定交两样</strong>：① 手上现成的<strong>话题库 / 关键词表</strong>（xlsx、csv、txt、Word、截图、微信几句话都行，原样给、不用整理；表里有颜色或标记顺手说一句意思）；② <strong>主要竞品的名称或网站</strong>（仅用于排除竞品来源，不会删客户正文）。主推产品线、目标市场、已发文章清单有就顺手给，没有也不影响。</li>
+          <li><strong>存放位置（严禁放进 <code>原始资料\</code>）</strong>：放到同盘 <code>SEO-Runs\&lt;项目&gt;\03_运营策划\原件\&lt;收到日期&gt;\</code>（如 <code>2026-12-24\话题库.xlsx</code>；新版本另建日期子文件夹，不覆写旧版）。初筛建库时程序已自动在 <code>02_初筛记录\</code> 同级建好该空目录；已混在原始资料里的运营表也不用挪，脚本会自动从初筛清单捞出。</li>
+        </ul>
+        <div class="prompt-box light-quote">
+          <div class="prompt-bar"><span>专员向优化师收集运营资料的参考话术</span><button type="button" class="copy-btn">复制</button></div>
+          <pre data-template="这个客户的知识库要统一补一轮行业知识。如方便，请把手上现成的两样发我：① 想写的话题或关键词（原表就行，不用整理）；② 主要竞品的名字或网站。表里有颜色或标记的，顺手说一句是什么意思。其他资料有就一起给，没有也没关系。">这个客户的知识库要统一补一轮行业知识。如方便，请把手上现成的两样发我：① 想写的话题或关键词（原表就行，不用整理）；② 主要竞品的名字或网站。表里有颜色或标记的，顺手说一句是什么意思。其他资料有就一起给，没有也没关系。</pre>
+        </div>
+
+        <h3>2. 专员常用 Prompt（按阶段选用，自动替换上方知识库路径）</h3>
+        <div class="tab-group">
+          <div class="tabs">
+            <button type="button" class="tab-btn active" data-tab="enrich-topics">① 有话题库：识别 + 出第 1 轮题</button>
+            <button type="button" class="tab-btn" data-tab="enrich-product">② 无运营资料：按产品线兜底</button>
+            <button type="button" class="tab-btn" data-tab="enrich-run">③ 勾完 plan.md：批量调研入库</button>
+            <button type="button" class="tab-btn" data-tab="enrich-next">④ 第 2 轮 / 新版话题库增量</button>
+            <button type="button" class="tab-btn" data-tab="enrich-status">⑤ 查状态与抽检</button>
+          </div>
+
+          <div class="tab-panel active" id="enrich-topics">
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 识别运营资料并导出第 1 轮 plan.md（有歧义才停下问人）</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="给 &lt;知识库路径&gt; 统一补一轮外部知识：使用 enrich-external-knowledge 读取对应的 03_运营策划 资料（先检查 enrich-external-knowledge 与 compile-enterprise-knowledge 是否最新），完成识别与去重聚类后出第 1 轮调研题，导入知识库生成 plan.md 给我看。只有遇到未说明的颜色、分类拿不准或疑似客户知识需要退回建库时才停下问我。">给 &lt;知识库路径&gt; 统一补一轮外部知识：使用 enrich-external-knowledge 读取对应的 03_运营策划 资料（先检查 enrich-external-knowledge 与 compile-enterprise-knowledge 是否最新），完成识别与去重聚类后出第 1 轮调研题，导入知识库生成 plan.md 给我看。只有遇到未说明的颜色、分类拿不准或疑似客户知识需要退回建库时才停下问我。</pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="enrich-product">
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 无运营资料时按客户产品线出题</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="&lt;知识库路径&gt; 暂时没有运营资料，使用 enrich-external-knowledge 按客户现有产品线出一轮行业公共知识调研题，导入知识库生成 plan.md 给我勾选。">&lt;知识库路径&gt; 暂时没有运营资料，使用 enrich-external-knowledge 按客户现有产品线出一轮行业公共知识调研题，导入知识库生成 plan.md 给我勾选。</pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="enrich-run">
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 勾选 plan.md 后执行批量调研并入库</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="&lt;知识库路径&gt; 的 plan.md 我已经勾好了（“要调研”列已写“是”），请按勾选的题运行 approve，严格按权威来源规则完成调研并 collect 入库到 20_外部公共知识，最后汇报本轮入库页数、提醒项和失败项。">&lt;知识库路径&gt; 的 plan.md 我已经勾好了（“要调研”列已写“是”），请按勾选的题运行 approve，严格按权威来源规则完成调研并 collect 入库到 20_外部公共知识，最后汇报本轮入库页数、提醒项和失败项。</pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="enrich-next">
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 跑下一轮 / 收到新版话题库只补新增题</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="&lt;知识库路径&gt; 第 1 轮外部调研已完成（或优化师发来了新版话题库已放入 03_运营策划\原件\ 新的日期文件夹），请用 enrich-external-knowledge 重新识别并只给未调研的新增题出下一轮 plan.md 给我看。">&lt;知识库路径&gt; 第 1 轮外部调研已完成（或优化师发来了新版话题库已放入 03_运营策划\原件\ 新的日期文件夹），请用 enrich-external-knowledge 重新识别并只给未调研的新增题出下一轮 plan.md 给我看。</pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="enrich-status">
+            <div class="prompt-box">
+              <div class="prompt-bar"><span>Prompt · 查看外部知识状态、抽检并标记有效</span><button type="button" class="copy-btn">复制</button></div>
+              <pre data-template="查看 &lt;知识库路径&gt; 的外部公共知识状态（research.py status），列出待抽检和过期的页面清单。">查看 &lt;知识库路径&gt; 的外部公共知识状态（research.py status），列出待抽检和过期的页面清单。</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- Section 3: Writing -->
       <section class="card" id="writing">
         <div class="step-header">
@@ -2149,7 +2238,8 @@ K:\知识库\&lt;分组&gt;\P-xxx_&lt;公司&gt;知识库\ ← 最终 Obsidian �
           <li><strong>6. 写作 Skill 接入与写作（第 5 步）</strong>：每个写作 Skill 只需接入一次（指向 <code>writer-guide.md</code>）；接入后先试写 2 篇测试并微调自家写作 Skill 提示词，若需优化知识库调用逻辑随时反馈知识库专员统一修改；过程文件落盘在 <code>04_文章任务/10_写作记录/</code>，不要混进最终文章交付包。</li>
           <li><strong>7. 降AI文章还原与定稿（第 6 步）</strong>：文章经 Phrasly 等工具降AI 后，<strong>务必先用 <code>restore-humanized-article</code> 还原结构与复核知识点再交付</strong>；默认通过质量闸门后即直接定稿收尾（若交付前在 Word 里又手改过，用最终 DOCX 再收尾一次），不要手动挪走记录外层的 <code>引用表.md / 引用追溯.md</code>。</li>
           <li><strong>8. 批量建库通道（<code>batch-kb</code>）</strong>：手头有 ≥ 3 个项目再开批量；原始资料推荐集中放在共享盘 <code>原始资料\</code> 下，初始化最少只填原始资料路径（外加可选分组名），程序会自动沿用或新建同盘的 <code>SEO-Runs\&lt;项目&gt;\02_初筛记录\</code>、<code>SEO-Runs\_批量建库记录\</code> 与 <code>知识库\&lt;分组&gt;\</code>，达标库自动发布并清理本机临时文件；不要在公开文档或模板中硬编码真实项目名或内部服务器地址。</li>
-          <li><strong>9. 何时找知识库专员</strong>：遇到环境/沙盒报错（如 LibreOffice 被拦截）、画册/复杂表格怎么调都解析不好、复杂大项目需要专员兜底建库或质量抽检、或者需要统一调整 Skill / <code>writer-guide.md</code> 逻辑时，随时联系知识库专员。</li>
+          <li><strong>9. 运营策划资料与统一补外部知识（<code>enrich-external-knowledge</code>）</strong>：优化师提供的话题库、关键词表、竞品表一律放进 <code>SEO-Runs\&lt;项目&gt;\03_运营策划\原件\&lt;日期&gt;\</code>，<strong>严禁放进 <code>原始资料\</code>（会被初筛扫成 <code>seo_ops</code>）或知识库正文目录</strong>；竞品仅写入外部调研排除名单（<code>research-exclusions.json</code>），绝不自动写进 <code>kb-config.json</code> 的 <code>deny_terms</code>；外部公共知识只作行业背景和论据，不代表客户自身能力或认证。</li>
+          <li><strong>10. 何时找知识库专员</strong>：遇到环境/沙盒报错（如 LibreOffice 被拦截）、画册/复杂表格怎么调都解析不好、复杂大项目需要专员兜底建库或质量抽检、或者需要统一调整 Skill / <code>writer-guide.md</code> 逻辑时，随时联系知识库专员。</li>
         </ul>
       </section>
 
