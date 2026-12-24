@@ -75,6 +75,13 @@ def external_summary(vault: Path | None) -> dict[str, Any] | None:
     return research_status(vault)
 
 
+def external_block(vault: Path) -> list[str]:
+    """The coverage page's “外部公共知识已补” block (research.py owns it); empty when there is nothing external."""
+    from research import coverage_block
+    block = coverage_block(vault)
+    return ["", *block] if block else []
+
+
 def gather(run: Path, vault: Path | None) -> dict[str, Any]:
     build = run / BUILD_DIRECTORY
     docs = {d["doc_id"]: d for d in load_jsonl(build / "docs.jsonl")}
@@ -186,8 +193,8 @@ def overview(state: dict[str, Any]) -> list[str]:
                   "- 写作目录（每页的别名和小板块）：[[01_工作台/写作目录|写作目录]]；取资料用 `kb_lookup.py pack`。"])
     external = state.get("external")
     if external:
-        lines.append(f"- 外部公共知识：{external['pages']} 页，待抽检 {len(external['to_spot_check'])} 页，"
-                     f"过了复查日期 {len(external['overdue'])} 页；待调研缺口 {external['todo']} 个（`research.py status`）。")
+        from research import overview_line
+        lines.append(overview_line(external))
 
     lines.extend(["", "## 来源层：净化后的原文", "", "位置：`02_源资料/10_净化原文`。原文只删不改，每份开头有来源卡片。", ""])
     folders = Counter(docs[d]["folder"].split("/")[0] for d in published)
@@ -789,6 +796,12 @@ def render_vault_monthly(vstate: dict[str, Any]) -> str:
         lines.append("- 待抽检：" + "、".join(f"[[{Path(p['page']).stem}|{p['title']}]]" for p in ext["to_spot_check"]))
     if ext["overdue"]:
         lines.append("- 已过复查日期：" + "、".join(f"[[{Path(p['page']).stem}|{p['title']}]]（{p['review_due']}）" for p in ext["overdue"]))
+    if ext.get("by_origin"):
+        from research import ORIGIN_LABEL
+        lines.append("- 来源：" + "、".join(f"{ORIGIN_LABEL.get(o, o)} {n} 页" for o, n in ext["by_origin"].items()))
+    if ext.get("recheck"):
+        lines.append(f"- 摘录太短或来源不够、建议按新规则重查（{len(ext['recheck'])} 页）：" + "、".join(
+            f"[[{Path(p['page']).stem}|{p['title']}]]" for p in ext["recheck"][:10]) + ("等" if len(ext["recheck"]) > 10 else ""))
 
     links = vstate["links"]
     web_note = (f"{vstate['website_pages']} 页，最早抓取 {vstate['website_oldest']}"
@@ -1017,7 +1030,7 @@ def main() -> int:
                  if p.is_file() and "60_版本归档" not in p.parts and "70_构建状态" not in p.parts}
         links = Links(files, obsidian_prefix(vault))
         pages = {OVERVIEW: links.rewrite("\n".join(page) + "\n"),
-                 COVERAGE: links.rewrite("\n".join(coverage(state, run)) + "\n")}
+                 COVERAGE: links.rewrite("\n".join([*coverage(state, run), *external_block(vault)]) + "\n")}
         receipt_path = vault / RECEIPT
         receipt = read(receipt_path, {})
         for key in pages:

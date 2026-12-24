@@ -249,6 +249,13 @@ def _refresh_light_coverage_report(vault: Path, audits: list[page_audit.PageAudi
         "",
         *module_blocks,
     ]
+    try:  # what external research added, next to (never instead of) the client's own state
+        from research import coverage_block
+        block = coverage_block(vault)
+    except Exception:  # noqa: BLE001
+        block = []
+    if block:
+        lines = [*lines, "", *block]
     cov_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
     return status_counts
 

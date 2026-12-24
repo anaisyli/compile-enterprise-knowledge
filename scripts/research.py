@@ -654,8 +654,18 @@ def collect(vault: Path, rules: dict[str, Any]) -> dict[str, Any]:
     if done:
         index = build_index(vault)["chunks"]
         write_catalog(vault)
+    pages_refreshed = safe_refresh(vault) if done or not_found else {}
     return {"done": done, "not_found": not_found, "failed": failed, "warnings": warned, "todo_left": len(todo), "index_chunks": index,
+            "status_pages": pages_refreshed,
             "next": "改好 failed 里列出的问题再运行 collect" if failed else "完成；写作时用 kb_lookup.py pack 取用"}
+
+
+def safe_refresh(vault: Path) -> dict[str, str]:
+    """The overview and coverage refresh is a courtesy: research itself never fails because of it."""
+    try:
+        return refresh_status_pages(vault)
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"总览 / 缺口页没刷新：{exc}"}
 
 
 def external_pages(vault: Path) -> list[dict[str, Any]]:
@@ -663,21 +673,207 @@ def external_pages(vault: Path) -> list[dict[str, Any]]:
     for path in sorted((vault / PAGES).rglob("*.md")) if (vault / PAGES).is_dir() else []:
         fields = parse_frontmatter(path.read_text(encoding="utf-8"))
         if fields.get("origin") == "external":
+            notes = fields.get("check_notes") or []
+            if isinstance(notes, str):
+                try:
+                    notes = json.loads(notes)
+                except ValueError:
+                    notes = [notes]
             found.append({"page": path.relative_to(vault).as_posix(), "title": fields.get("title", path.stem),
-                          "status": fields.get("status", ""), "review_due": fields.get("review_due", "")})
+                          "status": fields.get("status", ""), "review_due": fields.get("review_due", ""),
+                          "gap_key": fields.get("gap_key", ""), "check_notes": list(notes)})
     return found
 
 
-def status(vault: Path) -> dict[str, Any]:
+ORIGIN_OF = {"OL": "outline", "GAP": "gaps", "TOP": "topics", "PL": "product_lines"}
+ORIGIN_LABEL = {"outline": "按文章", "gaps": "按缺口", "topics": "按话题库", "product_lines": "按产品线"}
+CONCENTRATED = {"topics", "product_lines"}  # a whole round on purpose, as opposed to a section here and there for an article
+PAGE_OWN_HEADINGS = {"一句话说明", "需核实", "来源"}
+BLOCK_START, BLOCK_END = "<!-- external-research:start -->", "<!-- external-research:end -->"
+DATE_FOLDER = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def origin_of(gap_key: str) -> str:
+    return ORIGIN_OF.get(str(gap_key).split("-", 1)[0], "outline")
+
+
+def evidence_warnings(vault: Path, gap_key: str, rules: dict[str, Any]) -> list[str]:
+    """The new excerpt rules applied to a page already in the vault, from its evidence files (read only)."""
+    folder = vault / EVIDENCE / safe_name(gap_key)
+    sources = []
+    for path in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        fields = parse_frontmatter(text)
+        excerpts = [part.strip() for part in re.split(r"(?m)^## 摘录 \d+\s*$", text)[1:]]
+        sources.append({"id": path.stem[-8:], "publisher_type": fields.get("publisher_type", ""), "excerpts": excerpts})
+    return soft_warnings({"sources": sources}, rules) if sources else ["找不到证据文件"]
+
+
+def page_sections(path: Path) -> list[str]:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return [h.strip() for h in re.findall(r"(?m)^## (.+)$", text) if h.strip() not in PAGE_OWN_HEADINGS]
+
+
+def status(vault: Path, rules: dict[str, Any] | None = None) -> dict[str, Any]:
     state = state_of(vault)
     pages = external_pages(vault)
+    rules = rules or load_rules(vault)
     today = date.today().isoformat()
     counts: dict[str, int] = {}
     for gap in state["gaps"].values():
         counts[gap.get("status", "")] = counts.get(gap.get("status", ""), 0) + 1
-    return {"gaps": counts, "todo": len(todo_of(vault)), "pages": len(pages),
+    by_origin: dict[str, int] = {}
+    recheck = []
+    for page in pages:
+        if page["status"] == "已失效":
+            continue
+        origin = origin_of(page["gap_key"])
+        by_origin[origin] = by_origin.get(origin, 0) + 1
+        notes = page["check_notes"] or evidence_warnings(vault, page["gap_key"], rules)
+        if notes:
+            recheck.append({"page": page["page"], "title": page["title"], "notes": notes})
+    plan = read(vault / STATE / "plan.json", {})
+    waiting = {t["gap_key"] for t in todo_of(vault)}
+    done = {k for k, g in state["gaps"].items() if g.get("status") in {"done", "todo", "not_found"}}
+    untick = [i for i in plan.get("items", []) if not i.get("approve") and i["gap_key"] not in waiting and i["gap_key"] not in done]
+    imports = {o: {k: v for k, v in info.items() if k in {"batch", "round", "rounds", "later", "at"}}
+               for o, info in (plan.get("imports") or {}).items()}
+    return {"gaps": counts, "todo": len(waiting), "pages": len(pages), "by_origin": by_origin,
+            "concentrated": sum(by_origin.get(o, 0) for o in CONCENTRATED),
+            "batches": sorted({g["batch"] for g in state["gaps"].values() if g.get("batch")}),
+            "plan_waiting": len(untick), "imports": imports, "recheck": recheck,
             "to_spot_check": [p for p in pages if p["status"] == "待抽检"],
             "overdue": [p for p in pages if p["review_due"] and p["review_due"] < today and p["status"] != "已失效"]}
+
+
+def overview_line(ext: dict[str, Any] | None) -> str:
+    """The one line about external research in 00_知识库总览, shared by kb_status and collect."""
+    ext = ext or {}
+    origins = "、".join(f"{ORIGIN_LABEL[o]} {n}" for o, n in (ext.get("by_origin") or {}).items() if n)
+    return (f"- 外部公共知识：{ext.get('pages', 0)} 页{'（' + origins + '）' if origins else ''}，"
+            f"待抽检 {len(ext.get('to_spot_check') or [])} 页，过了复查日期 {len(ext.get('overdue') or [])} 页，"
+            f"建议按新摘录规则重查 {len(ext.get('recheck') or [])} 页；待勾选 {ext.get('plan_waiting', 0)} 题，"
+            f"待调研 {ext.get('todo', 0)} 题（`research.py status`）。")
+
+
+def coverage_block(vault: Path) -> list[str]:
+    """What 20_外部公共知识 adds to each coverage sub-section. Shown next to the client's own state, never changing it:
+    a sub-section the client gave nothing for stays 缺 even when public knowledge is there."""
+    rows = []
+    for path in sorted((vault / PAGES).rglob("*.md")) if (vault / PAGES).is_dir() else []:
+        fields = parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
+        if fields.get("origin") != "external" or fields.get("status") == "已失效":
+            continue
+        module = str(fields.get("module", "")).split("/")[-1] or path.parent.name
+        for section in page_sections(path) or ["（未分小板块）"]:
+            rows.append((module, section, path.stem, ORIGIN_LABEL[origin_of(fields.get("gap_key", ""))], fields.get("status", "")))
+    if not rows:
+        return []
+    grouped: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+    for module, section, stem, origin, page_status in rows:
+        grouped.setdefault((module, section), []).append((stem, origin, page_status))
+    lines = [BLOCK_START, "## 外部公共知识已补", "",
+             "外部调研补进来的行业公共知识，按页面里的小板块列出。只作补充：上面各小板块的状态只看客户自己的资料，"
+             "“缺”“待整理”不会因为这里有外部页而改变；写作时先用客户原文，外部页作背景和论据。", "",
+             "| 模块 | 小板块 | 外部页 | 来源 | 状态 |", "| --- | --- | --- | --- | --- |"]
+    for (module, section), pages in sorted(grouped.items()):
+        lines.append(f"| {module} | {section} | {'、'.join(f'[[{s}]]' for s, _, _ in pages)} | "
+                     f"{'、'.join(sorted({o for _, o, _ in pages}))} | {'、'.join(sorted({st for _, _, st in pages}))} |")
+    return [*lines, BLOCK_END]
+
+
+def refresh_status_pages(vault: Path) -> dict[str, str]:
+    """After collect / mark: the overview's external line and the coverage page's external block, nothing else.
+    A page someone edited by hand (hash differs from the publish receipt) is left alone."""
+    from kb_status import COVERAGE as COVERAGE_PAGE, OVERVIEW
+    from publish_vault import normalized_hash
+    from refresh_navigation import RECEIPT as PUBLISH_RECEIPT
+    receipt = read(vault / PUBLISH_RECEIPT, {})
+    result = {}
+    line = overview_line(status(vault))
+    block = coverage_block(vault)
+    for key in (OVERVIEW, COVERAGE_PAGE):
+        path = vault / key
+        if not path.is_file():
+            continue
+        digest = (receipt.get("files") or {}).get(key.as_posix())
+        if digest and normalized_hash(path) != digest:
+            result[key.as_posix()] = "有人改过，没有更新"
+            continue
+        text = path.read_text(encoding="utf-8")
+        if key == OVERVIEW:
+            if re.search(r"(?m)^- 外部公共知识：.*$", text):
+                new = re.sub(r"(?m)^- 外部公共知识：.*$", lambda _: line, text, count=1)
+            else:
+                new = re.sub(r"(?m)^(- 写作目录.*)$", lambda m: m.group(1) + "\n" + line, text, count=1)
+        else:
+            body = re.sub(re.escape(BLOCK_START) + r".*?" + re.escape(BLOCK_END) + r"\n?", "", text, flags=re.S).rstrip()
+            new = body + ("\n\n" + "\n".join(block) if block else "") + "\n"
+        if new != text:
+            write_text(path, new)
+            if digest:
+                receipt["files"][key.as_posix()] = normalized_hash(path)
+            result[key.as_posix()] = "已更新"
+    if receipt and any(v == "已更新" for v in result.values()):
+        write_json(vault / PUBLISH_RECEIPT, receipt)
+    return result
+
+
+def ops_dirs_of(vault: Path) -> list[Path]:
+    """SEO-Runs/<项目>/03_运营策划 next to every 02_初筛记录 this vault was built from (read only)."""
+    config = read(vault / STATE.parent / "kb-config.json", {}) or {}
+    found = []
+    for key in ((config.get("stage_authorization") or {}).get("packages") or {}):
+        path = Path(key)
+        if path.name.startswith("02_初筛记录"):
+            found.append(path.parent / "03_运营策划")
+    return found
+
+
+def board(vault: Path, ops_dirs: list[Path] | None = None, rules: dict[str, Any] | None = None) -> dict[str, Any]:
+    """One compact record for the governance dashboard: where this vault stands on external research, and what next."""
+    rules = rules or load_rules(vault)
+    ext = status(vault, rules)
+    batches: list[str] = []
+    files = 0
+    for ops in ops_dirs if ops_dirs is not None else ops_dirs_of(vault):
+        originals = ops / "原件"
+        if originals.is_dir():
+            for child in originals.iterdir():
+                if child.is_dir() and DATE_FOLDER.match(child.name):
+                    count = sum(1 for p in child.rglob("*") if p.is_file())
+                    if count:
+                        batches.append(child.name)
+                        files += count
+    client_modules, public = set(rules.get("client_modules", [])), set(rules.get("public_sections", []))
+    public_gaps = sum(1 for row in coverage_gaps(vault) if row["module"] not in client_modules and row["section"] in public
+                      and not asks_client(row["hint"], rules))
+    latest = max(batches) if batches else ""
+    used = ext["batches"] + [b for info in ext["imports"].values() for b in str(info.get("batch", "")).split("、") if b]
+    if ext["overdue"]:
+        stage = "要复查"
+    elif ext["plan_waiting"]:
+        stage = "待勾选"
+    elif ext["todo"]:
+        stage = "调研中"
+    elif ext["to_spot_check"]:
+        stage = "待抽检"
+    elif latest and ext["concentrated"] and latest > max(used, default=""):
+        stage = "有新资料"
+    elif not ext["concentrated"] and latest:
+        stage = "可以做·话题库"
+    elif not ext["concentrated"] and public_gaps:
+        stage = "可以做·产品线"
+    else:
+        stage = "已做" if ext["concentrated"] else "—"
+    rounds = next((f"第 {i.get('round', 1)}/{i.get('rounds', 1)} 轮" for o, i in ext["imports"].items() if o in CONCENTRATED), "")
+    return {"stage": stage, "pages": ext["pages"], "by_origin": ext["by_origin"], "concentrated": ext["concentrated"],
+            "to_spot_check": len(ext["to_spot_check"]), "overdue": len(ext["overdue"]), "recheck": len(ext["recheck"]),
+            "plan_waiting": ext["plan_waiting"], "todo": ext["todo"], "rounds": rounds, "public_gaps": public_gaps,
+            "ops_latest": latest, "ops_files": files,
+            # No concentrated round yet but something to do it from: ops materials, or public gaps for product lines.
+            "eligible": "" if ext["concentrated"] or ext["todo"] or ext["plan_waiting"] else
+                        ("话题库" if latest else "产品线" if public_gaps else "")}
 
 
 def mark(vault: Path, page: str, new_status: str) -> dict[str, Any]:
@@ -709,7 +905,7 @@ def mark(vault: Path, page: str, new_status: str) -> dict[str, Any]:
             save_state(vault, state)
     build_index(vault)
     write_catalog(vault)
-    return {"page": matches[0]["page"], "status": new_status}
+    return {"page": matches[0]["page"], "status": new_status, "status_pages": safe_refresh(vault)}
 
 
 def main() -> int:
