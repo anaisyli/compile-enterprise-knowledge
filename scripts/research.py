@@ -66,7 +66,7 @@ EXCERPT_MAX = 1500
 FOLDERS = {key: value.split("/")[0] for key, value in MODULES.items()}
 README = """# 外部调研：怎么做
 
-`todo.jsonl` 里一行一个缺口。逐个调研，结果写进本目录的 `answer-<任意名字>.jsonl`（一行一个缺口），再运行
+`todo.jsonl` 里一行一个缺口；客户的产品和已有外部页在 `context.json`（只读一次）。逐个调研，结果写进本目录的 `answer-<任意名字>.jsonl`（一行一个缺口），再运行
 `research.py collect --vault <知识库>`。脚本会逐条核对，过不了的写清原因，改完再 collect。
 
 ## 只查公共知识
@@ -120,6 +120,8 @@ def todo_of(vault: Path) -> list[dict[str, Any]]:
 def save_todo(vault: Path, items: list[dict[str, Any]], rules: dict[str, Any]) -> None:
     folder = vault / STATE
     write_text(folder / "todo.jsonl", "".join(json.dumps(i, ensure_ascii=False) + "\n" for i in items))
+    # The client's field, once for the whole list (it used to ride on every to-do line: 24 lines = 18 KB to re-read).
+    write_json(folder / "context.json", context(vault))
     budget = rules["budget"]
     write_text(folder / "README.md", README.format(searches=budget["searches_per_gap"], pages=budget["pages_per_gap"],
                                                    numbers=rules.get("number_sources", 2), today=date.today().isoformat(),
@@ -294,12 +296,14 @@ def import_plan(vault: Path, rules: dict[str, Any], data: dict[str, Any]) -> dic
                       "section": raw.get("section") or raw.get("product_line") or "", "status": status_text,
                       "question": question, "approve": "", "aliases": [str(a) for a in raw.get("aliases") or []],
                       "covered_topics": [str(t) for t in raw.get("covered_topics") or []], "product_line": raw.get("product_line", ""),
-                      "priority": raw.get("priority", ""), "batch": data.get("batch", "")})
+                      "priority": raw.get("priority", ""), "batch": data.get("batch", ""), "round": data.get("round", 1)})
     if errors:
         return {"failed": {"import": errors[:20]}}
     plan = read(vault / STATE / "plan.json", {"items": []})
     keep_ticks(plan.get("items", []), items)
-    others = [i for i in plan.get("items", []) if i.get("origin", "gaps") != origin]
+    # Re-importing a round replaces that round; earlier rounds of the same origin stay listed (with their ticks).
+    this_round = data.get("round", 1)
+    others = [i for i in plan.get("items", []) if i.get("origin", "gaps") != origin or i.get("round", 1) != this_round]
     imports = {**(plan.get("imports") or {}), origin: {
         "batch": data.get("batch", ""), "summary": [str(s) for s in data.get("summary") or []], "client_only": client_only,
         "out_of_scope": data.get("out_of_scope") or [], "pending": data.get("pending") or [], "already": already,
@@ -347,14 +351,13 @@ def approve(vault: Path, rules: dict[str, Any], keys: list[str], everything: boo
     chosen = [i for i in plan["items"] if everything or i["gap_key"] in keys or ticked.get(i["gap_key"])]
     state, todo = state_of(vault), todo_of(vault)
     waiting = {t["gap_key"] for t in todo}
-    hints = context(vault)
     for item in chosen:
         question = ticked.get(item["gap_key"]) or item["question"]
         origin = item.get("origin", "gaps")
         extra = {k: item[k] for k in ("aliases", "covered_topics", "product_line", "batch") if item.get(k)}
         if item["gap_key"] not in waiting:
             todo.append(todo_item(item["gap_key"], question, origin, rules, module=item["module"], section=item["section"],
-                                  context=hints, **extra))
+                                  **extra))
         state["gaps"][item["gap_key"]] = {**state["gaps"].get(item["gap_key"], {}), "status": "todo", "question": question,
                                           "origin": origin, "planned_at": date.today().isoformat(), **extra}
     save_todo(vault, todo, rules)
@@ -367,7 +370,6 @@ def plan_from_outline(vault: Path, rules: dict[str, Any], sections: list[str], a
     state, todo = state_of(vault), todo_of(vault)
     waiting = {t["gap_key"] for t in todo}
     limit = rules["budget"]["gaps_per_article"]
-    hints = context(vault)
     result: dict[str, list[Any]] = {"client_only": [], "reused": [], "todo": [], "over_budget": [], "already": []}
     for text in sections:
         key = "OL-" + hashlib.sha256(re.sub(r"[\W_]+", "", text.casefold()).encode("utf-8")).hexdigest()[:10]
@@ -386,7 +388,7 @@ def plan_from_outline(vault: Path, rules: dict[str, Any], sections: list[str], a
         if len(result["todo"]) >= limit:
             result["over_budget"].append(text)
             continue
-        todo.append(todo_item(key, text, "outline", rules, article=article or "", module="industry", context=hints))
+        todo.append(todo_item(key, text, "outline", rules, article=article or "", module="industry"))
         state["gaps"][key] = {"status": "todo", "question": text, "origin": "outline", "article": article or "",
                               "planned_at": date.today().isoformat()}
         result["todo"].append({"section": text, "gap_key": key})

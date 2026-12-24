@@ -222,6 +222,19 @@ class ResearchTests(unittest.TestCase):
         self.assertNotIn("外部公共知识：旧", text)
         self.assertEqual(json.loads(receipt.read_text(encoding="utf-8"))["files"]["01_工作台/00_知识库总览.md"], "0" * 64)
 
+    def test_a_second_round_keeps_the_first_round_listed_and_todo_is_slim(self) -> None:
+        self.imported()
+        self.imported(round=2, rounds=2, items=[{"key": "TOP-r2", "question": "阀门扭矩的计算方法", "section": "扭矩"}])
+        keys = [i["gap_key"] for i in json.loads((self.vault / research.STATE / "plan.json").read_text(encoding="utf-8"))["items"]]
+        self.assertIn("TOP-abc", keys)
+        self.assertIn("TOP-r2", keys)
+        self.imported(round=2, rounds=2, items=[{"key": "TOP-r2b", "question": "阀门扭矩的选型余量", "section": "扭矩"}])
+        keys = [i["gap_key"] for i in json.loads((self.vault / research.STATE / "plan.json").read_text(encoding="utf-8"))["items"]]
+        self.assertEqual(sorted(k for k in keys if k.startswith("TOP-")), ["TOP-abc", "TOP-r2b"])  # round 2 replaced, round 1 kept
+        research.approve(self.vault, self.rules, [], everything=True)
+        self.assertNotIn("context", research.todo_of(self.vault)[0])
+        self.assertTrue((self.vault / research.STATE / "context.json").is_file())
+
     def test_import_plan_refuses_bad_keys(self) -> None:
         result = self.imported(items=[{"key": "GAP-x", "question": "q"}])
         self.assertIn("failed", result)
