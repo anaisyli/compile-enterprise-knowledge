@@ -796,10 +796,11 @@ def refresh_status_pages(vault: Path) -> dict[str, str]:
         path = vault / key
         if not path.is_file():
             continue
+        # Only our own line / marked block changes, the rest stays byte for byte, so a hand edit elsewhere survives.
+        # The receipt hash moves along only when it matched before: a page that already differs (light_mode rewrites
+        # the coverage page after publishing; or a person edited it) keeps its old hash and is reported as such.
         digest = (receipt.get("files") or {}).get(key.as_posix())
-        if digest and normalized_hash(path) != digest:
-            result[key.as_posix()] = "有人改过，没有更新"
-            continue
+        tracked = bool(digest) and normalized_hash(path) == digest
         text = path.read_text(encoding="utf-8")
         if key == OVERVIEW:
             if re.search(r"(?m)^- 外部公共知识：.*$", text):
@@ -811,9 +812,9 @@ def refresh_status_pages(vault: Path) -> dict[str, str]:
             new = body + ("\n\n" + "\n".join(block) if block else "") + "\n"
         if new != text:
             write_text(path, new)
-            if digest:
+            if tracked:
                 receipt["files"][key.as_posix()] = normalized_hash(path)
-            result[key.as_posix()] = "已更新"
+            result[key.as_posix()] = "已更新" if tracked or not digest else "已更新（页面和发布收据本来就不一致，收据没改）"
     if receipt and any(v == "已更新" for v in result.values()):
         write_json(vault / PUBLISH_RECEIPT, receipt)
     return result

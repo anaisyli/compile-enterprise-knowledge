@@ -208,16 +208,19 @@ class ResearchTests(unittest.TestCase):
         board = research.board(self.vault, [ops.parents[1]])
         self.assertEqual((board["stage"], board["ops_latest"], board["ops_files"]), ("可以做·话题库", "2026-05-13", 1))
 
-    def test_a_hand_edited_overview_is_left_alone(self) -> None:
+    def test_a_hand_edited_overview_keeps_its_edits_and_its_receipt_hash(self) -> None:
         overview = self.vault / "01_工作台/00_知识库总览.md"
         overview.parent.mkdir(parents=True, exist_ok=True)
-        overview.write_text("# 总览\n\n- 写作目录\n- 外部公共知识：旧\n", encoding="utf-8")
+        overview.write_text("# 总览\n\n人写的一段\n\n- 写作目录\n- 外部公共知识：旧\n", encoding="utf-8")
         receipt = self.vault / "05_数据与审核/50_运行记录/compile-enterprise-knowledge-receipt.json"
         receipt.parent.mkdir(parents=True, exist_ok=True)
         receipt.write_text(json.dumps({"files": {"01_工作台/00_知识库总览.md": "0" * 64}}), encoding="utf-8")
         result = research.refresh_status_pages(self.vault)
-        self.assertEqual(result["01_工作台/00_知识库总览.md"], "有人改过，没有更新")
-        self.assertIn("外部公共知识：旧", overview.read_text(encoding="utf-8"))
+        self.assertIn("收据没改", result["01_工作台/00_知识库总览.md"])
+        text = overview.read_text(encoding="utf-8")
+        self.assertIn("人写的一段", text)
+        self.assertNotIn("外部公共知识：旧", text)
+        self.assertEqual(json.loads(receipt.read_text(encoding="utf-8"))["files"]["01_工作台/00_知识库总览.md"], "0" * 64)
 
     def test_import_plan_refuses_bad_keys(self) -> None:
         result = self.imported(items=[{"key": "GAP-x", "question": "q"}])
