@@ -247,12 +247,22 @@ def _is_vault_dir(path: str, name: str) -> bool:
     return os.path.isfile(os.path.join(path, "05_数据与审核", "70_构建状态", "kb-config.json"))
 
 
+def _walk_root(root: Path) -> str:
+    """Always use Windows extended-length prefix for os.walk so deep nested children (>260 chars) never fail."""
+    text = os.path.abspath(str(root))
+    if os.name == "nt" and not text.startswith("\\\\?\\"):
+        if text.startswith("\\\\"):
+            return "\\\\?\\UNC\\" + text[2:]
+        return "\\\\?\\" + text
+    return text
+
+
 def scan_tree(root: Path) -> tuple[list[tuple[str, int, int]], list[Path], list[tuple[str, str]]]:
     """Walk root without descending into embedded legacy packages, screen records, or Obsidian vaults.
 
     Returns (files, embedded_packages, skipped_special_dirs).
     """
-    base = long_path(root)
+    base = _walk_root(root)
     if not os.path.isdir(base):
         raise PathProblem(f"根目录不存在或打不开：{root}")
     found: list[tuple[str, int, int]] = []
