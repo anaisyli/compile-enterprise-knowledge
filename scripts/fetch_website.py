@@ -694,7 +694,12 @@ def website_alerts(report: dict[str, Any], usable: int, needs_browser: int) -> l
     if crawl_report.get("hit_page_limit"):
         cur_max = int(crawl_report.get("max_pages") or DEFAULT_MAX_PAGES)
         rem_cnt = int(crawl_report.get("remaining_urls") or 0)
-        alerts.append(f"**官网已抓满上限（{cur_max} 页），站内仍有约 {rem_cnt} 个未抓取链接**："
+        by_pref = crawl_report.get("unfetched_by_prefix") or {}
+        pref_note = ""
+        if isinstance(by_pref, dict) and by_pref:
+            top5 = "、".join(f"`{k}` {v}" for k, v in list(by_pref.items())[:5])
+            pref_note = f"（主要路径分布：{top5}）"
+        alerts.append(f"**官网已抓满上限（{cur_max} 页），站内仍有约 {rem_cnt} 个未抓取链接**{pref_note}："
                       f"如果产品页或核心栏目没有抓全，请直接告诉 AI“把官网抓取上限调到 {_suggested_next_limit(cur_max)} 页"
                       "重抓官网并更新知识库”（无需操作命令行）。")
     reader = crawl_report.get("reader", "")
@@ -727,10 +732,12 @@ def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]],
         "max_pages": max_pages,
         "hit_page_limit": False,
         "remaining_urls": 0,
+        "unfetched_by_prefix": {},
         "blocked_by_robots": 0,
         "skipped_other_lang": 0,
         "failed": [],
         "needs_browser": [],
+        "thin_after_browser": [],
         "pictures": 0,
         "settings_dropped": 0,
         "script_built_pages": 0,
@@ -838,9 +845,11 @@ def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]],
             thin = plain_length < (SCRIPT_THIN_CHARS if script_built else EMPTY_SHELL_CHARS)
             # A script-built site is read with the local browser throughout (menus, spec tables);
             # the outside reader is only asked for pages that came back thin.
+            browser_checked = False
             if renderer is not None and not NOISE_PATH.search(url) and (thin or (script_site and renderer.start() == "browser")):
                 rendered = renderer.render(url)
                 if rendered:
+                    browser_checked = (renderer.kind == "browser")
                     shown, shown_built, shown_dropped = parse_html(rendered[0])
                     if sum(len(text) for _, text in shown.blocks) > plain_length:
                         parser, raw, read_by = shown, rendered[0], renderer.kind or ""
@@ -854,7 +863,10 @@ def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]],
                 pictures[page["page_id"]] = save_pictures(url, parser.images, owners, picture_hosts, store.parent / "assets", budget, delay)
                 report["pictures"] += len(pictures[page["page_id"]])
             if page["kind"] == "needs_browser":
-                report["needs_browser"].append(url)
+                if browser_checked:
+                    report["thin_after_browser"].append(url)
+                else:
+                    report["needs_browser"].append(url)
             queue.extend(urljoin(url, link) for link in parser.links)
             time.sleep(delay)
         if report["fetched"] >= max_pages and queue:
@@ -867,6 +879,12 @@ def crawl(config: dict[str, Any], store: Path, pages: dict[str, dict[str, Any]],
     if report["fetched"] >= max_pages and remaining_keys:
         report["hit_page_limit"] = True
         report["remaining_urls"] = len(remaining_keys)
+        prefix_counts: dict[str, int] = {}
+        for rem_url in remaining_keys:
+            segs = [s for s in urlparse(rem_url).path.split("/") if s]
+            pref = f"/{segs[0]}" if segs else "/"
+            prefix_counts[pref] = prefix_counts.get(pref, 0) + 1
+        report["unfetched_by_prefix"] = dict(sorted(prefix_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:12])
     report["script_built_site"] = script_site
     if renderer is not None and renderer.started:
         report["reader"] = renderer.kind or ""
