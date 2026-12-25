@@ -1226,7 +1226,9 @@ def main() -> int:
         page_blocks = document_blocks(doc_id, page["page_id"], units)
         for block in page_blocks:
             block["tier"] = "T1"
-            if page["kind"] == "case" and answer != "keep":
+            # Public website pages are already published by the client (T1); do not
+            # auto-hold URL-matched "case" pages as CUS unless explicitly opted in.
+            if page["kind"] == "case" and config.get("hold_website_cases") and answer != "keep":
                 block["client_hold"] = "官网客户案例页"
         blocks.extend(page_blocks)
 

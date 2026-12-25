@@ -1049,6 +1049,28 @@ class StateTests(unittest.TestCase):
         self.assertNotIn("]]", out)
         self.assertTrue(out.endswith("…"))
 
+    def test_company_facts_ignores_third_party_company_and_cleans_customer_facing_text(self) -> None:
+        import governance as gov
+
+        docs = {
+            "DOC-1": {"doc_id": "DOC-1", "item_id": "i1", "title": "Tube钢管样册", "original_name": "Tube钢管样册.pdf", "tier": "T2", "folder": "其他", "file_name": "a.md"},
+            "DOC-2": {"doc_id": "DOC-2", "item_id": "i2", "title": "紧固件样册", "original_name": "紧固件样册.pdf", "tier": "T2", "folder": "其他", "file_name": "b.md"},
+        }
+        blocks = [
+            {"doc_id": "DOC-1", "block_id": "B1", "group": "第 2 页", "status": "kept",
+             "text": "上海金保莱新材料科技有限公司成立于1989年，致力于不锈钢精密钢管生产。"},
+            {"doc_id": "DOC-1", "block_id": "B2", "group": "第 2 页", "status": "kept",
+             "text": "Shanghai Baoluo Stainless Steel Tube Co. Ltd was founded in 1989."},
+            {"doc_id": "DOC-2", "block_id": "B3", "group": "第 2 页", "status": "kept",
+             "text": "Established in 2004, Qewitco has been producing fasteners."},
+        ]
+        found = gov.company_facts(blocks, docs, own_terms=["威斯特", "Qewitco", "青岛威斯特国际贸易有限公司"])
+        self.assertEqual(set(found["成立年份"].keys()), {"2004"})
+        self.assertEqual(gs._clean_customer_facing_text("《其他-Basket Mesh产品样册》能否进知识库"),
+                         "《Basket Mesh产品样册》能否对外公开使用")
+        self.assertEqual(gs._clean_excerpt_text("<b>BRIEF INTRODUCTION</b>\n企业简介"), "BRIEF INTRODUCTION 企业简介")
+        self.assertEqual(gs._clean_excerpt_text("图标"), "")
+
 
 if __name__ == "__main__":
     unittest.main()

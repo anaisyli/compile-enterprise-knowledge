@@ -1501,9 +1501,20 @@ PUBLIC_USE_REWRITES = (
 )
 
 
+_INTERNAL_TITLE_PREFIX_RE = re.compile(r"《(?:其他|规格书|产品画册|公司介绍|官网|Blog|Category|Download|Service|Tags)-")
+_GENERIC_ASK_REASONS = {"", "初筛时标记为待客户确认。", "初筛时标记为待客户确认"}
+
+
+def _clean_customer_facing_text(text: str) -> str:
+    """Strip internal vault folder prefixes and jargon from customer-facing titles/questions."""
+    out = _INTERNAL_TITLE_PREFIX_RE.sub("《", text or "")
+    out = out.replace("能否进知识库", "能否对外公开使用").replace("纳入知识库", "对外公开使用")
+    return out
+
+
 def _normalize_public_use_wording(text: str) -> str:
     """Replace channel-specific '上官网/用于官网' wording in customer questions with '公开使用'."""
-    out = text or ""
+    out = _clean_customer_facing_text(text or "")
     for pattern, repl in PUBLIC_USE_REWRITES:
         out = pattern.sub(repl, out)
     return out
@@ -1599,10 +1610,13 @@ def _match_triage_review(review_items: list[dict[str, Any]], sub: dict[str, Any]
 
 def _clean_excerpt_text(text: str) -> str:
     """Strip raw HTML/table-separator noise and internal placeholder prefixes from customer-facing excerpts."""
-    cleaned = re.sub(r"</?(?:u|b|strong|em|i|span|p|br\s*/?)\b[^>]*>", " ", text or "", flags=re.IGNORECASE)
+    cleaned = re.sub(r"</?(?:u|b|strong|em|i|span|p|sup|sub|br\s*/?)\b[^>]*>", " ", text or "", flags=re.IGNORECASE)
     cleaned = re.sub(r"\|\s*:?-{3,}\s*(?=\|)", "| ", cleaned)
     cleaned = re.sub(r"型号待确认\s*的?", "", cleaned)
-    return re.sub(r"\s+", " ", cleaned).strip()
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if cleaned in {"图标", "图片", "配图"}:
+        return ""
+    return cleaned
 
 
 def _real_evidence_for_cus(item_id: str, location: str, docs_by_item: dict[str, dict[str, Any]],
@@ -1890,8 +1904,9 @@ def _company_card(entry, sources, routes, pages):
             route = routes.get(key, {})
             name = route.get("display_name") or ref["name"]
             loc = ref["location"]
+            cleaned_excerpt = _clean_excerpt_text(ref["excerpt"]) or ref["excerpt"]
             shot = {"caption": f"{value} · {name} · {loc}", "sourceName": name, "location": loc,
-                    "excerpt": ref["excerpt"], "highlights": [value] if value in ref["excerpt"] else []}
+                    "excerpt": cleaned_excerpt, "highlights": [value] if value in cleaned_excerpt else []}
             if key in pages and pages[key].get("url"):
                 shot["sourceUrl"] = pages[key]["url"]
                 if pages[key].get("fetched_at"):
@@ -2302,6 +2317,8 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
             else:
                 src_loc = raw_loc or "整份文件"
             sub_question = (sub.get("question") or "").strip()
+            ask_reason = str(route.get("ask_reason") or "").strip()
+            has_route_ask_reason = is_pending_doc and ask_reason not in _GENERIC_ASK_REASONS
             has_custom_question = bool(sub_question) and not GENERIC_PERM_QUESTION_RE.match(sub_question)
             has_triage_question = bool(triage_match and triage_match.get("question"))
             is_specific_pending = is_pending_doc and (
@@ -2334,8 +2351,11 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 render_whole_doc_pdf=bool(is_specific_pending or is_cert),
             )
             doc_stem = Path(src_name).stem or src_name
-            card_title = sub_question if record["key"] == "pairing" else record["row"][0]
-            card_question = _normalize_public_use_wording(sub["question"])
+            card_title = _clean_customer_facing_text(sub_question if record["key"] == "pairing" else record["row"][0])
+            if has_route_ask_reason and not has_custom_question and not has_triage_question:
+                card_question = _normalize_public_use_wording(ask_reason)
+            else:
+                card_question = _normalize_public_use_wording(sub["question"])
             card_kind = "usage" if is_perm else "fact"
             card_product = "资料授权" if is_perm else "参数与事实核对"
             if is_specific_pending:

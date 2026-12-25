@@ -505,16 +505,24 @@ class WebsiteTests(Base):
         self.assertEqual(pages["cases"]["kind"], "case")
         self.assertEqual(pages["about"]["module"], "10_公司概述")
 
-    def test_website_pages_publish_as_official_and_cases_wait_for_the_client(self) -> None:
+    def test_website_pages_publish_as_official_and_cases_do_not_auto_hold_by_default(self) -> None:
         self.crawl()
         self.assertEqual(self.pipeline("--tiers", "T1,T2").returncode, 0)
         text = self.published()
         self.assertIn("Our factory produces fleece", text)
         self.assertNotIn("menu", text)
         self.assertNotIn("Bigbuyer", text)
-        self.assertIn("官网客户案例页", text)
+        self.assertNotIn("官网客户案例页", text)
         cus = (self.build / "vault/05_数据与审核/30_异常与待决定/10_待客户补充/01_待客户补充事项.md").read_text(encoding="utf-8")
-        self.assertIn("Cases", cus)
+        self.assertNotIn("官网案例页面的公开使用授权", cus)
+
+        # Explicit opt-in still supports holding website case pages for client confirmation.
+        self.edit_config(hold_website_cases=True)
+        self.assertEqual(self.pipeline("--tiers", "T1,T2").returncode, 0)
+        text_held = self.published()
+        self.assertIn("官网客户案例页", text_held)
+        cus_held = (self.build / "vault/05_数据与审核/30_异常与待决定/10_待客户补充/01_待客户补充事项.md").read_text(encoding="utf-8")
+        self.assertIn("Cases", cus_held)
 
     def test_unchanged_page_keeps_its_date_on_refresh(self) -> None:
         first = {p["url"]: p["fetched_at"] for p in self.crawl()}

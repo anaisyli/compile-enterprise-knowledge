@@ -132,7 +132,42 @@ def fact_candidate(label, match, text):
     return not re.search(r"截至\s*\d{4}|\d{4}\s*年|as of\s+\d{4}|研发|技术部|车间|department|subsidiary", left, re.I)
 
 
-def company_facts(blocks: list[dict[str, Any]], docs: dict[str, dict[str, Any]], sources=None) -> dict[str, dict[str, list[str]]]:
+_CN_COMPANY_RE = re.compile(r"[\u4e00-\u9fff（）()]{2,24}(?:有限责任公司|股份有限公司|科技有限公司|有限公司|集团公司)")
+_EN_COMPANY_RE = re.compile(
+    r"\b[A-Z][A-Za-z0-9&.,\-]+(?:\s+[A-Za-z0-9&.,\-]+){1,7}\s+(?:Co\.?,?\s*Ltd\.?|Ltd\.?|Inc\.?|Corp\.?|GmbH|LLC)\b"
+)
+
+
+def _norm_company(text: str) -> str:
+    return re.sub(r"[\s.,()（）\-_]+", "", str(text or "")).casefold()
+
+
+def _has_third_party_company(clause: str, own_terms: list[str] | set[str] | None) -> bool:
+    """Return True when the clause names a specific company outside own_terms."""
+    if not own_terms:
+        return False
+    own_norm = [_norm_company(t) for t in own_terms if _norm_company(t) and len(_norm_company(t)) >= 2]
+    if not own_norm:
+        return False
+    candidates = [m.group(0) for m in _CN_COMPANY_RE.finditer(clause)] + [
+        m.group(0) for m in _EN_COMPANY_RE.finditer(clause)
+    ]
+    if not candidates:
+        return False
+    for name in candidates:
+        nc = _norm_company(name)
+        if any(o in nc or nc in o for o in own_norm):
+            return False
+    return True
+
+
+def company_facts(
+    blocks: list[dict[str, Any]],
+    docs: dict[str, dict[str, Any]],
+    sources=None,
+    own_terms: list[str] | set[str] | None = None,
+    routes: dict[str, Any] | None = None,
+) -> dict[str, dict[str, list[str]]]:
     """Each value with a short quote and its place, so the client sees why we ask."""
     this_year = date.today().year
     found: dict[str, dict[str, list[str]]] = {"成立年份": defaultdict(list), "员工人数": defaultdict(list)}
@@ -140,12 +175,19 @@ def company_facts(blocks: list[dict[str, Any]], docs: dict[str, dict[str, Any]],
         doc = docs.get(block["doc_id"])
         if not doc or internal_reference(doc) or doc["tier"] not in {"T1", "T2"} or block["status"] not in {"kept", "flagged", "pending_client"}:
             continue
+        if doc.get("pending_review") or ((routes or {}).get(doc.get("item_id")) or {}).get("pending_review"):
+            continue
         for label, pattern in (("成立年份", FOUNDED), ("员工人数", STAFF)):
             for match in pattern.finditer(block["text"]):
                 value = next(group for group in match.groups() if group)
                 if label == "成立年份" and int(value) >= this_year:
                     continue  # "SINCE 2026 NEW ARRIVALS" is a collection, not a founding year.
                 if not fact_candidate(label, match, block["text"]):
+                    continue
+                left_seg = re.split(r"[。；;!?\n]", block["text"][max(0, match.start() - 120):match.start()])[-1]
+                right_seg = re.split(r"[。；;!?\n]", block["text"][match.end():match.end() + 60])[0]
+                clause = left_seg + match.group() + right_seg
+                if _has_third_party_company(clause, own_terms):
                     continue
                 if label == "员工人数" and ("+" in match.group() or re.search(r"超过|逾|余名|多名|over|more than", match.group(), re.I)
                                       or block["text"][match.end():].lstrip().startswith("+")):
@@ -326,7 +368,16 @@ def build(
             "准备客户话术", "内容运营", detail,
             [{"key": "all", "item_id": "", "location": "", "question": f"{len(good_styles)} 个款号的面料写法不一致，请按详情表确认以哪个为准"}])
     fact_sources = {}
-    for label, values in company_facts(blocks, docs, fact_sources).items():
+    own_terms_for_facts: list[str] = []
+    for cfg_path in (build_dir.parent / "kb-config.json", build_dir / "kb-config.json"):
+        if cfg_path.is_file():
+            cfg_data = load_json(cfg_path)
+            if isinstance(cfg_data, dict):
+                own_terms_for_facts.extend(str(t) for t in (cfg_data.get("own_terms") or []) if t)
+                if cfg_data.get("company"):
+                    own_terms_for_facts.append(str(cfg_data["company"]))
+                break
+    for label, values in company_facts(blocks, docs, fact_sources, own_terms=own_terms_for_facts or None, routes=routes).items():
         if label == "员工人数" and any(v.endswith("+") for v in values):
             # Overlapping lower bounds do not establish contradictory counts.
             exact = [int(v) for v in values if not v.endswith("+")]
