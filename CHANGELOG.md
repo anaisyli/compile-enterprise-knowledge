@@ -15,6 +15,15 @@
 
 ## 2026-12-25
 
+### 初筛排除规则补充（质检/供应商模板与包材检测报告）
+
+起因：实测客户资料中存在 `mill cert`、供应商调查/模板请求表，以及缠绕膜/胶带/油墨/木托盘的 RoHS/REACH/SGS/重金属检测报告等非产品知识文件，需在确定性规则层直接排除。
+
+- 改了什么：更新 `assets/screen-rules.json` 的 `batch_qc_or_ops`（新增 `mill cert`、`template for suppliers`、`supplier request`）与 `packaging_supplier_report`（补充缠绕膜、各类胶带、打包扣、木托盘、铜版纸/油墨及 `rohs`/`sgs`/重金属等关键词）。
+- 影响文件：`assets/screen-rules.json`、`tests/test_screen_sources.py`（未改核心流程脚本）。
+- 怎么验证的：运行 `tests/test_screen_sources.py`（16 项全部通过），确认上述样本按预期判 `E`，产品目录和 ISO 证书仍保留。
+- 迁移：已有知识库无需迁移，仅对新初筛生效。
+
 ### 建库校验与 dry-run 提速
 
 起因：P-018 思禄克（初筛 2.7 万条、发布 1441 份、2.2 万个块）每次 `verify_kb.py` 要 25–30 分钟，`publish_vault --dry-run` 跑 30 分钟后才被阶段门禁拦下。

@@ -1134,15 +1134,33 @@ class ScreenSourcesTests(unittest.TestCase):
             "TDS;PET Strapping Band.docx",
             "TDS;plywood.docx",
             "TDS;AL-MH used for labels.pdf",
+            "REACH(SVHC); PE winding film (stretch film).pdf",
+            "Heavy Metal Test Report for Wooden Pallet(din571&hanger bolts).pdf",
+            "RoHS;packing buckle NGBEC26004042210(NBP26-004088)-Final.pdf",
+            "REACH(SVHC); self-adhesive tape.pdf",
+            "REACH；art paper Used for labels (1).pdf",
+            "REACH; plywood.pdf",
+            "SGS;OFFSET INK-BLACK.pdf",
+            "Heavy Metals;RoHS; WATER BASED INK 水性油墨 重金属.pdf",
         ]
         for name in should_exclude:
             dec, code, _ = screen_sources.rule_decision(name, 1024, rules)
             self.assertEqual((dec, code), ("E", "packaging_supplier_report"), name)
 
+        batch_qc_exclude = [
+            "Mill cert for DIN933 M12×35.pdf",
+            "PPWR-Technical_Documentation - Supplier Request.xlsx",
+            "（25Q4）嘉善三鑫新材料股份有限公司Template\xa0for\xa0suppliers\xa0+\xa0guidance_EFDA(1).xlsx",
+        ]
+        for name in batch_qc_exclude:
+            dec, code, _ = screen_sources.rule_decision(name, 1024, rules)
+            self.assertEqual((dec, code), ("E", "batch_qc_or_ops"), name)
+
         should_keep = [
             "Carton Box Product Catalog.pdf",
             "Concrete Bolt Catalog.pdf",
             "ISO 9001 Certificate.pdf",
+            "Qewitco E-Catalogue_2025.pdf",
         ]
         for name in should_keep:
             dec, code, _ = screen_sources.rule_decision(name, 1024, rules)
