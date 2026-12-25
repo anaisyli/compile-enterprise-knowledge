@@ -403,6 +403,26 @@ def archive_feedback_file(answers_path: Path, dest_dir: Path) -> dict[str, Any] 
     return {"path": str(target), "sha256": copied_hash, "status": "archived"}
 
 
+def find_applied_feedback(build: Path, answers_path: Path, vault: Path | None = None) -> dict[str, Any] | None:
+    """Return the existing applied-feedback record if answers_path (by SHA-256) was already applied."""
+    if not answers_path.is_file():
+        return None
+    try:
+        digest = sha256_file(answers_path)
+    except OSError:
+        return None
+    candidates = [build / APPLIED_FEEDBACK]
+    if vault is not None:
+        candidates.append(vault / "05_数据与审核/70_构建状态" / APPLIED_FEEDBACK)
+    for path in candidates:
+        if not path.is_file():
+            continue
+        for row in load_jsonl(path):
+            if row.get("sha256") == digest:
+                return row
+    return None
+
+
 def record_applied_feedback(build: Path, answers_path: Path) -> None:
     """ADR-0004: remember which reply files were applied (by sha256), so the dashboard can tell a new
     client reply from one already applied. Only real runs write it; kb_state carries it into the vault."""
@@ -425,6 +445,7 @@ def main() -> int:
     build = Path(args.out).resolve() / BUILD_DIRECTORY
     config_path = Path(args.config).resolve()
     answers_path = Path(args.answers).resolve() if args.answers else build / "客户确认表.csv"
+    prior_applied = find_applied_feedback(build, answers_path, Path(args.vault).resolve() if args.vault else None)
     config: dict[str, Any] = load_json(config_path)
     config.setdefault("client_answers", {})
     config.setdefault("client_answers_units", {})
@@ -764,7 +785,14 @@ def main() -> int:
     archived_feedback: dict[str, Any] = {}
     archive_warnings: list[str] = []
     if args.dry_run:
-        next_step = f"预演模式未写入任何文件；请先向用户汇报 resolution_summary（4 桶解决状态），确认后去掉 --dry-run 正式回填（预计后续动作：{recommended_action}）"
+        if prior_applied:
+            prev_at = prior_applied.get("applied_at") or "历史批次"
+            next_step = (
+                f"⚠️ 该回传文件此前已于 {prev_at} 回填过（SHA-256 命中 applied-feedback.jsonl），请勿重复导入；"
+                "若台账仍有 to_verify 待核验项，请核对正式页及《客户确认口径》已落实后直接用 governance_state.py collect 关闭"
+            )
+        else:
+            next_step = f"预演模式未写入任何文件；请先向用户汇报 resolution_summary（4 桶解决状态），确认后去掉 --dry-run 正式回填（预计后续动作：{recommended_action}）"
     else:
         if args.auto_close_resolved and auto_closable_sorted and records:
             auto_closed = close_resolved_members(build, auto_closable_sorted)
@@ -802,6 +830,8 @@ def main() -> int:
                 archive_warnings.append(f"共享库归档反馈文件失败（已忽略，不影响回填）：{exc}")
     print(json.dumps({
         "dry_run": bool(args.dry_run),
+        "already_applied": bool(prior_applied),
+        "previously_applied_at": (prior_applied or {}).get("applied_at", ""),
         "applied": len(applied),
         "config_changed": bool(changed),
         "auto_closed": auto_closed,
