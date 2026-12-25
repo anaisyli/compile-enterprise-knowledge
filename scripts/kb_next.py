@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from build_progress import (PIPELINE_CHECKPOINT, RECEIPT_PATH, VERIFY_REPORT, batch_id, curation_inputs,
+from build_progress import (INPUT_DIGEST_CACHE, PIPELINE_CHECKPOINT, RECEIPT_PATH, VERIFY_REPORT, batch_id, curation_inputs,
                             extracted_inputs, file_digest, output_digests, package_digests,
                             package_input_digests, routing_inputs)
 from extract_blocks import (AUDIO_FILES, DESIGN_FILES, DRAWING_MAX_PAGES, DRAWING_NAME, NOT_DRAWING,
@@ -924,7 +924,7 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
         packages = [Path(path) for path in (known_packages or [])]
     packages = expand_packages(packages, config.get("drive_mappings"))
     manifests = package_digests(packages)
-    package_inputs = package_input_digests(packages)
+    package_inputs = package_input_digests(packages, build / INPUT_DIGEST_CACHE)
     confirmed_any = any(isinstance(v, dict) and v.get("status") == CONFIRMED for k, v in decisions.items() if not k.startswith(FILE_PREFIX))
 
     def next_prompt(stage_label: str) -> str:

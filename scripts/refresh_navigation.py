@@ -12,7 +12,7 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
-from build_progress import (PIPELINE_CHECKPOINT, VERIFY_REPORT, batch_id, extracted_inputs, file_digest,
+from build_progress import (INPUT_DIGEST_CACHE, PIPELINE_CHECKPOINT, VERIFY_REPORT, batch_id, extracted_inputs, file_digest,
                             output_digests, package_digests, package_input_digests, routing_inputs)
 from governance import CLOSED_STAGES, SOLVED_STAGE, LEDGERS, cleanup_record, merge_ledger, parse_ledger, render_ledger, strip_fingerprints
 from kb_common import BUILD_DIRECTORY, CLEAN_DIRECTORY, load_config, load_json, load_jsonl, run_lock, write_json, write_jsonl, write_text
@@ -326,7 +326,7 @@ def refresh(run: Path, vault: Path, apply: bool = False, recover: bool = False, 
         inputs_current = (
             checkpoint.get("batch_id") == batch_id(config)
             and checkpoint.get("packages") == package_digests(package_paths)
-            and checkpoint.get("package_inputs") == package_input_digests(package_paths)
+            and checkpoint.get("package_inputs") == package_input_digests(package_paths, build / INPUT_DIGEST_CACHE)
             and checkpoint.get("routing") == routing_inputs(build, config)
             and checkpoint.get("source_inputs") == extracted_inputs(build, mineru_dir)
             and (checkpoint.get("config") is None or checkpoint.get("config") == checkpoint_config)

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -72,28 +73,82 @@ def stat_digest(path: Path) -> str | None:
 
 
 def asset_input_digest(package: Path, asset: dict) -> tuple[str, str | None]:
+    key, digest, _ = _asset_input_digest(package, asset, None)
+    return key, digest
+
+
+# Full SHA-256 of every copied original is re-read over SMB by run_pipeline, verify_kb,
+# publish_vault and kb_next. The cache keeps the hash of a file whose size and mtime are
+# unchanged, so only changed files are read again. It lives in the local build directory.
+INPUT_DIGEST_CACHE = "input-digest-cache.json"
+_CACHE_VERSION = 1
+
+
+def _asset_input_digest(package: Path, asset: dict, cache: dict[str, list] | None
+                        ) -> tuple[str, str | None, tuple[str, list] | None]:
     source = asset_file(package, asset)
     key = f"{package}::asset:{asset['item_id']}"
     try:
         if _use_stat_digest(asset):
-            return key, stat_digest(source)
-        exists = Path(long_path(source)).is_file()
-        return key, sha256_file(source) if exists else None
+            return key, stat_digest(source), None
+        target = Path(long_path(source))
+        if not target.is_file():
+            return key, None, None
+        if cache is None:
+            return key, sha256_file(source), None
+        st = target.stat()
+        name = str(source)
+        known = cache.get(name)
+        if isinstance(known, list) and len(known) == 3 and known[0] == st.st_size and known[1] == st.st_mtime_ns:
+            return key, known[2], (name, known)
+        digest = sha256_file(source)
+        return key, digest, (name, [st.st_size, st.st_mtime_ns, digest])
     except OSError:
-        return key, None
+        return key, None, None
 
 
-def package_input_digests(packages: list[Path]) -> dict[str, str | None]:
-    """Hash copied source files and package sidecars consumed outside the manifest."""
+def _load_digest_cache(path: Path) -> dict[str, list]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or data.get("version") != _CACHE_VERSION or not isinstance(data.get("files"), dict):
+        return {}
+    return data["files"]
+
+
+def _write_digest_cache(path: Path, files: dict[str, list]) -> None:
+    temporary = path.with_name(path.name + ".tmp")
+    try:
+        temporary.write_text(json.dumps({"version": _CACHE_VERSION, "files": files}, ensure_ascii=False),
+                             encoding="utf-8")
+        os.replace(temporary, path)
+    except OSError:
+        temporary.unlink(missing_ok=True)  # A cache that cannot be written only costs speed.
+
+
+def package_input_digests(packages: list[Path], cache_path: Path | None = None,
+                          update_cache: bool = False) -> dict[str, str | None]:
+    """Hash copied source files and package sidecars consumed outside the manifest.
+
+    With ``cache_path`` a file whose size and mtime match the cache reuses its recorded hash.
+    Only a caller holding the run lock that may write (run_pipeline, verify_kb) passes
+    ``update_cache=True``; read-only callers such as a publish dry-run leave the cache untouched."""
     digests: dict[str, str | None] = {}
+    cache = _load_digest_cache(cache_path) if cache_path is not None else None
+    seen: dict[str, list] = {}
     for raw in packages:
         package = canonical_path(raw)
         assets = [asset for asset in load_package(package)["assets"] if has_file(asset) and asset.get("item_id")]
         if str(package).startswith("\\\\") and len(assets) > 1:
             with ThreadPoolExecutor(max_workers=8) as workers:
-                digests.update(workers.map(lambda asset: asset_input_digest(package, asset), assets))
+                results = list(workers.map(lambda asset: _asset_input_digest(package, asset, cache), assets))
         else:
-            digests.update(asset_input_digest(package, asset) for asset in assets)
+            results = [_asset_input_digest(package, asset, cache) for asset in assets]
+        for key, digest, entry in results:
+            digests[key] = digest
+            if entry is not None:
+                seen[entry[0]] = entry[1]
         if is_screen_record(package):
             continue  # A screening record has no triage, points or client workbook beside it.
         for relative in ("审计记录/triage-results.json", "C-知识点/knowledge-points.jsonl", "客户确认表.xlsx"):
@@ -103,6 +158,8 @@ def package_input_digests(packages: list[Path]) -> dict[str, str | None]:
             except OSError:
                 digest = None
             digests[f"{package}::file:{relative}"] = digest
+    if cache_path is not None and update_cache and seen != cache:
+        _write_digest_cache(cache_path, seen)
     return digests
 
 

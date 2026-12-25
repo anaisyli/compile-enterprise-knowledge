@@ -11,28 +11,33 @@
 
 ## 计划中
 
-### 建库校验与 dry-run 提速（2026-12-25 定）
+（暂无）
 
-| 顺序 | 位置 | 现在 | 改成 | 风险 |
-|---|---|---|---|---|
-| 1 | `scripts/build_progress.py` `package_input_digests` | 每次整份重读初筛包里约 1.5 万个原件算 SHA-256（`run_pipeline`、`verify_kb`、`publish_vault --dry-run` 各读一遍） | 按“大小 + 修改时间”缓存指纹，没变就复用，变了才重读；缓存放本机运行目录 | 内容改了但大小和时间都没变时会漏掉，极少见 |
-| 2+3 | `scripts/verify_kb.py` 约 350–441 行 | 先按块遍历查“正文一字不差”，再按文档遍历查“原文没漏”；每份文档都全扫 2.2 万个块，同一份原文读两次 | 先按 `doc_id` 给块分组，合并成一趟 `for doc in docs.values()`：每份原文读一次，两项检查一起做完再释放 | 错误的先后顺序可能变 |
-| 4 | `scripts/verify_kb.py` `page_picture_errors` | 每次打开已发布 PDF/PPT 数页数 | 按原件 SHA-256 缓存页数，缓存由 verify 自己维护 | 很小 |
+## 2026-12-25
 
-| 5 | `scripts/publish_vault.py`（`verify_kb.py` 同理） | 先花几十分钟重读原件核对输入，最后才查阶段门禁；P-018 在 2026-12-25 跑了 30 分钟后才因阶段 3、4 没走完被拦 | 读得快的门禁（`stage4-done.json`、`page-check` 待办、`kb_next` 阶段判断里不用重读原件的部分）挪到重读原件之前 | 只改先后顺序，不改门禁本身 |
+### 建库校验与 dry-run 提速
 
-第 1 项的细节：
-- 接口：`package_input_digests(packages, cache_path: Path | None = None)`。不传 `cache_path` 时和现在完全一样，不影响现有测试。
-- 调用点共 9 处：`run_pipeline.py` 3 处、`verify_kb.py` 2 处、`publish_vault.py`、`kb_next.py`、`refresh_navigation.py`、`build_progress.py` 自身各 1 处。`kb_next status` 也会触发整份重读，一并处理。
-- `run_pipeline.py` 和 `verify_kb.py` 写缓存（两者本来就占运行目录锁、会写文件）。`publish_vault.py`（含 `--dry-run`）、`kb_next.py`、`refresh_navigation.py` 只读缓存，不回写，dry-run 保持只读预览。这样已经跑完流水线的库（如 P-018）不用重跑 `run_pipeline.py`，跑一次 `verify_kb.py` 就能建好缓存。
-- 并发：`publish_vault.py` 在 dry-run 时也会占运行目录锁 `.run_pipeline.lock`，只是不占知识库锁。缓存放在运行目录，有这把锁兜着，不会两个进程同时写。缓存写入用“先写临时文件再改名”，中途断掉也不会留下半个文件。
+起因：P-018 思禄克（初筛 2.7 万条、发布 1441 份、2.2 万个块）每次 `verify_kb.py` 要 25–30 分钟，`publish_vault --dry-run` 跑 30 分钟后才被阶段门禁拦下。
 
-不做：不改读 `extract-status.json` 里的页数（会让“漏图也能过”的问题回来）；不放松任何检查。
+| 项 | 脚本 | 改了什么 |
+|---|---|---|
+| 1 | `build_progress.py` | `package_input_digests(packages, cache_path=None, update_cache=False)`：按“大小 + 修改时间（纳秒）”缓存原件 SHA-256，没变就复用，变了才重读。缓存是运行目录下的 `04_知识库构建/input-digest-cache.json`，先写临时文件再改名；坏了或读不出来就当没有。不传 `cache_path` 时行为不变 |
+| 1 | `run_pipeline.py`、`verify_kb.py` | 读写缓存（`update_cache=True`） |
+| 1 | `publish_vault.py`、`kb_next.py`、`refresh_navigation.py` | 只读缓存，不回写；dry-run 仍是只读预览 |
+| 2+3 | `verify_kb.py` | “正文一字不差”和“原文没漏”合并成一趟按文档的循环：块先按 `doc_id` 分组，每份原文只读一次，两项检查共用 |
+| 4 | `verify_kb.py` `page_picture_errors` | 页数仍从原件数，按原件 `source_sha256` 缓存到 `04_知识库构建/page-count-cache.json`，没变就不再打开原件 |
+| 5 | `publish_vault.py` | 阶段门禁（`kb_next detect_status`）挪到核对输入之前，没走完阶段就立刻报错，不再先重读原件 |
 
-验证：改前改后各跑一次计时。错误清单排序后必须一模一样（第 2+3 项合并后，先后顺序可能变，内容不能变）。dry-run 预览的新增数、撤下数也必须一样。再用一个小库回归，并跑 `tests/test_incremental_rebuild.py`、`tests/test_kb_next.py`。
+明确保留：所有检查的规则和报错文字不变；页数不读 `extract-status.json`；缓存不同步到知识库（`kb_state.py` 按白名单同步，不含这两个缓存文件）。
 
-迁移：已有知识库不用迁移。改完后第一次跑 `run_pipeline.py` 或 `verify_kb.py` 会建好缓存，这一次还是慢；之后的校验和 dry-run 才会变快。测提速效果时，要先跑一次建缓存，再计时。
+风险：原件内容改了、但大小和修改时间都没变时，第 1 项会漏掉，极少见。第 2+3 项合并后，报错的先后顺序可能和以前不同，内容不变。
 
+验证：
+- 新增 `tests/test_input_digest_cache.py`（5 项：结果和不用缓存一致、没变不重读、改了会重读、只读调用不写缓存、坏缓存被忽略）。
+- 回归通过：`test_incremental_rebuild`、`test_kb_next`、`test_page_pictures`、`test_source_fidelity`、`test_run_lock`、`test_pipeline`、`test_rerun_safety`、`test_layers`、`test_navigation`、`test_maintenance`、`test_drawing_reviews`、`test_review_fixes`、`test_site_switch`、`test_samples_tables`、`test_task5_guardrails`，共 254 项。
+- 还没做：在 P-018 上对比改前改后的计时和错误清单。
+
+迁移：已有知识库不用迁移。改完后第一次跑 `run_pipeline.py` 或 `verify_kb.py` 会建缓存，这一次还是慢；之后的校验和 dry-run 才变快。
 ## 2026-12-24
 
 只补记当天提交，详情见 git。

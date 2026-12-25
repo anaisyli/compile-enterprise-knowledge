@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from build_progress import (PIPELINE_CHECKPOINT, VERIFY_REPORT, batch_id, curation_inputs,
+from build_progress import (INPUT_DIGEST_CACHE, PIPELINE_CHECKPOINT, VERIFY_REPORT, batch_id, curation_inputs,
                             extracted_inputs, file_digest, output_digests, package_digests,
                             package_input_digests, routing_inputs)
 from kb_common import (BUILD_DIRECTORY, LOCK_HOLDER, SITE_VIEW_ROOT, canonical_path, expand_packages, is_light_mode,
@@ -228,7 +228,7 @@ def main() -> int:
     config_hash = sha256_file(config_path) if config_path and config_path.is_file() else None
     config = load_config(config_path if config_hash else None)
     packages = package_digests([Path(path) for path in args.package])
-    package_inputs = package_input_digests([Path(path) for path in args.package])
+    package_inputs = package_input_digests([Path(path) for path in args.package], build / INPUT_DIGEST_CACHE, update_cache=True)
     mineru_dir = Path(args.ocr_text_dir).resolve() if args.ocr_text_dir else None
     source_inputs = extracted_inputs(build, mineru_dir)
     route_inputs = routing_inputs(build, config)
@@ -332,7 +332,7 @@ def main() -> int:
             from refresh_navigation import normalize_build
             normalize_build(out, vault)
         if script == "verify_kb.py":
-            if package_input_digests([Path(path) for path in args.package]) != checkpoint["package_inputs"]:
+            if package_input_digests([Path(path) for path in args.package], build / INPUT_DIGEST_CACHE, update_cache=True) != checkpoint["package_inputs"]:
                 print("初筛包输入在构建期间发生变化；这次结果作废，请重跑 run_pipeline.py。")
                 return 5
             current_config = load_config(config_path if config_path and config_path.is_file() else None)
@@ -362,7 +362,7 @@ def main() -> int:
             current = {
                 "routing": routing_inputs(build, final_config),
                 "source_inputs": extracted_inputs(build, mineru_dir),
-                "package_inputs": package_input_digests([Path(path) for path in args.package]),
+                "package_inputs": package_input_digests([Path(path) for path in args.package], build / INPUT_DIGEST_CACHE, update_cache=True),
                 "curation": curation_inputs(build),
                 "validated_files": output_digests(out, checkpoint["build_stage"]),
             }

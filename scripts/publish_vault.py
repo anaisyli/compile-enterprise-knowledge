@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from build_progress import (PIPELINE_CHECKPOINT, RECEIPT_PATH, VERIFY_REPORT, batch_id, curation_inputs,
+from build_progress import (INPUT_DIGEST_CACHE, PIPELINE_CHECKPOINT, RECEIPT_PATH, VERIFY_REPORT, batch_id, curation_inputs,
                             extracted_inputs, file_digest, output_digests, package_digests,
                             package_input_digests, routing_inputs)
 from governance import merge_ledger
@@ -446,13 +446,22 @@ def main() -> int:
         build_stage != "sources_only" and args.sources_only and not light_mode_vault
     ):
         raise SystemExit("来源层构建须显式加 --sources-only 发布。正式发布请先设为 full 并完成整理和校验。")
+    # Stage gates first: they fail fast, before the input checks below re-read every original.
+    if (not args.sources_only or light_mode_vault) and (config.get("stage_authorization") or {}).get("batch_id"):
+        from kb_next import detect_status
+        status = detect_status(run, [], None, None)
+        if light_mode_vault:
+            if status["stage"] != "stage5_curate_publish" and not (status.get("curation") or {}).get("verified"):
+                raise SystemExit("本批尚未到达可发布阶段或未通过校验，请先按 kb_next.py status 提示补齐。")
+        elif status["stage"] != "stage5_curate_publish" or not status["curation"]["verified"] or status["curation"]["topics_remaining"]:
+            raise SystemExit("本批尚未完成建库或校验，请先按 kb_next.py status 提示补齐。")
     mineru_dir = Path(checkpoint["mineru_dir"]) if checkpoint.get("mineru_dir") else build / "mineru-units"
     package_paths = [Path(path) for path in checkpoint.get("packages", {})]
     checkpoint_config_path = Path(checkpoint["config_path"]) if checkpoint.get("config_path") else config_path
     input_checks = {
         "授权批次": checkpoint.get("batch_id") == batch_id(config),
         "初筛包": checkpoint.get("packages") == package_digests(package_paths),
-        "初筛包输入": checkpoint.get("package_inputs") == package_input_digests(package_paths),
+        "初筛包输入": checkpoint.get("package_inputs") == package_input_digests(package_paths, build / INPUT_DIGEST_CACHE),
         "资料分流": checkpoint.get("routing") == routing_inputs(build, config),
         "OCR/看图核对": checkpoint.get("source_inputs") == extracted_inputs(build, mineru_dir),
         "整理页原稿": checkpoint.get("curation") == curation_inputs(build),
@@ -472,14 +481,6 @@ def main() -> int:
                                      if old_settings.get(key) != new_settings.get(key))
             changed_inputs += "（分流项：" + "、".join(changed_parts) + "）"
         raise SystemExit(f"校验后初筛包、配置、OCR 或看图核对结果发生变化（{changed_inputs}）。请重跑 run_pipeline.py 再发布。")
-    if (not args.sources_only or light_mode_vault) and (config.get("stage_authorization") or {}).get("batch_id"):
-        from kb_next import detect_status
-        status = detect_status(run, [], None, None)
-        if light_mode_vault:
-            if status["stage"] != "stage5_curate_publish" and not (status.get("curation") or {}).get("verified"):
-                raise SystemExit("本批尚未到达可发布阶段或未通过校验，请先按 kb_next.py status 提示补齐。")
-        elif status["stage"] != "stage5_curate_publish" or not status["curation"]["verified"] or status["curation"]["topics_remaining"]:
-            raise SystemExit("本批尚未完成建库或校验，请先按 kb_next.py status 提示补齐。")
 
     receipt_path = vault / RECEIPT
     receipt = load_json(receipt_path) if receipt_path.is_file() else {}

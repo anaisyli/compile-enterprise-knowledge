@@ -16,7 +16,7 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Any
-from build_progress import PIPELINE_CHECKPOINT, curation_inputs, extracted_inputs, package_input_digests
+from build_progress import INPUT_DIGEST_CACHE, PIPELINE_CHECKPOINT, curation_inputs, extracted_inputs, package_input_digests
 from source_fidelity import reviewed_units
 from split_reviews import split_errors
 from sheet_layout import excel_date
@@ -122,6 +122,7 @@ def scan_text(
 
 PAGE_PICTURE = re.compile(r"!\[\[([^|\]]+)\|360\]\]")
 MAX_PAGE_PICTURES = 80
+PAGE_COUNT_CACHE = "page-count-cache.json"
 
 
 def original_page_count(path: Path) -> int | None:
@@ -173,12 +174,24 @@ def page_picture_errors(build: Path, clean: Path, docs: dict[str, dict[str, Any]
         elif block["status"] in {"kept", "flagged"}:
             text_pages.setdefault(block["doc_id"], set()).add(number)
     errors, unrecorded = [], []
+    # Page counts are still read from the originals, never from the extraction record; this check
+    # keeps its own cache keyed by the original's SHA-256 so an unchanged file is not reopened over SMB.
+    count_cache_path = build / PAGE_COUNT_CACHE
+    count_cache = load_json(count_cache_path) if count_cache_path.is_file() else {}
+    count_cache = count_cache if isinstance(count_cache, dict) else {}
+    counted: dict[str, int] = {}
     for doc_id, relative in published.items():
         doc, route = docs[doc_id], routes.get(docs[doc_id]["item_id"], {})
         original = route_file(route)
         if not route.get("package") or original is None:
             continue
-        pages = original_page_count(original) if original.suffix.casefold() in {".pdf", ".pptx"} else None
+        pages = None
+        if original.suffix.casefold() in {".pdf", ".pptx"}:
+            sha = doc.get("source_sha256") or ""
+            cached = count_cache.get(sha) if sha else None
+            pages = cached if isinstance(cached, int) and cached > 0 else original_page_count(original)
+            if sha and pages:
+                counted[sha] = pages
         if not pages or pages > MAX_PAGE_PICTURES or status.get(doc["item_id"], {}).get("page_images_skipped"):
             continue
         text = (clean / relative).read_text(encoding="utf-8")
@@ -202,6 +215,11 @@ def page_picture_errors(build: Path, clean: Path, docs: dict[str, dict[str, Any]
             else:
                 # No extraction record at all: whether pictures were made cannot be told.
                 unrecorded.append(doc["title"])
+    if counted != count_cache:
+        try:
+            write_json(count_cache_path, counted)
+        except OSError:
+            pass  # A cache that cannot be written only costs speed.
     if unrecorded and warnings is not None:
         warnings.append(f"{len(unrecorded)} 份 PDF/PPT 没有提取记录，确认不了该不该有原页图（比如 {unrecorded[0]}）："
                         "用 --text-dir 时一并用 --extract-status 传入那个文本目录的 extract-status.json")
@@ -295,7 +313,7 @@ def main() -> int:
     expected_package_inputs = checkpoint.get("package_inputs")
     expected_curation = checkpoint.get("curation")
     initial_sources = extracted_inputs(build, ocr_dir)
-    initial_package_inputs = package_input_digests(packages)
+    initial_package_inputs = package_input_digests(packages, build / INPUT_DIGEST_CACHE, update_cache=True)
     initial_curation = curation_inputs(build)
     if expected_sources is not None and expected_sources != initial_sources:
         errors.append("看图核对或 OCR 输入与流水线快照不一致；请重跑 run_pipeline.py 后再校验")
@@ -348,73 +366,85 @@ def main() -> int:
         for record in load_jsonl(package / "C-知识点/knowledge-points.jsonl")
     }
     kept = [block for block in blocks if block["status"] in {"kept", "flagged", "pending_client"} and block["doc_id"] in published]
+    # One pass per document: its source units are read once and serve both checks below,
+    # then dropped. Blocks are grouped by document first instead of scanning all of them per document.
+    blocks_by_doc: dict[str, list[dict[str, Any]]] = {}
+    for block in blocks:
+        blocks_by_doc.setdefault(block["doc_id"], []).append(block)
+    kept_by_doc: dict[str, list[dict[str, Any]]] = {}
     for block in kept:
-        doc = docs[block["doc_id"]]
-        if block["kind"] == "point":
-            if block["text"] not in points:
-                errors.append(f"point not in package: {block['block_id']}")
-            continue
-        if block.get("dimension_drawing"):
-            # This caption is a checked classification of the image, not a
-            # transcription of source text. drawing_page_errors verifies the
-            # label's presence, grouping and source-image attachment.
-            continue
-        item_id = doc["item_id"]
-        if item_id not in units_by_item:
-            dirs = [website / "units"] if doc.get("origin") == "website" else text_dirs
-            raw_units = load_units(dirs, item_id)
-            if doc.get("origin") != "website":
-                raw_units.extend(reducto_figure_units(build, item_id, doc.get("original_name") or ""))
-            units = reviewed_units(build, item_id, doc['source_sha256'], raw_units)
-            units_by_item[item_id] = squeeze(" ".join(u["text"] for u in units))
-        source = units_by_item[item_id]
-        # Non-product workbook sheets are rendered as Markdown tables.  The pipes,
-        # separator row, and <br> tags are layout introduced by the builder; compare
-        # each cell's text to the source export instead of treating the whole row as
-        # a literal source line.
-        if block["kind"] == "text" and block["locator"].startswith("sheet ") and block["text"].lstrip().startswith("|"):
-            for line in block["text"].splitlines():
-                if not line.strip() or TABLE_RULE.fullmatch(line.strip().strip("| ")):
-                    continue
-                for piece in table_cells(line):
-                    piece = re.sub(r"<br\s*/?>", "", piece)
+        kept_by_doc.setdefault(block["doc_id"], []).append(block)
+    for doc in docs.values():
+        doc_blocks = blocks_by_doc.get(doc["doc_id"], [])
+        loaded: list[list[dict[str, Any]]] = []
+
+        def doc_units(doc: dict[str, Any] = doc, loaded: list = loaded) -> list[dict[str, Any]]:
+            if not loaded:
+                dirs = [website / "units"] if doc.get("origin") == "website" else text_dirs
+                raw_units = load_units(dirs, doc["item_id"])
+                if doc.get("origin") != "website":
+                    raw_units.extend(reducto_figure_units(build, doc["item_id"], doc.get("original_name") or ""))
+                loaded.append(reviewed_units(build, doc["item_id"], doc["source_sha256"], raw_units))
+            return loaded[0]
+
+        def source_text(doc: dict[str, Any] = doc) -> str:
+            item_id = doc["item_id"]
+            if item_id not in units_by_item:
+                units_by_item[item_id] = squeeze(" ".join(u["text"] for u in doc_units()))
+            return units_by_item[item_id]
+
+        for block in kept_by_doc.get(doc["doc_id"], []):
+            if block["kind"] == "point":
+                if block["text"] not in points:
+                    errors.append(f"point not in package: {block['block_id']}")
+                continue
+            if block.get("dimension_drawing"):
+                # This caption is a checked classification of the image, not a
+                # transcription of source text. drawing_page_errors verifies the
+                # label's presence, grouping and source-image attachment.
+                continue
+            source = source_text()
+            # Non-product workbook sheets are rendered as Markdown tables.  The pipes,
+            # separator row, and <br> tags are layout introduced by the builder; compare
+            # each cell's text to the source export instead of treating the whole row as
+            # a literal source line.
+            if block["kind"] == "text" and block["locator"].startswith("sheet ") and block["text"].lstrip().startswith("|"):
+                for line in block["text"].splitlines():
+                    if not line.strip() or TABLE_RULE.fullmatch(line.strip().strip("| ")):
+                        continue
+                    for piece in table_cells(line):
+                        piece = re.sub(r"<br\s*/?>", "", piece)
+                        if squeeze(piece) and squeeze(piece) not in source:
+                            errors.append(f"text not in source: {doc['title']} {block['locator']}")
+                            break
+                continue
+            # ``above``/``below`` are layout parts generated from spreadsheet cell
+            # exports.  Their text is rearranged (and the empty-column note is
+            # builder metadata), so it cannot be matched as one literal source
+            # line.  Cell-level preservation is checked in the source-line pass.
+            if block["kind"] == "text" and block["locator"].startswith("sheet ") and \
+                    (block["locator"].endswith(" above") or block["locator"].endswith(" below")):
+                continue
+            values = block["cells"].values() if block["kind"] == "row" else block["text"].splitlines()
+            for value in values:
+                # A Markdown table is checked cell by cell; its bars and rules are layout, not text.
+                pieces = table_cells(value) if str(value).lstrip().startswith("|") else str(value).split(" / ")
+                if block["locator"].endswith(" ocr") and not str(value).lstrip().startswith("|"):
+                    pieces = ocr_segments(str(value))
+                for piece in pieces:
+                    if block["locator"].endswith(" ocr"):
+                        piece = re.sub(r"^[©◎☐⚠️]\s*", "", piece)
                     if squeeze(piece) and squeeze(piece) not in source:
                         errors.append(f"text not in source: {doc['title']} {block['locator']}")
                         break
-            continue
-        # ``above``/``below`` are layout parts generated from spreadsheet cell
-        # exports.  Their text is rearranged (and the empty-column note is
-        # builder metadata), so it cannot be matched as one literal source
-        # line.  Cell-level preservation is checked in the source-line pass.
-        if block["kind"] == "text" and block["locator"].startswith("sheet ") and \
-                (block["locator"].endswith(" above") or block["locator"].endswith(" below")):
-            continue
-        values = block["cells"].values() if block["kind"] == "row" else block["text"].splitlines()
-        for value in values:
-            # A Markdown table is checked cell by cell; its bars and rules are layout, not text.
-            pieces = table_cells(value) if str(value).lstrip().startswith("|") else str(value).split(" / ")
-            if block["locator"].endswith(" ocr") and not str(value).lstrip().startswith("|"):
-                pieces = ocr_segments(str(value))
-            for piece in pieces:
-                if block["locator"].endswith(" ocr"):
-                    piece = re.sub(r"^[©◎☐⚠️]\s*", "", piece)
-                if squeeze(piece) and squeeze(piece) not in source:
-                    errors.append(f"text not in source: {doc['title']} {block['locator']}")
-                    break
 
-    # Each selected source line is kept or held. Only native-text footers may be omitted.
-    for doc in docs.values():
+        # Each selected source line is kept or held. Only native-text footers may be omitted.
         if doc["tier"] not in ("T1", "T2"):
             continue
         # A line break kept inside a table cell is written <br>; it is layout, not text.
-        accounted = squeeze("".join(b["text"] for b in blocks if b["doc_id"] == doc["doc_id"]).replace("<br>", ""))
-        accounted_ocr = ocr_format_key("\n".join(b["text"] for b in blocks if b["doc_id"] == doc["doc_id"]))
-        dirs = [website / "units"] if doc.get("origin") == "website" else text_dirs
-        raw_units = load_units(dirs, doc['item_id'])
-        if doc.get("origin") != "website":
-            raw_units.extend(reducto_figure_units(build, doc['item_id'], doc.get("original_name") or ""))
-        units = reviewed_units(build, doc['item_id'], doc['source_sha256'], raw_units)
-        units = preferred_page_units(units)
+        accounted = squeeze("".join(b["text"] for b in doc_blocks).replace("<br>", ""))
+        accounted_ocr = ocr_format_key("\n".join(b["text"] for b in doc_blocks))
+        units = preferred_page_units(doc_units())
         units = suppress_drawing_dimensions(units)
         for unit in units:
             if unit.get("dimension_drawing"):
@@ -647,7 +677,7 @@ def main() -> int:
             "请关联或重开对应 CUS，或将该资料加入 excluded_items / client_answers 后重跑。"
         )
     final_sources = extracted_inputs(build, ocr_dir)
-    final_package_inputs = package_input_digests(packages)
+    final_package_inputs = package_input_digests(packages, build / INPUT_DIGEST_CACHE, update_cache=True)
     final_curation = curation_inputs(build)
     if expected_sources is not None and expected_sources != final_sources:
         message = "看图核对或 OCR 输入在校验期间发生变化；请重跑 run_pipeline.py 后再校验"
