@@ -212,6 +212,51 @@ def batch_id(config: dict) -> str | None:
     return (config.get("stage_authorization") or {}).get("batch_id")
 
 
+def _package_key(path: str | Path, drive_mappings: dict[str, str] | None) -> str:
+    return str(canonical_path(path, drive_mappings)).rstrip("\\/").casefold()
+
+
+def unapproved_packages(config: dict, packages: dict[str, str | None]) -> bool:
+    """True when stage 1 approved other screening packages or records than the ones about to be built.
+
+    Paths are compared after drive mapping (K:\\ and \\\\server\\share name the same folder), so only a
+    real content change counts. No authorization at all (older runs, tests, manual use) never blocks."""
+    approved = (config.get("stage_authorization") or {}).get("packages")
+    if not approved:
+        return False
+    mappings = config.get("drive_mappings")
+    approved_norm = {_package_key(key, mappings): value for key, value in approved.items()}
+    current_norm = {_package_key(key, mappings): value for key, value in packages.items()}
+    return approved_norm != current_norm
+
+
+def stale_routes(build: Path, scope: dict, config: dict) -> list[str]:
+    """Files approved for this OCR batch that the current routes.json does not describe.
+
+    Empty when routes.json is fresh. ``["routes.json"]`` when it does not exist at all."""
+    path = build / "routes.json"
+    if not path.is_file():
+        return ["routes.json"]
+    if not scope.get("batch_scoped"):
+        return []
+    routes = load_json(path)
+    excluded = set(config.get("excluded_items") or [])
+    hashes = scope.get("approved_source_hashes") or {}
+    stale = []
+    for item_id in scope.get("approved_item_ids") or []:
+        if item_id in excluded:
+            continue
+        route = routes.get(item_id)
+        expected = hashes.get(item_id)
+        if route is None or (expected and route.get("source_hash") and route["source_hash"] != expected):
+            stale.append(item_id)
+    return stale
+
+
+STALE_ROUTES_HINT = ("routes.json 不是最新的（缺少或对不上本批已批准的文件）。先运行 "
+                     "run_pipeline.py --prepare-ocr（或完整 run_pipeline.py）刷新资料分流，再跑 OCR。")
+
+
 def select_batch_ocr(entries: list[dict], scope: dict) -> tuple[list[dict], list[str]]:
     if not scope.get("batch_scoped"):
         return entries, []

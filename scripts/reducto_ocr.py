@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_read import package_files, pdf_of
-from build_progress import file_digest, select_batch_ocr
+from build_progress import STALE_ROUTES_HINT, file_digest, select_batch_ocr, stale_routes
 from kb_common import BUILD_DIRECTORY, load_config, load_json, load_jsonl, long_path, mineru_page_units, normalize_space, run_lock, write_json, write_text
 from mineru_ocr import html_table, separate_markdown_tables
 import extend_client
@@ -399,6 +399,12 @@ def main() -> int:
     if not run_lock(Path(args.out).resolve(), f"reducto_ocr.py {args.command}"):
         return 3
     build = Path(args.out).resolve() / BUILD_DIRECTORY
+    if args.command == "run":
+        run_config = load_config(Path(args.config) if args.config else None)
+        stale = stale_routes(build, run_config.get("reducto") or {}, run_config)
+        if stale:
+            print(json_text({"ok": False, "reason": STALE_ROUTES_HINT, "item_ids": stale[:20]}))
+            return 2
     routes = load_json(build / "routes.json")
     names = {item_id: route.get("display_name") or item_id for item_id, route in routes.items()}
     if args.command == "diff":

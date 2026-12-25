@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from extract_package_text import markdown_table
-from build_progress import file_digest, select_batch_ocr
+from build_progress import STALE_ROUTES_HINT, file_digest, select_batch_ocr, stale_routes
 from kb_common import (BUILD_DIRECTORY, PAGED_FILES, asset_file, canonical_path, expand_packages, load_config, load_json,
                        load_jsonl, load_package, normalize_space, read_by, remaining_ocr_pages, run_lock, write_json,
                        write_text)
@@ -258,9 +258,14 @@ def main() -> int:
         for asset in load_package(root)["assets"]:
             if asset.get("path"):
                 package_paths[asset["item_id"]] = asset_file(root, asset)
+    scope = config.get("mineru") or {}
+    if args.command == "run":
+        stale = stale_routes(build, scope, config)
+        if stale:
+            print(json.dumps({"ok": False, "reason": STALE_ROUTES_HINT, "item_ids": stale[:20]}, ensure_ascii=False))
+            return 2
     routes = load_json(build / "routes.json")
     chosen = candidates(build, package_paths, args.samples, args.missing)
-    scope = config.get("mineru") or {}
     outside_scope = []
     if args.command == "run" and not args.only:
         chosen, outside_scope = select_batch_ocr(chosen, scope)

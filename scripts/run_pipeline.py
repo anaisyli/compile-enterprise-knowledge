@@ -18,7 +18,7 @@ from uuid import uuid4
 
 from build_progress import (INPUT_DIGEST_CACHE, PIPELINE_CHECKPOINT, VERIFY_REPORT, batch_id, curation_inputs,
                             extracted_inputs, file_digest, output_digests, package_digests,
-                            package_input_digests, routing_inputs)
+                            package_input_digests, routing_inputs, unapproved_packages)
 from kb_common import (BUILD_DIRECTORY, LOCK_HOLDER, SITE_VIEW_ROOT, canonical_path, expand_packages, is_light_mode,
                        is_package, load_config, load_json, run_lock, sha256_file, site_view_unset, write_json)
 from kb_state import STATE, config_base, json_object, record_adopted, restore
@@ -137,6 +137,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--images", choices=["none", "xlsx", "all"], default=None,
                         help="Image extraction mode (with --vault, defaults to the last published setting; otherwise xlsx)")
     parser.add_argument("--max-image-mb", default=None)
+    parser.add_argument("--prepare-ocr", action="store_true",
+                        help="Only refresh routes.json and page-triage.json (sample gate, extraction, blocks, page-check plan) "
+                             "before MinerU/Reducto; stops before guard, render and verify. Run the full pipeline after OCR.")
     parser.add_argument("--tiers", default=None, help="Tiers to publish; with --vault defaults to last published setting, otherwise T1,T2,T4")
     parser.add_argument("--skip-t3-gate", action="store_true", help="Tests only")
     return parser.parse_args()
@@ -228,10 +231,18 @@ def main() -> int:
     config_hash = sha256_file(config_path) if config_path and config_path.is_file() else None
     config = load_config(config_path if config_hash else None)
     packages = package_digests([Path(path) for path in args.package])
+    if unapproved_packages(config, packages):
+        # Checked before re-hashing every original: a stale approval is found in a second, not after 30 minutes.
+        print("初筛包/初筛记录自上次阶段 1 批准后已发生变化，请先运行 kb_next.py plan 确认新分流方案并执行 "
+              "kb_next.py apply-plan，不要直接运行 run_pipeline.py。")
+        return 2
     package_inputs = package_input_digests([Path(path) for path in args.package], build / INPUT_DIGEST_CACHE, update_cache=True)
     mineru_dir = Path(args.ocr_text_dir).resolve() if args.ocr_text_dir else None
     source_inputs = extracted_inputs(build, mineru_dir)
     route_inputs = routing_inputs(build, config)
+    if args.prepare_ocr and args.start_from != "extract":
+        print("--prepare-ocr 要从提取开始跑，已忽略 --from。")
+        args.start_from = "extract"
     if args.start_from != "extract" and previous and (
         previous.get("packages") != packages
         or previous.get("package_inputs") != package_inputs
@@ -314,6 +325,11 @@ def main() -> int:
     if config.get("build_stage") != "sources_only" and not is_light_mode(config):
         stages.extend([("curate.py", ["prepare", *common]), ("curate.py", ["build", *common])])
     stages.append(("verify_kb.py", [*sources, *ocr, *common]))
+    if args.prepare_ocr:
+        # Only what MinerU/Reducto read before running: routes.json (extract_blocks) and
+        # page-triage.json (page_check plan). No verified state is written: the report was removed above
+        # and the checkpoint below carries no build_id or validated_files, so nothing can be published from it.
+        stages = [(script, arguments) for script, arguments in stages if script in {"extract_blocks.py", "page_check.py"}]
     checkpoint = {
         "batch_id": batch_id(config),
         "build_stage": config.get("build_stage", "full"),
@@ -378,6 +394,10 @@ def main() -> int:
             # A mostly scanned package may fail verification until OCR fills its source layer.
             checkpoint["source_inputs"] = extracted_inputs(build, mineru_dir)
             write_json(checkpoint_path, checkpoint)
+    if args.prepare_ocr:
+        print("== 已刷新 routes.json 与 page-triage.json（--prepare-ocr，未筛查、未渲染、未校验）。"
+              "跑完 MinerU/Reducto 后，再完整运行一次 run_pipeline.py 合入结果。")
+        return 0
     if (build / "run-info.json").is_file():
         info = load_json(build / "run-info.json")
         info.update({"images": args.images, "max_image_mb": args.max_image_mb, "tiers": args.tiers})

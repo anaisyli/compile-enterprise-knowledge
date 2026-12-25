@@ -59,6 +59,10 @@ LANDSCAPE_RATIO = 1.12
 LARGE_IMAGE_SHARE = 0.04
 DENSE_DRAWINGS = 80
 SHORT_TEXT_CHARS = 250
+# A short datasheet (<= 3 pages) whose every page carries a real text layer goes to MinerU's free quota,
+# even when a cover photo or a curve page makes it look visual. Scans and brochures stay with Reducto.
+SHORT_DATASHEET_PAGES = 3
+TEXT_PAGE_MIN_CHARS = 20
 
 
 def count_pptx_slides(path: Path) -> int | None:
@@ -98,6 +102,8 @@ def inspect_pdf_layout(path: Path) -> dict[str, Any]:
         indices = sorted({round(i * (total - 1) / max(sample_count - 1, 1)) for i in range(sample_count)})
         landscape = 0
         visual = 0
+        text_chars = 0
+        text_pages = 0
         for idx in indices:
             page = doc[idx]
             rect = page.rect
@@ -105,6 +111,8 @@ def inspect_pdf_layout(path: Path) -> dict[str, Any]:
             if rect.width > rect.height * LANDSCAPE_RATIO:
                 landscape += 1
             text_len = len((page.get_text("text") or "").strip())
+            text_chars += text_len
+            text_pages += text_len >= TEXT_PAGE_MIN_CHARS
             large_imgs = sum(
                 1 for img in page.get_image_info()
                 if (img["bbox"][2] - img["bbox"][0]) * (img["bbox"][3] - img["bbox"][1]) > area * LARGE_IMAGE_SHARE
@@ -118,6 +126,9 @@ def inspect_pdf_layout(path: Path) -> dict[str, Any]:
             "pages": total,
             "landscape_ratio": round(landscape / len(indices), 2),
             "visual_ratio": round(visual / len(indices), 2),
+            "text_chars": text_chars,
+            # Every sampled page has text and there is a real amount of it: a native text layer, not a scan.
+            "native_text": text_pages == len(indices) and text_chars / len(indices) >= SHORT_TEXT_CHARS,
             "inspected": True,
         }
     finally:
@@ -152,6 +163,11 @@ def recommend_method(path: Path | None, suffix: str, catalog: bool, relpath: str
             return {"method": "mineru", "pages": None, "reason": f"PDF 预检异常（{layout['error']}），默认先列 MinerU", "error": layout["error"]}
         if catalog:
             return {"method": "reducto", "pages": layout["pages"], "reason": "产品画册/宣传册 PDF，图文排版复杂，适合 Reducto", "layout": layout}
+        if (layout.get("native_text") and layout["pages"] and layout["pages"] <= SHORT_DATASHEET_PAGES
+                and layout["landscape_ratio"] < 0.4):
+            return {"method": "mineru", "pages": layout["pages"],
+                    "reason": "短页规格书且有原生文字层，优先走 MinerU 免费额度",
+                    "layout": layout}
         if layout["landscape_ratio"] >= 0.4 or layout["visual_ratio"] >= 0.45:
             return {"method": "reducto", "pages": layout["pages"],
                     "reason": f"设计/图文页占比高（横版 {int(layout['landscape_ratio']*100)}%、图文/低字 {int(layout['visual_ratio']*100)}%），适合 Reducto",
@@ -980,11 +996,11 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
             if routes_path.is_file() and triage_path.is_file():
                 step_hint = (
                     "配置或路由输入已变更（routes.json 需刷新，并非缺少 OCR 缓存）；"
-                    "请去掉 --from guard 重跑一次 run_pipeline.py（已有 Reducto/MinerU 缓存会自动复用，不重复计费）。"
+                    "请运行 run_pipeline.py --prepare-ocr --images all 刷新分流后再跑 OCR；OCR 都已就绪时，去掉 --from guard 完整重跑一次 run_pipeline.py（已有 Reducto/MinerU 缓存会自动复用，不重复计费）。"
                 )
             else:
                 step_hint = (
-                    "先运行 run_pipeline.py --images all（生成 routes.json 与 page-triage.json），"
+                    "先运行 run_pipeline.py --prepare-ocr --images all（只刷新 routes.json 与 page-triage.json，不筛查、不校验，比完整跑快），"
                     "再按已批准的分流方案运行 mineru_ocr.py run / reducto_ocr.py run（若为 AI 自己处理则在无字页时运行 ai_read.py export -> 看图转写 -> ai_read.py collect），"
                     "最后重跑一次 run_pipeline.py --images all 合入结果并生成 page-check 待办。"
                 )

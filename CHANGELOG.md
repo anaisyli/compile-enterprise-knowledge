@@ -15,6 +15,20 @@
 
 ## 2026-12-25
 
+### 初筛变更早拦、OCR 前轻量刷新分流、短页规格书走 MinerU
+
+起因：P-018 初筛记录在 12-24 增量扫描后变了，但阶段 1 批准还是旧的。流水线和 dry-run 各跑了几十分钟才被门禁拦下。另外跑 OCR 前要先完整跑一遍流水线才能刷新 `routes.json`，很多 1–3 页规格书因封面大图被默认送进收费的 Reducto。
+
+- 改了什么：
+  - `scripts/build_progress.py`：新增 `unapproved_packages(config, packages)`，按 `drive_mappings` 把路径换成同一种写法后比对阶段 1 批准的 `stage_authorization.packages`；没有批准记录时不拦。新增 `stale_routes(build, scope, config)` 与 `STALE_ROUTES_HINT`。
+  - `scripts/run_pipeline.py`：算完 `package_digests` 后立刻比对批准记录，对不上就报错退出（退出码 2），提示先跑 `kb_next.py plan` / `apply-plan`。新增 `--prepare-ocr`：只跑 `sample_gate`、`extract_package_text`、`extract_blocks`、`page_check.py plan`，刷新 `routes.json` 与 `page-triage.json` 后结束；不筛查、不渲染、不校验，校验报告照旧在开头删除，检查点不写 `build_id` / `validated_files`，所以不能据此发布。
+  - `scripts/mineru_ocr.py`、`scripts/reducto_ocr.py`：`run` 开头检查 `routes.json`。文件不存在，或本批已批准（扣除 `excluded_items`）的文件缺失、`source_hash` 对不上，就停下并提示先跑 `run_pipeline.py --prepare-ocr`。
+  - `scripts/kb_next.py`：阶段 2 提示改为推荐 `run_pipeline.py --prepare-ocr --images all`。`inspect_pdf_layout` 新增 `text_chars`、`native_text`（每个抽样页都有字、平均每页不少于 250 字）。`recommend_method`：非画册、不超过 3 页、非横版、有原生文字层的 PDF 默认走 MinerU，理由“短页规格书且有原生文字层，优先走 MinerU 免费额度”；画册、PPT、横版、扫描件仍走 Reducto，阶段 1 仍可手动改。
+- 影响文件：上述 5 个脚本、`tests/test_batch_gates.py`。
+- 风险：以后新项目里短页规格书的默认 OCR 去向会变；MinerU 读曲线图和复杂表格可能不如 Reducto。
+- 怎么验证的：新增 `tests/test_batch_gates.py`（9 项：无批准记录不拦、指纹变化拦、盘符与 UNC 视为同一路径、`routes.json` 缺失或过期拦截、扣除排除项、短页规格书走 MinerU、画册/扫描件/长文档/横版仍走 Reducto、流水线开头 1 秒拦住未重批的初筛、`--prepare-ocr` 只跑到分级且不留校验通过态）。回归 `test_kb_next`、`test_pipeline`、`test_incremental_rebuild`、`test_input_digest_cache` 及引用 OCR 脚本的测试。
+- 迁移：已有知识库不用迁移。已经在跑的 P-018 用的是运行目录副本，不受影响。
+
 ### 表名敏感词过滤、Unicode 路径回退与阶段 4 提醒
 
 起因：P-018 暴露出两类可复发于其他客户的边界问题——Excel 工作表名含“价格依据”等敏感词会被拼进产品汇总表链接触发校验失败；部分含拉丁重音字母（如 `António`、`Geschäftsführer`、`İbrahim`）的文件在磁盘和清单间存在 NFC/NFD 编码差异导致找不到文件。同时补充阶段 4 集中改完再跑一次 `--from guard` 的操作提醒。
