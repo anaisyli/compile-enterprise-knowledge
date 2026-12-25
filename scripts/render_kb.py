@@ -24,7 +24,7 @@ from pictures import (build_pictures, ensure_dimension_previews, load_media, pag
                       write_index as write_picture_index)
 from products import Matcher, catalog as product_catalog, place_media
 from site_view import write_site
-from guard_blocks import HARD_PATTERNS, compile_terms
+from guard_blocks import HARD_PATTERNS, ROW_PATTERNS, compile_terms
 from kb_common import (
     SCREEN_SETTINGS,
     is_screen_record,
@@ -623,7 +623,9 @@ def write_table_summary(clean: Path, visible: list[dict[str, Any]], docs: dict[s
         for role in ("style", "name", "description", "fabric", "size"):
             if cells.get(role) and cells[role] not in entry["values"][role]:
                 entry["values"][role].append(cells[role])
-        link = f"[[{Path(doc['file_name']).stem}#{block['group']}|{doc['title']}]]"
+        # Omit a sheet/group anchor when its name itself carries a quote or guard term.
+        group = block['group'] if not any(p.search(block['group'] or "") for p in (*HARD_PATTERNS.values(), *ROW_PATTERNS.values())) else ""
+        link = f"[[{Path(doc['file_name']).stem}{'#' + group if group else ''}|{doc['title']}]]"
         if link not in entry["sources"]:
             entry["sources"].append(link)
         entry["images"].extend(name for name in block.get("images", []) if name not in entry["images"])

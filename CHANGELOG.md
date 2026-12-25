@@ -15,6 +15,18 @@
 
 ## 2026-12-25
 
+### 表名敏感词过滤、Unicode 路径回退与阶段 4 提醒
+
+起因：P-018 暴露出两类可复发于其他客户的边界问题——Excel 工作表名含“价格依据”等敏感词会被拼进产品汇总表链接触发校验失败；部分含拉丁重音字母（如 `António`、`Geschäftsführer`、`İbrahim`）的文件在磁盘和清单间存在 NFC/NFD 编码差异导致找不到文件。同时补充阶段 4 集中改完再跑一次 `--from guard` 的操作提醒。
+
+- 改了什么：
+  - `scripts/render_kb.py`：`write_table_summary` 拼接汇总表维基链接时，若 `block['group']` 命中 `HARD_PATTERNS` 或 `ROW_PATTERNS` 则省略 `#分组` 锚点，避免把敏感表名带入汇总表。
+  - `scripts/kb_common.py`：`asset_file` 与 `route_file` 新增 `_resolve_unicode_variant` 通用回退——纯 ASCII 与常规中文路径 NFC==NFD 直接零开销返回；仅在原路径不存在且存在 NFC/NFD 变体时尝试查找，有 `source_hash` 时必须 SHA-256 一致才采纳。
+  - `SKILL.md`：在阶段 4 消化待办末尾补充“把本阶段要改的审核决定集中改完再统一跑一次，避免改一点跑一轮”。
+- 影响文件：`scripts/render_kb.py`、`scripts/kb_common.py`、`SKILL.md`、`tests/test_render_and_unicode_paths.py`。
+- 怎么验证的：新增 `tests/test_render_and_unicode_paths.py`（3 项：敏感表名过滤、NFC↔NFD 双向回退与错误哈希拦截），并回归 `tests/test_input_digest_cache.py` 与 `tests/test_samples_tables.py` 全部通过。
+- 迁移：已有知识库无需迁移。
+
 ### 初筛排除规则补充（质检/供应商模板与包材检测报告）
 
 起因：实测客户资料中存在 `mill cert`、供应商调查/模板请求表，以及缠绕膜/胶带/油墨/木托盘的 RoHS/REACH/SGS/重金属检测报告等非产品知识文件，需在确定性规则层直接排除。

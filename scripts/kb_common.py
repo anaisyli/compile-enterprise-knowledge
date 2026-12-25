@@ -11,6 +11,7 @@ import ntpath
 import os
 import re
 import sys
+import unicodedata
 import urllib.parse
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
@@ -543,13 +544,42 @@ def expand_packages(raw_packages: list[str | Path], drive_mappings: dict[str, st
     return result
 
 
+def _resolve_unicode_variant(root: Path, relative: str, expected_sha256: str = "") -> Path:
+    """Fall back between NFC and NFD paths when a file with accented characters is missing.
+
+    Pure ASCII and standard CJK paths have identical NFC/NFD forms and return immediately
+    with zero extra filesystem calls. When an alternative normalization exists and a
+    source_hash is known, accept it only if the file's SHA-256 matches."""
+    path = root / relative
+    nfc = unicodedata.normalize("NFC", relative)
+    nfd = unicodedata.normalize("NFD", relative)
+    if nfc == relative == nfd:
+        return path
+    try:
+        if Path(long_path(path)).is_file():
+            return path
+        for alt in (nfd, nfc):
+            if alt == relative:
+                continue
+            candidate = root / alt
+            if Path(long_path(candidate)).is_file():
+                if not expected_sha256 or sha256_file(candidate) == expected_sha256:
+                    return candidate
+    except OSError:
+        return path
+    return path
+
+
 def asset_file(package: Path, asset: dict[str, Any]) -> Path:
-    return Path(asset.get("file_root") or package) / asset["path"]
+    root = Path(asset.get("file_root") or package)
+    return _resolve_unicode_variant(root, asset["path"], str(asset.get("source_hash") or ""))
 
 
 def route_file(route: dict[str, Any]) -> Path | None:
     root = route.get("file_root") or route.get("package")
-    return Path(root) / route["path"] if root and route.get("path") else None
+    if not (root and route.get("path")):
+        return None
+    return _resolve_unicode_variant(Path(root), route["path"], str(route.get("source_hash") or ""))
 
 
 def media_file(entry: dict[str, Any]) -> Path | None:
