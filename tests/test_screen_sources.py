@@ -1166,6 +1166,49 @@ class ScreenSourcesTests(unittest.TestCase):
             dec, code, _ = screen_sources.rule_decision(name, 1024, rules)
             self.assertNotEqual(code, "packaging_supplier_report", name)
 
+    def test_shipping_logistics_does_not_exclude_bl_model_prefixes(self) -> None:
+        rules = screen_sources.load_rules()
+        product_models = [
+            "BL-CSFGHG-2.5X11.pdf",
+            "BL-YW-IR1902D液位传感器.pdf",
+            "产品规格书BL-3548-ELF.pdf",
+            "BL_1002_Datasheet.pdf",
+        ]
+        for name in product_models:
+            dec, code, _ = screen_sources.rule_decision(name, 2048, rules)
+            self.assertEqual(dec, "A", f"{name} unexpectedly got {dec}/{code}")
+            self.assertNotEqual(code, "shipping_logistics", name)
+
+        real_bl_docs = [
+            "Sea BL 202601.pdf",
+            "Draft BL 8899.pdf",
+            "Telex BL.pdf",
+            "Original_BL_2026.pdf",
+            "BL copy.pdf",
+            "BL-No-12345.pdf",
+            "Bill of Lading.pdf",
+            "海运提单.pdf",
+        ]
+        for name in real_bl_docs:
+            dec, code, _ = screen_sources.rule_decision(name, 2048, rules)
+            self.assertEqual((dec, code), ("E", "shipping_logistics"), name)
+
+    def test_brief_shows_deterministic_exclude_samples_and_mass_warning(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = root / "raw"
+            rec = root / "record"
+            write_file(raw / "BL-1001.pdf", b"%PDF-1.4\nhello")
+            for idx in range(10):
+                write_file(raw / f"Draft BL {idx:02d}.pdf", b"%PDF-1.4\nshipping")
+            code, out = run_cli("scan", "--source", str(raw), "--record", str(rec), "--project-id", "P-903", "--company", "百灵电子")
+            self.assertEqual(code, 0, out)
+            code, brief_out = run_cli("brief", "--record", str(rec))
+            self.assertEqual(code, 0, brief_out)
+            self.assertIn("BL-1001.pdf", brief_out)
+            self.assertIn("批量排除抽查提醒", brief_out)
+            self.assertIn("Draft BL 00.pdf", brief_out)
+
 
 if __name__ == "__main__":
     unittest.main()

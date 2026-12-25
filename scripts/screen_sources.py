@@ -1460,9 +1460,23 @@ def brief(args: argparse.Namespace) -> int:
     excluded = [r for r in live if r["decision"] == "E" and r.get("decided_by") == "rule"]
     by_reason = Counter(r["reason_code"] for r in excluded)
     lines.append(f"## 规则判 E（{len(excluded)} 个）：" + "、".join(f"{REASON_LABELS.get(k, k)} {v}" for k, v in by_reason.most_common()))
+    det_exclude_codes = set((rules.get("deterministic_exclude") or {}).keys())
+    det_by_reason: dict[str, list[dict[str, str]]] = {}
     for row in excluded:
         if row["reason_code"] in {"order_finance", "quotation", "competitor", "seo_ops", "internal_ops"} or row["asset_kind"] == "archive":
             lines.append(f"- {row['item_id']} | {place_of(row, by_id, roots)} | {row['reason_code']} {row.get('reason_note', '')}".rstrip())
+        elif row["reason_code"] in det_exclude_codes:
+            det_by_reason.setdefault(row["reason_code"], []).append(row)
+    for code, items in sorted(det_by_reason.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        label = REASON_LABELS.get(code, code)
+        if len(items) >= 10:
+            lines.append(f"- ⚠️ 批量排除抽查提醒：{label}（{code}）一次性排除了 {len(items)} 份文件，请务必抽查下列样例确认无型号前缀或关键词误杀：")
+        else:
+            lines.append(f"- 确定性排除样例：{label}（{code}，共 {len(items)} 份）：")
+        for row in items[:5]:
+            lines.append(f"  - {row['item_id']} | {place_of(row, by_id, roots)} | {row.get('reason_note', '')}".rstrip())
+        if len(items) > 5:
+            lines.append(f"  - …其余 {len(items) - 5} 份见 初筛说明.md / 初筛清单.csv")
     emb_audit = read_json(record / EMBEDDED_AUDIT, {})
     emb_suspects = emb_audit.get("all_suspects") or []
     emb_pending_d = emb_audit.get("all_pending_d") or []
