@@ -22,14 +22,14 @@
 第 1 项的细节：
 - 接口：`package_input_digests(packages, cache_path: Path | None = None)`。不传 `cache_path` 时和现在完全一样，不影响现有测试。
 - 调用点共 9 处：`run_pipeline.py` 3 处、`verify_kb.py` 2 处、`publish_vault.py`、`kb_next.py`、`refresh_navigation.py`、`build_progress.py` 自身各 1 处。`kb_next status` 也会触发整份重读，一并处理。
-- 只有 `run_pipeline.py` 写缓存。`verify_kb.py`、`publish_vault.py`（含 `--dry-run`）、`kb_next.py`、`refresh_navigation.py` 只读缓存，不回写。dry-run 保持只读预览。
+- `run_pipeline.py` 和 `verify_kb.py` 写缓存（两者本来就占运行目录锁、会写文件）。`publish_vault.py`（含 `--dry-run`）、`kb_next.py`、`refresh_navigation.py` 只读缓存，不回写，dry-run 保持只读预览。这样已经跑完流水线的库（如 P-018）不用重跑 `run_pipeline.py`，跑一次 `verify_kb.py` 就能建好缓存。
 - 并发：`publish_vault.py` 在 dry-run 时也会占运行目录锁 `.run_pipeline.lock`，只是不占知识库锁。缓存放在运行目录，有这把锁兜着，不会两个进程同时写。缓存写入用“先写临时文件再改名”，中途断掉也不会留下半个文件。
 
 不做：不改读 `extract-status.json` 里的页数（会让“漏图也能过”的问题回来）；不放松任何检查。
 
 验证：改前改后各跑一次计时。错误清单排序后必须一模一样（第 2+3 项合并后，先后顺序可能变，内容不能变）。dry-run 预览的新增数、撤下数也必须一样。再用一个小库回归，并跑 `tests/test_incremental_rebuild.py`、`tests/test_kb_next.py`。
 
-迁移：已有知识库不用迁移，第一次运行会建好缓存。
+迁移：已有知识库不用迁移。改完后第一次跑 `run_pipeline.py` 或 `verify_kb.py` 会建好缓存，这一次还是慢；之后的校验和 dry-run 才会变快。测提速效果时，要先跑一次建缓存，再计时。
 
 ## 2026-12-24
 
