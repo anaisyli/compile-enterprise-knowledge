@@ -648,6 +648,16 @@ def main() -> int:
         except Exception as exc:  # A damaged file is reported, never stops the run.
             return asset["item_id"], {**base, "status": "failed", "error": type(exc).__name__, "characters": 0}
         units = result.pop("units", [])
+        # Some PDF fonts expose UTF-16 surrogate code units. Join valid pairs
+        # and explicitly mark unpaired units instead of aborting the batch.
+        repaired = 0
+        for unit in units:
+            text = unit.get("text", "")
+            if any(0xD800 <= ord(char) <= 0xDFFF for char in text):
+                unit["text"] = text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+                repaired += 1
+        if repaired:
+            result["unicode_repaired_units"] = repaired
         if units:
             write_json(text_dir / f"{asset['item_id']}.json", {"item_id": asset["item_id"], "units": units})
         return asset["item_id"], {**base, **result}
@@ -672,6 +682,8 @@ def main() -> int:
                         if old_status.get(key) and not status.get(key):
                             status[key] = old_status[key]
             statuses[item_id] = status
+            # Keep completed file metadata if a later worker fails.
+            write_json(status_path, {"items": statuses})
             if status["status"] not in {"read_ok", "partial", "needs_ocr", "needs_libreoffice"}:
                 unit_file.unlink(missing_ok=True)
     # Folders an older version left behind when LibreOffice still held them.
