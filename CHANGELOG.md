@@ -19,6 +19,8 @@
 | 2+3 | `scripts/verify_kb.py` 约 350–441 行 | 先按块遍历查“正文一字不差”，再按文档遍历查“原文没漏”；每份文档都全扫 2.2 万个块，同一份原文读两次 | 先按 `doc_id` 给块分组，合并成一趟 `for doc in docs.values()`：每份原文读一次，两项检查一起做完再释放 | 错误的先后顺序可能变 |
 | 4 | `scripts/verify_kb.py` `page_picture_errors` | 每次打开已发布 PDF/PPT 数页数 | 按原件 SHA-256 缓存页数，缓存由 verify 自己维护 | 很小 |
 
+| 5 | `scripts/publish_vault.py`（`verify_kb.py` 同理） | 先花几十分钟重读原件核对输入，最后才查阶段门禁；P-018 在 2026-12-25 跑了 30 分钟后才因阶段 3、4 没走完被拦 | 读得快的门禁（`stage4-done.json`、`page-check` 待办、`kb_next` 阶段判断里不用重读原件的部分）挪到重读原件之前 | 只改先后顺序，不改门禁本身 |
+
 第 1 项的细节：
 - 接口：`package_input_digests(packages, cache_path: Path | None = None)`。不传 `cache_path` 时和现在完全一样，不影响现有测试。
 - 调用点共 9 处：`run_pipeline.py` 3 处、`verify_kb.py` 2 处、`publish_vault.py`、`kb_next.py`、`refresh_navigation.py`、`build_progress.py` 自身各 1 处。`kb_next status` 也会触发整份重读，一并处理。
