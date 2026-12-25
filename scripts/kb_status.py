@@ -58,6 +58,7 @@ def count_stages(header: list[str], rows: dict[str, list[str]]) -> dict[str, int
         "awaiting_reply": sum(b in CUS_AWAITING_STAGES for b in open_bases),
         "to_verify": sum(b in CUS_VERIFY_STAGES for b in open_bases),
         "unsent": sum(b in CUS_UNSENT_STAGES for b in open_bases),
+        "draft": sum(b == "待汇总" for b in open_bases),
     }
 
 
