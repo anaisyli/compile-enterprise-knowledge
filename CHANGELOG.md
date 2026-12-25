@@ -16,13 +16,18 @@
 | 顺序 | 位置 | 现在 | 改成 | 风险 |
 |---|---|---|---|---|
 | 1 | `scripts/build_progress.py` `package_input_digests` | 每次整份重读初筛包里约 1.5 万个原件算 SHA-256（`run_pipeline`、`verify_kb`、`publish_vault --dry-run` 各读一遍） | 按“大小 + 修改时间”缓存指纹，没变就复用，变了才重读；缓存放本机运行目录 | 内容改了但大小和时间都没变时会漏掉，极少见 |
-| 2 | `scripts/verify_kb.py` 约 410–411 行 | 每份文档都全扫 2.2 万个块 | 先按 `doc_id` 分组 | 几乎没有 |
-| 3 | `scripts/verify_kb.py` 约 365 / 413 行 | 同一份原文读两次 | 逐份读一次、用完即丢 | 几乎没有 |
+| 2+3 | `scripts/verify_kb.py` 约 350–441 行 | 先按块遍历查“正文一字不差”，再按文档遍历查“原文没漏”；每份文档都全扫 2.2 万个块，同一份原文读两次 | 先按 `doc_id` 给块分组，合并成一趟 `for doc in docs.values()`：每份原文读一次，两项检查一起做完再释放 | 错误的先后顺序可能变 |
 | 4 | `scripts/verify_kb.py` `page_picture_errors` | 每次打开已发布 PDF/PPT 数页数 | 按原件 SHA-256 缓存页数，缓存由 verify 自己维护 | 很小 |
+
+第 1 项的细节：
+- 接口：`package_input_digests(packages, cache_path: Path | None = None)`。不传 `cache_path` 时和现在完全一样，不影响现有测试。
+- 调用点共 9 处：`run_pipeline.py` 3 处、`verify_kb.py` 2 处、`publish_vault.py`、`kb_next.py`、`refresh_navigation.py`、`build_progress.py` 自身各 1 处。`kb_next status` 也会触发整份重读，一并处理。
+- 只有 `run_pipeline.py` 写缓存。`verify_kb.py`、`publish_vault.py`（含 `--dry-run`）、`kb_next.py`、`refresh_navigation.py` 只读缓存，不回写。dry-run 保持只读预览。
+- 并发：`publish_vault.py` 在 dry-run 时也会占运行目录锁 `.run_pipeline.lock`，只是不占知识库锁。缓存放在运行目录，有这把锁兜着，不会两个进程同时写。缓存写入用“先写临时文件再改名”，中途断掉也不会留下半个文件。
 
 不做：不改读 `extract-status.json` 里的页数（会让“漏图也能过”的问题回来）；不放松任何检查。
 
-验证：改前改后各跑一次计时；错误清单和 dry-run 预览（新增数、撤下数）必须一模一样；再用一个小库回归。
+验证：改前改后各跑一次计时。错误清单排序后必须一模一样（第 2+3 项合并后，先后顺序可能变，内容不能变）。dry-run 预览的新增数、撤下数也必须一样。再用一个小库回归，并跑 `tests/test_incremental_rebuild.py`、`tests/test_kb_next.py`。
 
 迁移：已有知识库不用迁移，第一次运行会建好缓存。
 
