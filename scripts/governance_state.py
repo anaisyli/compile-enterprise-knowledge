@@ -390,6 +390,7 @@ def review(build: Path) -> Path:
                              "note": advice})
     if not number:
         lines.extend(["没有需要内部决定的事项。", ""])
+    routes = load_json(build / "routes.json") if (build / "routes.json").is_file() else {}
     lines.extend(["## 清单 B：可以攒进下一批问客户的", ""])
     letter = 0
     for group, test in (("一、资料公开与授权（能不能用）", True), ("二、事实与参数（以哪个为准）", False)):
@@ -400,7 +401,8 @@ def review(build: Path) -> Path:
         lines.extend([f"### {group}", ""])
         for record in rows:
             letter += 1
-            lines.append(f"- B{letter}　{record['id']}｜{record['row'][0]}（{len(record.get('items', []))} 问）")
+            email_flag = "　⚠️ 邮箱抓取附件（建议内部排除，勿直接问客户）" if _is_email_attachment_cus(record, routes) else ""
+            lines.append(f"- B{letter}　{record['id']}｜{record['row'][0]}（{len(record.get('items', []))} 问）{email_flag}")
             template.append({"ref": f"B{letter}", "id": record["id"], "action": "export"})
         lines.append("")
     if not letter:
@@ -823,8 +825,20 @@ def cus_export(build: Path, ids: list[str] | None) -> dict[str, Any]:
         note(state["items"][record_id], f"导出到批次 {batch}，等待发送")
     save_state(build, state)
     rewrite(build, state)
-    return {"batch": batch, "replaces": replaced, "internalOnly": held, "exported": len(chosen), "questions": count, "file": str(target),
-            "next": f"发给客户后运行 cus-sent --batch {batch}；客户回复后用 apply_answers.py --answers <回复的表> 读回"}
+    email_warnings = [
+        f"{cid}（{index[cid]['row'][0]}）"
+        for cid in chosen
+        if _is_email_attachment_cus(index[cid], routes)
+    ]
+    result: dict[str, Any] = {
+        "batch": batch, "replaces": replaced, "internalOnly": held, "exported": len(chosen),
+        "questions": count, "file": str(target),
+        "next": f"发给客户后运行 cus-sent --batch {batch}；客户回复后用 apply_answers.py --answers <回复的表> 读回",
+    }
+    if email_warnings:
+        result["email_attachment_warnings"] = email_warnings
+        result["email_attachment_note"] = "以上条目来自邮箱往来附件，通常建议内部排除，确认确需向客户询问后再发出。"
+    return result
 
 
 def cus_sent(build: Path, batch: str) -> dict[str, Any]:
@@ -1510,6 +1524,23 @@ _ANON_HASH_BOOK_RE = re.compile(
 )
 _INTERNAL_AUDIT_NOTE_RE = re.compile(r"禁止直接当成|自有规格|仅作内部|待内部|内部审核|不入库|进知识库|初筛|台账|来源层|整理页")
 _GENERIC_ASK_REASONS = {"", "初筛时标记为待客户确认。", "初筛时标记为待客户确认"}
+
+
+def _is_email_attachment_cus(record: dict[str, Any], routes: dict[str, Any]) -> bool:
+    """Detect CUS items originating from email-scraped attachments (附件/...), which usually should be closed internally."""
+    for sub in record.get("items", []):
+        paths = [str(sub.get("place") or "")]
+        item_ids = list(sub.get("related_item_ids") or [])
+        if sub.get("item_id"):
+            item_ids.append(sub["item_id"])
+        for iid in item_ids:
+            route = routes.get(iid) or {}
+            paths.extend([str(route.get("source_relpath") or ""), str(route.get("path") or "")])
+        for raw in paths:
+            norm = raw.replace("\\", "/").strip()
+            if norm.startswith("附件/") or "/附件/" in norm:
+                return True
+    return False
 
 
 def _clean_customer_facing_text(text: str, source_stem: str = "") -> str:
