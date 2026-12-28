@@ -197,7 +197,7 @@ print(claim_id.claim_for_project(Path(sys.argv[2]), Path(sys.argv[3]), company="
                 "8": ["8", "", "", "待汇总"]}
         self.assertEqual(
             kb_status.count_stages(header, rows),
-            {"pending": 3, "resolved": 4, "system_solved": 1, "awaiting_reply": 1, "to_verify": 1, "unsent": 1},
+            {"pending": 3, "resolved": 4, "system_solved": 1, "awaiting_reply": 1, "to_verify": 1, "unsent": 1, "draft": 1},
         )
 
     def test_screen_scan_auto_claims_once(self) -> None:

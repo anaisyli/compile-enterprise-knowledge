@@ -431,7 +431,7 @@ def _audit_light_guardrails(vault: Path) -> tuple[list[str], list[str]]:
         if doc_meta:
             bad_refs: list[str] = []
             for m in _WIKILINK_RE.finditer(body_no_map):
-                target = m.group(1).split("|", 1)[0].split("#", 1)[0].strip().replace("\\", "/").removesuffix(".md")
+                target = m.group(1).split("|", 1)[0].rstrip("\\").split("#", 1)[0].strip().replace("\\", "/").removesuffix(".md")
                 meta = doc_meta.get(target) or doc_meta.get(Path(target).name)
                 if not meta:
                     continue

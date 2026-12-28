@@ -29,7 +29,7 @@ from sections import load_dictionary, normalize_heading
 
 CUSTOMER_DIR = Path("03_正式知识/10_客户知识")
 PROGRAM_BLOCK_RE = re.compile(r"<!-- 程序生成:(\S+) 开始 -->.*?<!-- 程序生成:\1 结束 -->", re.S)
-LINK_RE = re.compile(r"!?\[\[([^\]|#]*)(?:#([^\]|]*))?(?:\|([^\]]*))?\]\]")
+LINK_RE = re.compile(r"!?\[\[([^\]|#]*?)(?:#([^\]|]*?))?(?:\\?\|([^\]]*))?\]\]")
 NEGATIVE_RE = re.compile(
     r"未找到|找不到|没有(?:找到|证明|提供|资料|可核实|证据|统一|承诺)?|未提供|未证明|未见|未核实|尚未|暂无|无法|缺少|"
     r"不得|不能|不可|不要|不应|不代表|不构成|不等于|不提供|不承诺|不宣称|不据此|不推断|"
