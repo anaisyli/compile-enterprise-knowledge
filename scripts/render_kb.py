@@ -187,7 +187,11 @@ def flag_note(block: dict[str, Any], anm_ids: dict[str, str]) -> str:
     for flag in block.get("flags", []):
         anm = anm_ids.get(flag["type"], "")
         if flag["type"] == "unverified_name":
-            notes.append(f"⚠ 含没核实的词：{'、'.join(flag['terms'][:6])}（{anm}）")
+            if not anm and anm_ids.get("unverified_name_retained"):
+                anm = anm_ids["unverified_name_retained"]
+                notes.append(f"⚠ 以下品牌、认证或 IP 词保留使用风险 {'、'.join(flag['terms'][:6])}（{anm}）")
+            else:
+                notes.append(f"⚠ 含没核实的词：{'、'.join(flag['terms'][:6])}（{anm}）")
         elif flag["type"] == "report_page":
             notes.append(f"⚠ 验货或检测报告模板，只作流程参考，不作为实际检测或认证证明（{anm}）" if flag.get("template")
                          else f"⚠ 检测或审核报告页，引用前核对日期、主体和适用范围（{anm}）")

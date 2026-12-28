@@ -450,11 +450,27 @@ def main() -> int:
     if (not args.sources_only or light_mode_vault) and (config.get("stage_authorization") or {}).get("batch_id"):
         from kb_next import detect_status
         status = detect_status(run, [], None, None)
+        stage = status.get("stage") or "unknown"
+        stage_name = status.get("stage_name") or stage
+        stage_hint = f"当前阶段：{stage}（{stage_name}）"
+        if stage == "stage4_governance":
+            stage_hint += "，缺少本批 stage4-done.json，请完成阶段 4 后运行 kb_next.py mark-stage4"
         if light_mode_vault:
-            if status["stage"] != "stage5_curate_publish" and not (status.get("curation") or {}).get("verified"):
-                raise SystemExit("本批尚未到达可发布阶段或未通过校验，请先按 kb_next.py status 提示补齐。")
-        elif status["stage"] != "stage5_curate_publish" or not status["curation"]["verified"] or status["curation"]["topics_remaining"]:
-            raise SystemExit("本批尚未完成建库或校验，请先按 kb_next.py status 提示补齐。")
+            if stage != "stage5_curate_publish" and not (status.get("curation") or {}).get("verified"):
+                raise SystemExit(
+                    f"本批尚未到达可发布阶段或未通过校验（{stage_hint}），请先按 kb_next.py status 提示补齐。"
+                )
+        elif stage != "stage5_curate_publish" or not status["curation"]["verified"] or status["curation"]["topics_remaining"]:
+            extra = stage_hint
+            if stage == "stage5_curate_publish":
+                curation = status.get("curation") or {}
+                if curation.get("topics_remaining"):
+                    extra += f"，尚有 {len(curation['topics_remaining'])} 个主题未整理"
+                elif not curation.get("verified"):
+                    extra += "，尚未通过 full 校验"
+            raise SystemExit(
+                f"本批尚未完成建库或校验（{extra}），请先按 kb_next.py status 提示补齐。"
+            )
     mineru_dir = Path(checkpoint["mineru_dir"]) if checkpoint.get("mineru_dir") else build / "mineru-units"
     package_paths = [Path(path) for path in checkpoint.get("packages", {})]
     checkpoint_config_path = Path(checkpoint["config_path"]) if checkpoint.get("config_path") else config_path

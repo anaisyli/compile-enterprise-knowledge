@@ -462,7 +462,15 @@ def fetch(url: str, timeout: int = 30) -> tuple[bytes, str]:
         encoding = response.headers.get("Content-Encoding", "")
         _FINAL_URLS[url] = response.geturl() or url
         raw = response.read(5 * 1024 * 1024)
-        return _decompress_response(raw, encoding), kind
+        try:
+            return _decompress_response(raw, encoding), kind
+        except EOFError:
+            # Some proxies truncate gzip payloads while keeping the encoding header.
+            # Retry this page without compression so the crawl can continue.
+            retry_headers = {"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
+            with urlopen(Request(_ascii_url(url), headers=retry_headers), timeout=timeout) as retry:
+                _FINAL_URLS[url] = retry.geturl() or url
+                return retry.read(5 * 1024 * 1024), retry.headers.get("Content-Type", kind)
 
 
 def public_host(host: str) -> bool:

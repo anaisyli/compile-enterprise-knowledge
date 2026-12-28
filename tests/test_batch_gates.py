@@ -109,6 +109,37 @@ class PipelineGateTests(unittest.TestCase):
         self.assertNotIn("build_id", checkpoint)
         self.assertNotIn("validated_files", checkpoint)
 
+    def test_publish_stage4_gate_reports_exact_stage_and_mark_stage4_hint(self) -> None:
+        import publish_vault  # noqa: E402
+
+        vault = self.root / "vault"
+        (vault / "01_工作台").mkdir(parents=True)
+        (vault / "05_数据与审核/70_构建状态").mkdir(parents=True)
+        (vault / "05_数据与审核/70_构建状态/kb-config.json").write_text(
+            json.dumps({"curation": {"mode": "light"}}), encoding="utf-8"
+        )
+        self.build.mkdir(parents=True, exist_ok=True)
+        (self.build / build_progress.VERIFY_REPORT).write_text(
+            json.dumps({"verified": True, "build_stage": "sources_only"}), encoding="utf-8"
+        )
+        cfg = json.loads(self.config.read_text(encoding="utf-8"))
+        cfg["build_stage"] = "sources_only"
+        cfg["curation"] = {"mode": "light"}
+        cfg["stage_authorization"] = {"batch_id": "b1", "packages": {str(self.package): "d1"}}
+        (self.build / "kb-config.json").write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
+
+        fake_status = {"stage": "stage4_governance", "stage_name": "阶段 4：自动消化待办并生成内部/客户双网页"}
+        with mock.patch.object(kb_next, "detect_status", return_value=fake_status), \
+                mock.patch.object(sys, "argv", [
+                    "publish_vault.py", "--out", str(self.out), "--vault", str(vault),
+                    "--sources-only", "--dry-run",
+                ]):
+            with self.assertRaises(SystemExit) as ctx:
+                publish_vault.main()
+        msg = str(ctx.exception)
+        self.assertIn("stage4_governance", msg)
+        self.assertIn("kb_next.py mark-stage4", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

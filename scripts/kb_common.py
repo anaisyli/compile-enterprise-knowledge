@@ -342,7 +342,8 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
         return []
     return [
         json.loads(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
+        # JSONL records end at LF. Unicode NEL/line/paragraph separators may occur inside JSON strings.
+        for line in path.read_text(encoding="utf-8").split("\n")
         if line.strip()
     ]
 

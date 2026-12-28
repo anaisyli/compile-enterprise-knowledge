@@ -309,11 +309,11 @@ def main() -> int:
     render = [*common, "--tiers", args.tiers, *(["--skip-t3-gate"] if args.skip_t3_gate else [])]
     stages: list[tuple[str, list[str]]] = []
     if args.start_from == "extract":
-        stages.extend([
-            ("extract_blocks.py", extract),
-            # Pick the pages to look at beside their text; the model's answers come in on the next run.
-            ("page_check.py", ["plan", *sources, *common]),
-        ])
+        stages.append(("extract_blocks.py", extract))
+        # Express builds deliberately skip the page-check stage. Keep the
+        # existing plan for traceability without rendering thousands of pages.
+        if args.prepare_ocr or not (config.get("express_mode") and (config.get("page_check") or {}).get("skip")):
+            stages.append(("page_check.py", ["plan", *sources, *common]))
     if args.start_from in {"extract", "guard"}:
         stages.extend([
             ("guard_blocks.py", [*repeat("--text-dir", args.text_dir), *common]),

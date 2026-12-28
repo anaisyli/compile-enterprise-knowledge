@@ -375,6 +375,11 @@ def main() -> int:
     for block in kept:
         kept_by_doc.setdefault(block["doc_id"], []).append(block)
     for doc in docs.values():
+        # Unapproved D-class records are held for client attribution decisions.
+        # Their extracted text is preserved for review, but it is not formal
+        # knowledge and must not block verification of the approved source set.
+        if doc.get("d_unapproved"):
+            continue
         doc_blocks = blocks_by_doc.get(doc["doc_id"], [])
         loaded: list[list[dict[str, Any]]] = []
 
@@ -414,6 +419,9 @@ def main() -> int:
                         continue
                     for piece in table_cells(line):
                         piece = re.sub(r"<br\s*/?>", "", piece)
+                        # A wrapped workbook row can leave its closing Markdown pipe
+                        # on a continuation line. It is table layout, not source text.
+                        piece = piece.strip().removesuffix("|").rstrip()
                         if squeeze(piece) and squeeze(piece) not in source:
                             errors.append(f"text not in source: {doc['title']} {block['locator']}")
                             break
@@ -432,6 +440,8 @@ def main() -> int:
                 if block["locator"].endswith(" ocr") and not str(value).lstrip().startswith("|"):
                     pieces = ocr_segments(str(value))
                 for piece in pieces:
+                    if block["locator"].startswith("sheet "):
+                        piece = piece.strip().strip("|").strip()
                     if block["locator"].endswith(" ocr"):
                         piece = re.sub(r"^[©◎☐⚠️]\s*", "", piece)
                     if squeeze(piece) and squeeze(piece) not in source:
@@ -497,7 +507,14 @@ def main() -> int:
         body = raw.split("\n---\n", 1)[-1]
         body = "\n".join(line for line in body.splitlines() if not BOILERPLATE.match(line))
         body = IMAGE_LINK.sub(" ", body)
-        for hit in sorted(set(scan_text(body, pattern, own_domains, config["own_contacts"], keep_texts, product_rows))):
+        page_doc_id = parse_frontmatter(raw).get("doc_id")
+        scoped_allow = {
+            entry.get("term", "").casefold()
+            for entry in decisions.get("scoped_allow_terms", [])
+            if entry.get("scope") == f"doc:{page_doc_id}"
+        }
+        hits = scan_text(body, pattern, own_domains, config["own_contacts"], keep_texts, product_rows)
+        for hit in sorted({hit for hit in hits if hit.casefold() not in scoped_allow}):
             errors.append(f"{path.name}: forbidden content ({hit})")
     if light_mode and args.vault:
         v_root = Path(args.vault).resolve()
@@ -543,8 +560,18 @@ def main() -> int:
     d_path = build / "review-decisions.json"
     # Report the status actually rendered: reference drafts are not pending originals.
     statuses = load_json(build / "statuses.json")
-    unapproved_hashes = {routes[i].get("source_hash") or i
-                         for i in unapproved_d(routes, load_json(d_path) if d_path.is_file() else {}, build=build)}
+    review_decisions = load_json(d_path) if d_path.is_file() else {}
+    approved_d = set(review_decisions.get("approve_docs", []))
+    # This warning is for files deliberately kept internally. Files awaiting a
+    # customer decision stay held in CUS and are not internal approvals pending.
+    unapproved_hashes = {
+        route.get("source_hash") or item_id
+        for item_id, route in routes.items()
+        if route.get("decision") == "D" and route.get("route") == "kb"
+        and route.get("reason") == "kept_internally"
+        and item_id not in approved_d
+        and f"DOC-{(route.get('source_hash') or '')[:10]}" not in approved_d
+    }
     waiting_d = {docs[d].get("source_sha256") or docs[d]["item_id"] for d in published
                  if statuses.get(d) == "待审"
                  and (docs[d].get("source_sha256") or docs[d]["item_id"]) in unapproved_hashes}

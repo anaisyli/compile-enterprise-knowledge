@@ -85,6 +85,21 @@ class TableSummaryAndUnicodePathTests(unittest.TestCase):
             found = kb_common.asset_file(pkg, {"path": nfd_name, "source_hash": digest})
             self.assertEqual(found, disk_nfc)
 
+    def test_load_jsonl_preserves_unicode_line_separators_inside_strings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "records.jsonl"
+            raw = '{"id": 1, "text": "a\u0085b\u2028c\u2029d"}\n{"id": 2, "text": "ok"}\n'
+            path.write_text(raw, encoding="utf-8")
+            rows = kb_common.load_jsonl(path)
+            self.assertEqual(rows, [{"id": 1, "text": "a\u0085b\u2028c\u2029d"}, {"id": 2, "text": "ok"}])
+
+    def test_flag_note_renders_anm_id_for_retained_brand_terms(self) -> None:
+        block = {"flags": [{"type": "unverified_name", "terms": ["GOGO", "WOGAN"]}]}
+        note = render_kb.flag_note(block, {"unverified_name_retained": "P-014-ANM-003"})
+        self.assertIn("GOGO、WOGAN", note)
+        self.assertIn("（P-014-ANM-003）", note)
+        self.assertNotIn("（）", note)
+
 
 if __name__ == "__main__":
     unittest.main()
