@@ -13,6 +13,19 @@
 
 （暂无）
 
+## 2026-12-28
+
+### 客户确认页补漏：替换匿名哈希标题、拦截内部审核备注、清洗空表格竖线
+
+起因：P-018 导出客户确认页时，原有 `_clean_customer_facing_text` 只剥离了部分目录前缀，未处理系统脱敏哈希名（导致客户看到 `《报价单-9f25d8fe》`、`《b25832》`），且未拦截内部审核口吻（“禁止直接当成自有规格”）与 Markdown 连续空表格竖线 `| | | |`。
+
+- 改了什么：
+  - `scripts/governance_state.py`：扩展 `_INTERNAL_TITLE_PREFIX_RE`（补齐 `报价单`/`产品表`/`内部资料` 等），新增 `_ANON_HASH_BOOK_RE` 将脱敏哈希标题替换为真实原文件名 `sourceName`；新增 `_INTERNAL_AUDIT_NOTE_RE`，对命中内部审核指令的纯资料授权题自动改写为标准礼貌问法；`_clean_excerpt_text` 压平连续空单元格竖线并清理首尾孤立 `|`。
+  - 联动 `customer-confirmation-webpage/scripts/build_review_page.py`：在 `customer_checks` 严格门禁中新增对系统哈希编号、内部审核指令词及连续空表格竖线的报错拦截。
+- 影响文件：`scripts/governance_state.py`、`tests/test_governance_state.py`（联动 `customer-confirmation-webpage` 的 `scripts/build_review_page.py`、`tests/test_review_gate.py`）。
+- 怎么验证的：在两个仓库补充单元测试并跑通 `tests/test_governance_state.py` 及 `customer-confirmation-webpage` 全量测试。
+- 迁移：已有知识库无需迁移，重新导出客户确认页即自动生效。
+
 ## 2026-12-25
 
 ### 初筛变更早拦、OCR 前轻量刷新分流、短页规格书走 MinerU

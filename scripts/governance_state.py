@@ -1501,20 +1501,30 @@ PUBLIC_USE_REWRITES = (
 )
 
 
-_INTERNAL_TITLE_PREFIX_RE = re.compile(r"《(?:其他|规格书|产品画册|公司介绍|官网|Blog|Category|Download|Service|Tags)-")
+_INTERNAL_TITLE_PREFIX_RE = re.compile(
+    r"《(?:其他|规格书|产品画册|公司介绍|官网页面|官网|报价单|产品表|内部资料|说明书|解决方案|应用案例|图片资料|Blog|Category|Download|Service|Tags)-"
+)
+_ANON_HASH_BOOK_RE = re.compile(
+    r"《(?:(?:其他|规格书|产品画册|公司介绍|官网页面|官网|报价单|产品表|内部资料|说明书|解决方案|应用案例|图片资料)-)?[0-9a-f]{6,10}》",
+    re.IGNORECASE,
+)
+_INTERNAL_AUDIT_NOTE_RE = re.compile(r"禁止直接当成|自有规格|仅作内部|待内部|内部审核|不入库|进知识库|初筛|台账|来源层|整理页")
 _GENERIC_ASK_REASONS = {"", "初筛时标记为待客户确认。", "初筛时标记为待客户确认"}
 
 
-def _clean_customer_facing_text(text: str) -> str:
-    """Strip internal vault folder prefixes and jargon from customer-facing titles/questions."""
-    out = _INTERNAL_TITLE_PREFIX_RE.sub("《", text or "")
+def _clean_customer_facing_text(text: str, source_stem: str = "") -> str:
+    """Strip internal vault folder prefixes, anonymous hash titles, and jargon from customer-facing text."""
+    out = text or ""
+    if source_stem:
+        out = _ANON_HASH_BOOK_RE.sub(f"《{source_stem}》", out)
+    out = _INTERNAL_TITLE_PREFIX_RE.sub("《", out)
     out = out.replace("能否进知识库", "能否对外公开使用").replace("纳入知识库", "对外公开使用")
     return out
 
 
-def _normalize_public_use_wording(text: str) -> str:
+def _normalize_public_use_wording(text: str, source_stem: str = "") -> str:
     """Replace channel-specific '上官网/用于官网' wording in customer questions with '公开使用'."""
-    out = _clean_customer_facing_text(text or "")
+    out = _clean_customer_facing_text(text or "", source_stem=source_stem)
     for pattern, repl in PUBLIC_USE_REWRITES:
         out = pattern.sub(repl, out)
     return out
@@ -1612,8 +1622,9 @@ def _clean_excerpt_text(text: str) -> str:
     """Strip raw HTML/table-separator noise and internal placeholder prefixes from customer-facing excerpts."""
     cleaned = re.sub(r"</?(?:u|b|strong|em|i|span|p|sup|sub|br\s*/?)\b[^>]*>", " ", text or "", flags=re.IGNORECASE)
     cleaned = re.sub(r"\|\s*:?-{3,}\s*(?=\|)", "| ", cleaned)
+    cleaned = re.sub(r"(?:\|\s*){2,}", "| ", cleaned)
     cleaned = re.sub(r"型号待确认\s*的?", "", cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" |")
     if cleaned in {"图标", "图片", "配图"}:
         return ""
     return cleaned
@@ -2351,11 +2362,17 @@ def export_customer_webpage_json(build: Path, batch: str, chosen_ids: list[str],
                 render_whole_doc_pdf=bool(is_specific_pending or is_cert),
             )
             doc_stem = Path(src_name).stem or src_name
-            card_title = _clean_customer_facing_text(sub_question if record["key"] == "pairing" else record["row"][0])
+            card_title = _clean_customer_facing_text(
+                sub_question if record["key"] == "pairing" else record["row"][0],
+                source_stem=doc_stem,
+            )
             if has_route_ask_reason and not has_custom_question and not has_triage_question:
-                card_question = _normalize_public_use_wording(ask_reason)
+                card_question = _normalize_public_use_wording(ask_reason, source_stem=doc_stem)
             else:
-                card_question = _normalize_public_use_wording(sub["question"])
+                card_question = _normalize_public_use_wording(sub["question"], source_stem=doc_stem)
+            if is_perm and not is_specific_pending and _INTERNAL_AUDIT_NOTE_RE.search(card_question):
+                label = f"《{doc_stem}》" if doc_stem else "该份资料"
+                card_question = f"请确认{label}是否属于贵司可对外公开引用的资料；如仅部分可用，请说明可用范围或脱敏要求。"
             card_kind = "usage" if is_perm else "fact"
             card_product = "资料授权" if is_perm else "参数与事实核对"
             if is_specific_pending:

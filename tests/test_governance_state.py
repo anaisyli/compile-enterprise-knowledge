@@ -1068,7 +1068,13 @@ class StateTests(unittest.TestCase):
         self.assertEqual(set(found["成立年份"].keys()), {"2004"})
         self.assertEqual(gs._clean_customer_facing_text("《其他-Basket Mesh产品样册》能否进知识库"),
                          "《Basket Mesh产品样册》能否对外公开使用")
+        self.assertEqual(gs._clean_customer_facing_text("《报价单-9f25d8fe》能否进知识库", source_stem="Optical Tester"),
+                         "《Optical Tester》能否对外公开使用")
+        self.assertEqual(gs._clean_customer_facing_text("《规格书-b25832》能否对外公开使用", source_stem="OSA Spec"),
+                         "《OSA Spec》能否对外公开使用")
+        self.assertTrue(bool(gs._INTERNAL_AUDIT_NOTE_RE.search("确认是否为客户项目需求书，禁止直接当成自有规格。")))
         self.assertEqual(gs._clean_excerpt_text("<b>BRIEF INTRODUCTION</b>\n企业简介"), "BRIEF INTRODUCTION 企业简介")
+        self.assertEqual(gs._clean_excerpt_text("| 表头 | | | | | 内容 |"), "表头 | 内容")
         self.assertEqual(gs._clean_excerpt_text("图标"), "")
 
 
