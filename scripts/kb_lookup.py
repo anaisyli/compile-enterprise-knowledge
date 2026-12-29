@@ -284,8 +284,7 @@ def catalog(vault: Path) -> str:
     lines = ["# 写作目录", "", MARKER,
              "> **写作 Agent 先看这里**：完整规则在 compile-enterprise-knowledge 的 `references/writer-guide.md`，写之前读一遍。要点：",
              "> 1. 先按读者需要独立定大纲（不看知识库），落盘到 `04_文章任务/10_写作记录/<task_key>/大纲.md` 并标 `outline_status: 已确认`。",
-             "> 2. 再给 `大纲.md` 填取料方式，两种可以同时用：`## 知识检索问题` 下按 H2 写要回答的问题、精确型号和必须区分的条件（程序会同时检索正式页、客户确认和原文，写作时以这个为主）；"
-             "`## 资料对应` 写下面目录里的 页名#小板块（或 页名#小板块 > 子节），用于整节搬用正式页（比如程序生成的参数表）。没有的填 `## 缺口`。不要整页读、不要自己翻 `02_源资料`。",
+             "> 2. 再给 `大纲.md` 填取料方式：**正式页仅保留核心骨架与参数表，必须填写 `## 知识检索问题`**（按 `### Q1` + `问题 / 对象 / 需要 / 必须区分` 模板，中英文双语核心词；程序会检索正式页、客户确认和 `02_源资料` 净化原文，写作以这里检出的事实为主）；同时在 `## 资料对应` 写下面目录里的 `页名#小板块`（或 `页名#小板块 > 子节`）挂上参数表或外部公共知识。没有的填 `## 缺口`。**禁止只填 `## 资料对应` 跳过 `## 知识检索问题`**，也不要自己翻 `02_源资料`。",
              "> 3. 运行 `kb_lookup.py pack --task \"<大纲.md 路径>\"` 在同目录生成带 `[K#]` 编号的 `资料包.md` 和 `资料包.json`（也可直传 `--vault` + `--sections`）。",
              "> 4. 客户专属事实可以代表公司写；外部公共知识只作背景和论据；口径避坑里的说法不要写成确定的事实；资料包里没有的公司事实不要编。",
              "> 5. 写完在同目录交极简 `引用表.md`，运行 `check_article.py --article <终稿> --pack <资料包> --citations <引用表> --vault <知识库>` 生成 `引用追溯.md` 并按提示改。",
@@ -761,9 +760,7 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
     rules = load_rules(vault)
     config_path = vault / STATE / "kb-config.json"
     vcfg = json.loads(config_path.read_text(encoding="utf-8")) if config_path.is_file() else {}
-    use_source_evidence = (
-        bool(vcfg.get("pilot_source_evidence", False)) or is_light_mode(vcfg)
-    ) if source_evidence is None else bool(source_evidence)
+    use_source_evidence = True if source_evidence is None else bool(source_evidence)
     chosen: list[Section] = []
     problems: list[str] = []
     grouped: list[tuple[str, list[Section]]] = []
@@ -997,10 +994,19 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
     if len(body) > limit:
         sizes = "、".join(f"{p.stem} {sum(len(s.text) for s in chosen if s.page is p)}" for p in used_pages)
         head.append(f"> ⚠ 资料包约 {len(body)} 字，超过 {limit} 字（各页约：{sizes}）。内容照常全给；需要时少挑几个小板块。")
+    def _is_table_fact(f: dict[str, Any]) -> bool:
+        txt = str(f.get("text", "")).strip()
+        if txt.startswith("|") or txt.count(" | ") >= 2:
+            return True
+        if f.get("section") == "参数" and ("出处：原表" in txt or txt.count("|") >= 2):
+            return True
+        return False
+
     non_brief_facts = [
         f for f in facts
         if f.get("layer") != "速查卡" and not str(f.get("text", "")).strip().startswith("<!--")
     ]
+    non_brief_prose_facts = [f for f in non_brief_facts if not _is_table_fact(f)]
     non_brief_chosen = [s for s in chosen if s.page is not brief_page]
     only_confirm_sections = bool(non_brief_chosen) and all(
         s.h2 == "客户确认口径" or s.name == "客户确认口径" for s in non_brief_chosen
@@ -1008,16 +1014,24 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
     has_citable_evidence = bool(
         evidence_bundle and any(qr.get("citable") for qr in evidence_bundle.get("questions", []))
     )
+    missing_questions_warning = ""
+    if id_prefix == "K" and task_groups is not None and use_source_evidence and not questions:
+        missing_questions_warning = (
+            "未填写「## 知识检索问题」：正式页仅保留核心骨架与参数表，本次未检索 02_源资料 中的完整净化原文与产品/应用说明。"
+            "严禁拿着仅含骨架或参数表的资料包直接开写：请先在 大纲.md 按 ### Q1（问题 / 对象 / 需要 / 必须区分）模板补充中英文双语检索问题，"
+            "再重新运行 kb_lookup.py pack。"
+        )
+        head.append(f"> ⚠ {missing_questions_warning}")
     thin_pack_warning = ""
-    if id_prefix == "K" and not gaps and (
-        len(non_brief_facts) <= 3 or (only_confirm_sections and not has_citable_evidence)
+    if id_prefix == "K" and not gaps and not has_citable_evidence and (
+        len(non_brief_prose_facts) <= 3 or only_confirm_sections
     ):
-        reason_parts = [f"除速查卡外仅有 {len(non_brief_facts)} 条可用事实"]
-        if only_confirm_sections and not has_citable_evidence:
+        reason_parts = [f"除速查卡与参数表行外仅有 {len(non_brief_prose_facts)} 条可用正文事实"]
+        if only_confirm_sections:
             reason_parts.append("且仅选中了「客户确认口径」小节")
         thin_pack_warning = (
             f"资料密度偏低（{'，'.join(reason_parts)}，且未填写「## 缺口」）。"
-            "请先检查大纲是否漏挂了 `#产品介绍` / `#参数` 等正文小节、轻量库是否按 `### Q1` 格式填写了「## 知识检索问题」，"
+            "请先检查大纲是否已按 `### Q1` 格式填写「## 知识检索问题」检索 02_源资料原文、是否漏挂了 `#产品介绍` / `#参数` 等正文小节，"
             "或补充「## 缺口」运行 `research.py` 补齐行业公共知识，避免成稿引用率过低。"
         )
         head.append(f"> ⚠ {thin_pack_warning}")
@@ -1034,6 +1048,7 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
     return {"text": "\n".join(head) + "\n\n" + body, "sections": [f"{s.page.stem}#{s.name}" for s in chosen],
             "gaps": gap_rows, "problems": problems, "characters": len(body), "facts": facts,
             "vault_express_mode": express_mode, "page_check_skipped": page_check_skipped,
+            "missing_questions_warning": missing_questions_warning,
             "thin_pack_warning": thin_pack_warning,
             "constraint_warning": constraint_warning,
             "disputed_values": [d for d in disputed if d["page"] in {p.stem for p in used_pages}],
@@ -1148,6 +1163,7 @@ def main() -> int:
             "id_prefix": args.id_prefix,
             "vault_express_mode": result.get("vault_express_mode", False),
             "page_check_skipped": result.get("page_check_skipped", False),
+            "missing_questions_warning": result.get("missing_questions_warning", ""),
             "thin_pack_warning": result.get("thin_pack_warning", ""),
             "constraint_warning": result.get("constraint_warning", ""),
             "sections": result["sections"],
@@ -1168,6 +1184,9 @@ def main() -> int:
     else:
         print(json.dumps({"output": str(output_path), "facts_json": str(meta_path), "facts": len(result["facts"]),
                           "characters": result["characters"], "problems": result["problems"],
+                          "missing_questions_warning": result.get("missing_questions_warning", ""),
+                          "thin_pack_warning": result.get("thin_pack_warning", ""),
+                          "constraint_warning": result.get("constraint_warning", ""),
                           "gaps": [{k: v for k, v in g.items() if k != "source_hits"} for g in result["gaps"]]},
                          ensure_ascii=False, indent=2))
     return 0

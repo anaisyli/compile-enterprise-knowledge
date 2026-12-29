@@ -695,11 +695,35 @@ def _select_with_source_quota(
     limit: int,
     focus_terms: list[str] | None = None,
     min_source_slots: int = 3,
+    max_per_table: int = 2,
 ) -> list[dict[str, Any]]:
-    """Prefer keeping relevant source evidence alongside curated pages, NEVER padding with irrelevant items."""
+    """Prefer keeping relevant source evidence alongside curated pages, NEVER padding with irrelevant items.
+
+    Also caps non-exact table_row results from the same (doc_id, page/section, table_id) so a single
+    multi-row table (e.g., company timeline) cannot crowd out product or application pages.
+    """
     if len(citable) <= limit:
         return citable
-    top = list(citable[:limit])
+
+    # First pass: cap repeated non-exact rows from the same table; overflow rows stay as fallback.
+    primary: list[dict[str, Any]] = []
+    overflow: list[dict[str, Any]] = []
+    table_counts: dict[tuple[str, str, str], int] = {}
+    for ev in citable:
+        if ev.get("kind") == "table_row" and ev.get("match_mode") != "exact_model":
+            tkey = (
+                str(ev.get("doc_id") or ev.get("path") or ""),
+                str(ev.get("page") or ev.get("section") or ""),
+                str(ev.get("table_id") or ""),
+            )
+            if table_counts.get(tkey, 0) >= max_per_table:
+                overflow.append(ev)
+                continue
+            table_counts[tkey] = table_counts.get(tkey, 0) + 1
+        primary.append(ev)
+    ordered = primary + overflow
+
+    top = list(ordered[:limit])
     source_in_top = sum(1 for ev in top if ev.get("layer") == "原文")
     if source_in_top >= min_source_slots:
         return top
@@ -717,7 +741,7 @@ def _select_with_source_quota(
             return False
         return True
 
-    extra_sources = [ev for ev in citable[limit:] if is_strong_source(ev)][: max(0, min_source_slots - source_in_top)]
+    extra_sources = [ev for ev in ordered[limit:] if is_strong_source(ev)][: max(0, min_source_slots - source_in_top)]
     if not extra_sources:
         return top
     kept = list(top)
@@ -876,7 +900,14 @@ def retrieve_for_questions(
         blocked: list[dict[str, Any]] = []
         for ev in candidates:
             allowed, label, reasons = evaluate_evidence(ev, q, corrections, guards, confirmed_aliases)
-            enriched = {**ev, "citable": allowed, "status_label": label, "supersedes": reasons, "question_id": qid}
+            enriched = {
+                **ev,
+                "citable": allowed,
+                "status_label": label,
+                "supersedes": reasons,
+                "question_id": qid,
+                "_focus_terms": focus_terms,
+            }
             if allowed:
                 enriched["required_conditions"] = [condition_text(r) for r in qualifiers(
                     corrections, ev.get("exact_text", ""), ev.get("title", ""))]
@@ -989,18 +1020,47 @@ def evidence_to_fact_record(ev: dict[str, Any], citation_id: str, outline: str =
     display_text = re.sub(r"\n{3,}", "\n\n", display_text).strip()
     if ev.get("kind") == "table_row" and ev.get("footnotes"):
         display_text = f"{display_text}（{ev['footnotes']}）"
-    elif ev.get("kind") == "section" and len(display_text) > 1200:
-        # Focus around the matched subject/model if this is a multi-item catalog page.
+    elif ev.get("kind") == "section" and len(display_text) > 2800:
+        # Focus around the matched subject/model or query focus terms so key sections (e.g. application scope) aren't cut off.
+        max_len = 2800
         subj = str(ev.get("subject") or "").strip()
         lines_all = [ln.strip() for ln in display_text.splitlines() if ln.strip()]
         if subj and any(subj.casefold() in ln.casefold() for ln in lines_all):
             idxs = [i for i, ln in enumerate(lines_all) if subj.casefold() in ln.casefold()]
-            lo, hi = max(0, idxs[0] - 2), min(len(lines_all), idxs[-1] + 5)
+            lo, hi = max(0, idxs[0] - 2), min(len(lines_all), idxs[-1] + 8)
             focused = "\n".join(lines_all[lo:hi])
-            if len(focused) <= 1200:
+            if len(focused) <= max_len:
                 display_text = focused
-        if len(display_text) > 1200:
-            display_text = display_text[:1200].rstrip() + "…（长段落已节选，完整内容见出处原件）"
+        if len(display_text) > max_len:
+            focus_terms = [str(t).strip().casefold() for t in (ev.get("_focus_terms") or []) if len(str(t).strip()) >= 2]
+            if focus_terms and lines_all:
+                hit_idxs = [
+                    i for i, ln in enumerate(lines_all)
+                    if any(t in ln.casefold() for t in focus_terms)
+                ]
+                if hit_idxs:
+                    head_lines = lines_all[:3]
+                    selected_idxs: list[int] = list(range(min(3, len(lines_all))))
+                    for idx in hit_idxs:
+                        for j in range(max(0, idx - 1), min(len(lines_all), idx + 4)):
+                            if j not in selected_idxs:
+                                selected_idxs.append(j)
+                    selected_idxs.sort()
+                    pieces: list[str] = []
+                    total_len = 0
+                    prev_idx = -1
+                    for idx in selected_idxs:
+                        ln = lines_all[idx]
+                        sep = "\n…\n" if prev_idx >= 0 and idx > prev_idx + 1 else ("\n" if pieces else "")
+                        if total_len + len(sep) + len(ln) > max_len - 40:
+                            break
+                        pieces.append(sep + ln)
+                        total_len += len(sep) + len(ln)
+                        prev_idx = idx
+                    if pieces:
+                        display_text = "".join(pieces).rstrip() + "\n…（长段落已按问题相关片段节选，完整内容见出处原件）"
+            if len(display_text) > max_len:
+                display_text = display_text[:max_len].rstrip() + "…（长段落已节选，完整内容见出处原件）"
 
     return {
         # Backward-compatible v1 keys:

@@ -324,6 +324,106 @@ class LookupTests(unittest.TestCase):
         self.assertEqual(resolved["constraint_warning"], "")
         self.assertNotIn("⚠ 大纲约束提示", resolved["text"])
 
+    def test_missing_questions_warning_and_table_rows_do_not_hide_thin_pack(self) -> None:
+        page = self.vault / "03_正式知识/10_客户知识/20_产品介绍/产品系列-表格多正文少.md"
+        rows = "\n".join(f"| M{i} | {i * 10} | 20-80 |" for i in range(1, 10))
+        page.write_text(
+            "---\n"
+            'doc_id: "KNOW-table-heavy"\n'
+            'title: "产品系列-表格多正文少"\n'
+            'layer: "整理层"\n'
+            'status: "有效"\n'
+            "---\n\n"
+            "# 产品系列-表格多正文少\n\n"
+            "## 产品介绍\n\n"
+            "- 仅有一句骨架介绍。\n\n"
+            "## 参数\n\n"
+            "| Model | Area | Moisture |\n"
+            "| --- | --- | --- |\n"
+            f"{rows}\n",
+            encoding="utf-8",
+        )
+        res = kb_lookup.pack(
+            self.vault,
+            [],
+            [],
+            None,
+            False,
+            True,
+            task_groups=[("Intro", ["产品系列-表格多正文少#产品介绍", "产品系列-表格多正文少#参数"])],
+            questions=[],
+        )
+        self.assertIn("未填写「## 知识检索问题」", res["missing_questions_warning"])
+        self.assertIn("⚠ 未填写「## 知识检索问题」", res["text"])
+        self.assertIn("资料密度偏低", res["thin_pack_warning"])
+        self.assertIn("⚠ 资料密度偏低", res["text"])
+
+    def test_select_with_source_quota_caps_repeated_rows_from_same_table(self) -> None:
+        import kb_evidence
+        citable = [
+            {
+                "evidence_id": f"row-{i}",
+                "kind": "table_row",
+                "match_mode": "fts5",
+                "layer": "原文",
+                "doc_id": "DOC-1",
+                "page": "第 3 页",
+                "table_id": "T1",
+                "score": 100.0 - i,
+            }
+            for i in range(6)
+        ] + [
+            {
+                "evidence_id": "page-4",
+                "kind": "section",
+                "match_mode": "fts5",
+                "layer": "原文",
+                "doc_id": "DOC-1",
+                "page": "第 4 页",
+                "table_id": "",
+                "score": 50.0,
+            },
+            {
+                "evidence_id": "web-product",
+                "kind": "section",
+                "match_mode": "fts5",
+                "layer": "原文",
+                "doc_id": "WEB-1",
+                "page": "",
+                "section": "Application",
+                "table_id": "",
+                "score": 45.0,
+            },
+        ]
+        selected = kb_evidence._select_with_source_quota(citable, limit=4, max_per_table=2)
+        ids = [ev["evidence_id"] for ev in selected]
+        self.assertIn("page-4", ids)
+        self.assertIn("web-product", ids)
+        self.assertEqual(sum(1 for eid in ids if eid.startswith("row-")), 2)
+
+    def test_long_section_keeps_application_scope_up_to_2800_and_focuses_beyond(self) -> None:
+        import kb_evidence
+        intro = "A" * 1400
+        scope = "\n适用范围 APPLICATION SCOPE：中药浸膏、植物提取液、麦精、速溶饮料、锂电池原料。"
+        ev_mid = {
+            "evidence_id": "ev-mid",
+            "kind": "section",
+            "layer": "原文",
+            "doc_id": "DOC-1",
+            "path": "02_源资料/10_净化原文/公司介绍/样本册.md",
+            "page": "第 4 页",
+            "section": "第 4 页",
+            "exact_text": intro + scope,
+            "status_label": "可引用",
+        }
+        rec_mid = kb_evidence.evidence_to_fact_record(ev_mid, "K1")
+        self.assertIn("中药浸膏", rec_mid["text"])
+
+        long_body = "标题行\n" + "\n".join(f"普通背景段落 {i} " + ("x" * 120) for i in range(30)) + scope
+        ev_long = {**ev_mid, "evidence_id": "ev-long", "exact_text": long_body, "_focus_terms": ["适用范围", "中药浸膏"]}
+        rec_long = kb_evidence.evidence_to_fact_record(ev_long, "K2")
+        self.assertIn("中药浸膏", rec_long["text"])
+
 
 if __name__ == "__main__":
     unittest.main()
