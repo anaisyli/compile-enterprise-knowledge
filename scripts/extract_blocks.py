@@ -466,6 +466,18 @@ def sheet_blocks(
     return blocks
 
 
+def _clip_section_heading(line: str, limit: int = 120) -> str:
+    text = line.strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    if text[limit].isalnum() and cut[-1].isalnum():
+        space = cut.rfind(" ")
+        if space >= limit // 2:
+            return cut[:space].rstrip(" ,;:-")
+    return cut.rstrip()
+
+
 def group_for(unit: dict[str, str], heading: str) -> str:
     locator = unit["locator"]
     # Columns of one page ("page 3 col 2") stay under that page's heading.
@@ -485,7 +497,7 @@ def group_for(unit: dict[str, str], heading: str) -> str:
     if match:
         return f"表 {match.group('name')}"
     if locator.startswith("section "):
-        return unit["text"].splitlines()[0][:60]
+        return _clip_section_heading(unit["text"].splitlines()[0])
     return heading
 
 

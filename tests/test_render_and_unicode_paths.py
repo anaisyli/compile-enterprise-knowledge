@@ -100,6 +100,19 @@ class TableSummaryAndUnicodePathTests(unittest.TestCase):
         self.assertIn("（P-014-ANM-003）", note)
         self.assertNotIn("（）", note)
 
+    def test_section_heading_keeps_full_english_title_and_clips_at_word_boundary(self) -> None:
+        import extract_blocks
+
+        title = "A direct, documentation-led approach to research peptide enquiries."
+        self.assertEqual(
+            extract_blocks.group_for({"locator": "section 3", "text": f"{title}\nBody line."}, "正文"),
+            title,
+        )
+        long_line = " ".join(["peptide"] * 25)  # 199 chars
+        clipped = extract_blocks.group_for({"locator": "section 4", "text": long_line}, "正文")
+        self.assertLessEqual(len(clipped), 120)
+        self.assertTrue(clipped.endswith("peptide"), clipped)
+
 
 if __name__ == "__main__":
     unittest.main()
