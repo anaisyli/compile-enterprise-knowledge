@@ -13,6 +13,17 @@
 
 （暂无）
 
+## 2026-12-29
+
+### 修复内嵌旧初筛包复核把 `E-排除` 邮箱文件错误翻盘成 `A` 的 Bug
+
+起因：P-018 抽查发现 499 份在旧邮箱初筛包 `02_初筛包` 中已判 `E-排除` 的垃圾邮件正文（密码过期提醒、LinkedIn 邀请、客户询价/PO）和交易附件（如 DHL 手册），在 `screen_sources.py` 复核内嵌旧包时被“客户主动目录”的 `default` 兜底规则翻盘改成了 `A` 并入库。
+
+- 改了什么：修改 `scripts/screen_sources.py` 的 `audit_embedded_packages`——对旧初筛包已判 `E` 的条目，凡位于 `E-排除/无知识价值/`、`E-排除/交易往来/` 或邮件 `正文/` 下的一律保持 `E`（`legacy_excluded`）；其他旧 `E` 条目严禁通过 `default` 兜底规则自动翻盘成 `A`（仅非邮箱目录且明确命中 `deterministic_keep` 时转 `D` 交人工复核）。
+- 影响文件：`scripts/screen_sources.py`、`tests/test_screen_sources.py`。
+- 怎么验证的：新增 `test_audit_embedded_packages_never_promotes_legacy_e_emails_to_a` 并跑通 `tests/test_screen_sources.py` 全量测试。
+- 迁移：含内嵌邮箱初筛包的老项目需重跑 `screen_sources.py` 复核（更新 `审计记录/embedded_overrides.json`）后增量发布。
+
 ## 2026-12-28
 
 ### 客户确认页补漏：替换匿名哈希标题、拦截内部审核备注、清洗空表格竖线

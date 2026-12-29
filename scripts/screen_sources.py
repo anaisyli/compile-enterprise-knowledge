@@ -1275,11 +1275,27 @@ def audit_embedded_packages(
                     judged = judge(disp, byte_size, rules, path=check_path)
                     j_dec, j_code, j_note = judged["decision"], judged["reason_code"], judged["reason_note"]
                     res_type = judged.get("resource_type") or asset.get("resource_type") or ""
-                    if j_dec == "E":
+                    norm_rel = relpath.replace("\\", "/")
+                    is_legacy_e_mailbox = (
+                        orig_dec == "E"
+                        and (
+                            norm_rel.startswith("E-排除/无知识价值/")
+                            or norm_rel.startswith("E-排除/交易往来/")
+                            or norm_rel.startswith("正文/")
+                            or "/正文/" in norm_rel
+                        )
+                    )
+                    if is_legacy_e_mailbox:
+                        eff_dec, eff_code, eff_bucket = "E", "legacy_excluded", "B1"
+                        eff_note = "旧邮箱/初筛包已排除（无知识价值或交易往来），保持 E 不自动翻盘"
+                    elif j_dec == "E":
                         eff_dec, eff_code, eff_bucket = "E", j_code, "B1"
                         eff_note = _append_legacy_note(j_note, orig_dec)
                     elif j_dec == "D":
-                        if orig_dec != "A" and j_code in {"suspect_quotation", "suspect_order_finance"}:
+                        if orig_dec == "E":
+                            eff_dec, eff_code, eff_bucket = "E", "legacy_excluded", "B1"
+                            eff_note = _append_legacy_note("旧初筛包已排除，保持 E", orig_dec)
+                        elif orig_dec != "A" and j_code in {"suspect_quotation", "suspect_order_finance"}:
                             eff_dec = "E"
                             eff_code = j_code.removeprefix("suspect_")
                             eff_bucket = "B1"
@@ -1288,8 +1304,16 @@ def audit_embedded_packages(
                             eff_dec, eff_code, eff_bucket = "D", j_code, "B4"
                             eff_note = _append_legacy_note(j_note, orig_dec)
                     else:
-                        # j_dec == "A": distinguish deterministic keep (B2) vs unclear mail/scanner files (B3)
-                        if j_code in set((rules.get("deterministic_keep") or {}).keys()) | {"shared_industry_kb"}:
+                        # j_dec == "A": never promote a legacy E item to A via the fallback default rule.
+                        is_det_keep = j_code in set((rules.get("deterministic_keep") or {}).keys()) | {"shared_industry_kb"}
+                        if orig_dec == "E":
+                            if is_det_keep:
+                                eff_dec, eff_code, eff_bucket = "D", "legacy_e_keep_review", "B3"
+                                eff_note = _append_legacy_note(f"命中保留词（{j_note}），但旧包判 E，交人工复核不自动翻盘", orig_dec)
+                            else:
+                                eff_dec, eff_code, eff_bucket = "E", "legacy_excluded", "B1"
+                                eff_note = "旧初筛包已排除，不以兜底默认规则翻盘为 A"
+                        elif is_det_keep:
                             eff_dec, eff_code, eff_bucket = "A", j_code, "B2"
                             eff_note = _append_legacy_note(j_note, orig_dec)
                         else:

@@ -1209,6 +1209,36 @@ class ScreenSourcesTests(unittest.TestCase):
             self.assertIn("批量排除抽查提醒", brief_out)
             self.assertIn("Draft BL 00.pdf", brief_out)
 
+    def test_audit_embedded_packages_never_promotes_legacy_e_emails_to_a(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            emb = root / "02_初筛包"
+            rec = root / "02_初筛记录"
+            rec.mkdir(parents=True)
+            f1 = write_file(emb / "E-排除/无知识价值/正文/2026-11-23 安全通知 密码过期提醒.md", "密码提醒")
+            f2 = write_file(emb / "E-排除/交易往来/正文/2026-11-19 Re_ price required.md", "询价")
+            f3 = write_file(emb / "E-排除/交易往来/附件/MyDHL+ 用户手册.pdf", b"%PDF-1.4\nhello")
+            f4 = write_file(emb / "E-排除/其他杂项.txt", "杂项")
+            assets = []
+            for iid, path, disp in (
+                ("e-mail-1", "E-排除/无知识价值/正文/2026-11-23 安全通知 密码过期提醒.md", "2026-11-23 安全通知 密码过期提醒.md"),
+                ("e-mail-2", "E-排除/交易往来/正文/2026-11-19 Re_ price required.md", "2026-11-19 Re_ price required.md"),
+                ("e-att-1", "E-排除/交易往来/附件/MyDHL+ 用户手册.pdf", "MyDHL+ 用户手册.pdf"),
+                ("e-other-1", "E-排除/其他杂项.txt", "其他杂项.txt"),
+            ):
+                p = emb / path
+                assets.append({
+                    "item_id": iid, "display_name": disp, "decision": "E",
+                    "asset_kind": "document", "source_hash": hashlib.sha256(p.read_bytes()).hexdigest(),
+                    "byte_size": p.stat().st_size, "path": path, "copy_status": "copied",
+                })
+            write_file(emb / "审计记录/package-manifest.json", json.dumps({"assets": assets}, ensure_ascii=False))
+            rules = screen_sources.load_rules()
+            screen_sources.audit_embedded_packages(rec, [str(emb)], rules, known_shas={})
+            ov = json.loads((rec / screen_sources.EMBEDDED_OVERRIDES).read_text(encoding="utf-8"))
+            for iid in ("e-mail-1", "e-mail-2", "e-att-1", "e-other-1"):
+                self.assertEqual(ov[iid]["decision"], "E", f"{iid} should remain E, got {ov[iid]}")
+
 
 if __name__ == "__main__":
     unittest.main()
