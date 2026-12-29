@@ -346,11 +346,32 @@ def build(
     if images:
         # Whether an image needs OCR/AI reading is an internal processing decision, not a customer permission question.
         # Images confirmed usable for the project go into kb-config.json's confirmed_media (or no_ocr_items) as available assets.
-        add("MAT", "image_needs_review", f"{len(images)} 张单张图片待识别或登记为可用素材", f"{len(images)} 张",
-            "待知识库专员判断", "知识库专员",
-            ["- 说明：这些单张图片尚未识别文字，也未登记为免识别可用素材（是否需要识别与是否需要客户授权分开判断）。",
-             "- 处理方式：需提取文字/判断尺寸图的走 `ai_read.py` 或 Reducto；已明确可用于本项目建站/配图的写进 `kb-config.json` 的 `confirmed_media`（或 `no_ocr_items`）直接登记为可用素材；仅确有隐私/第三方版权疑虑的才写进 `ask_client` 转客户。",
-             ""] + [f"- {show(routes[i]['display_name'])}（`{i}`）" for i in images])
+        fact_count = sum(1 for i in images if routes[i].get("fact_image"))
+        img_title = (
+            f"{len(images)} 张单张图片待识别（含 {fact_count} 张证书/专利/检测报告图）"
+            if fact_count
+            else f"{len(images)} 张单张图片待识别或登记为可用素材"
+        )
+        img_lines = [
+            "- 说明：这些单张图片尚未识别文字，也未登记为免识别可用素材（是否需要识别与是否需要客户授权分开判断）。",
+            "- 处理方式：需提取文字/判断尺寸图的走 `ai_read.py` 或 Reducto；"
+            + ("其中标有 `[证据图]` 的证书/专利/检测报告图须走 `ai_read.py` 双轨入库，勿直接标为风险保留；" if fact_count else "")
+            + "已明确为非文字展示图/配图的写进 `kb-config.json` 的 `no_ocr_items`（或 `confirmed_media`）豁免；仅确有隐私/第三方版权疑虑的才写进 `ask_client` 转客户。",
+            "",
+        ]
+        for i in images:
+            r = routes[i]
+            raw_name = r.get("display_name") or i
+            shown = show(raw_name)
+            if shown == f"资料编号 {i}" or not shown:
+                rel_p = Path(r.get("source_relpath") or raw_name)
+                parent_hint = clean_name(rel_p.parent.name) if rel_p.parent.name not in {"", "."} else ""
+                stem_hint = clean_name(rel_p.stem) or "未命名图片"
+                shown = f"{parent_hint}/{stem_hint}{rel_p.suffix}" if parent_hint else f"{stem_hint}{rel_p.suffix}"
+            tag = "[证据图] " if r.get("fact_image") else ""
+            img_lines.append(f"- {tag}{shown}（`{i}`）")
+        add("MAT", "image_needs_review", img_title, f"{len(images)} 张",
+            "待知识库专员判断", "知识库专员", img_lines)
 
     good_styles, odd_styles = [], []
     for entry in styles:

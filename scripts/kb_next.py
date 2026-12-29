@@ -886,9 +886,13 @@ def missing_ocr(build: Path, config: dict, decisions: dict, routes: dict,
 
 
 def missing_ai_read(build: Path, config: dict, decisions: dict, routes: dict, mineru_dir: Path) -> list[str]:
-    """Return ai-routed files that still have unread OCR pages or unread no_extractable_content PDFs."""
-    missing: list[str] = []
-    excluded = set(config.get("excluded_items") or {}) | set(config.get("drawing_items") or [])
+    """Return ai-routed files and unread fact_images that still need AI reading."""
+    missing: set[str] = set()
+    excluded = (
+        set(config.get("excluded_items") or {})
+        | set(config.get("drawing_items") or [])
+        | set(config.get("no_ocr_items") or {})
+    )
     for key, val in sorted(decisions.items()):
         if not key.startswith(FILE_PREFIX) or val.get("method") != "ai":
             continue
@@ -907,13 +911,22 @@ def missing_ai_read(build: Path, config: dict, decisions: dict, routes: dict, mi
             continue
         if route.get("route") == "kb" and route.get("ocr_pages"):
             if remaining_ocr_pages(build, iid, route["ocr_pages"]):
-                missing.append(iid)
+                missing.add(iid)
         elif unreadable(route):
             record = load_json(mineru_dir / f"{iid}.json") if (mineru_dir / f"{iid}.json").is_file() else {}
             if record.get("source_hash") != route.get("source_hash") or not any(
                 (u.get("text") or "").strip() or u.get("empty") for u in record.get("units", [])
             ):
-                missing.append(iid)
+                missing.add(iid)
+    for iid, route in sorted(routes.items()):
+        if iid in excluded or not isinstance(route, dict):
+            continue
+        if route.get("route") == "hold" and route.get("reason") == "image_needs_review" and route.get("fact_image"):
+            record = load_json(mineru_dir / f"{iid}.json") if (mineru_dir / f"{iid}.json").is_file() else {}
+            if record.get("source_hash") != route.get("source_hash") or not any(
+                (u.get("text") or "").strip() or u.get("empty") for u in record.get("units", [])
+            ):
+                missing.add(iid)
     return sorted(missing)
 
 
@@ -1009,7 +1022,11 @@ def detect_status(out: Path, packages: list[Path], config_path: Path | None, vau
             if mineru_missing or reducto_missing:
                 parts.append("运行 mineru_ocr.py run / reducto_ocr.py run 补齐云端 OCR")
             if ai_missing:
-                parts.append("运行 ai_read.py export 导出图片，AI 看图转写后运行 ai_read.py collect")
+                has_fact_imgs = any(
+                    isinstance(routes.get(i), dict) and routes[i].get("fact_image") for i in ai_missing
+                )
+                extra = "（非文字展示图/实景图可写进 kb-config.json 的 no_ocr_items 豁免）" if has_fact_imgs else ""
+                parts.append(f"运行 ai_read.py export 导出图片，AI 看图转写后运行 ai_read.py collect{extra}")
             step_hint = f"routes.json 与 page-triage.json 已就绪；请{'，并'.join(parts)}，然后重跑 run_pipeline.py --images all 合入结果并生成 page-check 待办。"
         elif needs_ocr_merge:
             step_hint = "OCR 结果已落盘但尚未合入来源层；请重跑 run_pipeline.py --images all 合入 OCR 并刷新 page-check 待办。"

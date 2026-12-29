@@ -96,3 +96,69 @@ class EvidenceRegression(unittest.TestCase):
         pat_single = kb_evidence.guard_token("2026-01-05")
         self.assertIsNotNone(pat_single.search("2026年1月5日"))
         self.assertIsNotNone(pat_single.search("2026-01-05"))
+
+    def test_fact_image_ignores_hex_hash_ce(self):
+        # Random MD5/UUID filenames containing digit+ce+digit must not trigger CE certificate detection
+        self.assertFalse(routing.fact_image("i1", "产品图/f5b402e9c6d58ee1ce72c1f1c3615070.jpg", {}))
+        self.assertFalse(routing.fact_image("i2", "精修/87c8ce04f86df430.png", {}))
+        self.assertFalse(routing.fact_image("i3", "精修/ce3b419320e9375e420a.jpg", {}))
+        # Real certificate / standard tokens must still match
+        self.assertTrue(routing.fact_image("c1", "docs/CE.png", {}))
+        self.assertTrue(routing.fact_image("c2", "docs/ce-cert.jpg", {}))
+        self.assertTrue(routing.fact_image("c3", "docs/ISO_9001.png", {}))
+        self.assertTrue(routing.fact_image("c4", "专利认证图片版/2500_01.png", {}))
+
+    def test_kb_next_blocks_unread_fact_images_in_stage2(self):
+        import kb_next
+        build = self.root / "build"
+        mineru = build / "mineru-units"
+        mineru.mkdir(parents=True)
+        routes = {
+            "img-cert": {
+                "route": "hold",
+                "reason": "image_needs_review",
+                "fact_image": True,
+                "source_hash": "abc123",
+                "display_name": "2500_01.png",
+            },
+            "img-plain": {
+                "route": "hold",
+                "reason": "image_needs_review",
+                "source_hash": "def456",
+                "display_name": "photo.png",
+            },
+        }
+        # Unread fact_image must be reported by missing_ai_read; non-fact_image is not forced
+        self.assertEqual(kb_next.missing_ai_read(build, {}, {}, routes, mineru), ["img-cert"])
+        # Exempting via no_ocr_items clears it
+        self.assertEqual(kb_next.missing_ai_read(build, {"no_ocr_items": {"img-cert": "实景图"}}, {}, routes, mineru), [])
+        # Transcribing via ai_read (matching source_hash + non-empty text) clears it
+        (mineru / "img-cert.json").write_text(
+            json.dumps({"source_hash": "abc123", "units": [{"text": "专利证书 CN123456"}]}),
+            encoding="utf-8",
+        )
+        self.assertEqual(kb_next.missing_ai_read(build, {}, {}, routes, mineru), [])
+
+    def test_governance_mat_shows_readable_fact_image_names(self):
+        import governance
+        routes = {
+            "src-cert1": {
+                "route": "hold",
+                "reason": "image_needs_review",
+                "fact_image": True,
+                "display_name": "2500_01.png",
+                "source_relpath": "专利认证图片版/2500_01.png",
+            }
+        }
+        governance.build(
+            "P-TEST", self.root, routes, {}, [], [], {}, [], {}, (False, ""), {},
+            show=lambda name: "资料编号 src-cert1",
+        )
+        gov = json.loads((self.root / "governance.json").read_text(encoding="utf-8"))
+        mat = [r for r in gov["MAT"] if r["key"] == "image_needs_review"]
+        self.assertEqual(len(mat), 1)
+        self.assertIn("证书/专利/检测报告图", mat[0]["row"][0])
+        joined = "\n".join(mat[0]["details_raw"])
+        self.assertIn("[证据图]", joined)
+        self.assertIn("专利认证图片版/2500 01.png", joined)
+        self.assertNotIn("资料编号 src-cert1", joined)

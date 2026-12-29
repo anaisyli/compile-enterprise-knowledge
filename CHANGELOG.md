@@ -15,6 +15,18 @@
 
 ## 2026-12-29
 
+### 补齐证书/专利/检测报告独立图片阶段 2 门禁、可读台账与 `ce` 正则边界
+
+起因：全库排查发现 `P-021 百灵电子` 的 42 张 `专利认证图片版/*.png` 虽已被正确标为 `fact_image: true` + `image_needs_review`，但阶段 2 `missing_ai_read` 未检查 `fact_image`，且 `MAT-001` 因 `show()` 回退成匿名编号 `资料编号 src-xxxx`，导致建库时被直接标成“风险保留”跳过发布；同时 `FACT_IMAGE` 正则未排除数字边界，导致 `P-001`/`P-018` 中含 `数字+ce+数字` 的随机哈希文件名误报为 CE 证书。
+
+- 改了什么：
+  - `scripts/routing.py`：`FACT_IMAGE` 正则边界从 `(?<![a-z])...(?![a-z])` 收紧为 `(?<![a-z0-9])...(?![a-z0-9])`，杜绝 MD5/UUID 随机哈希文件名误触发 `ce`。
+  - `scripts/kb_next.py`：`missing_ai_read()` 纳入 `routes.json` 中尚未转写且未豁免（`no_ocr_items`/`excluded_items`）的 `fact_image` 证书/专利/检测报告图片，在阶段 2 显式拦截并引导跑 `ai_read.py export -> 看图转写 -> ai_read.py collect`（非文字展示图写 `no_ocr_items` 豁免）。
+  - `scripts/governance.py`：`MAT` 的 `image_needs_review` 条目在 `show()` 匿名回退时改为展示可读目录与文件名，并对含 `fact_image` 的条目在标题与行首标出 `[证据图]` 及“须走 `ai_read.py` 双轨入库，勿直接标为风险保留”提示。
+- 影响文件：`scripts/routing.py`、`scripts/kb_next.py`、`scripts/governance.py`、`tests/test_image_versions.py`。
+- 怎么验证的：在 `tests/test_image_versions.py` 新增 3 项测试（哈希名 `ce` 不误报、阶段 2 拦未转写 `fact_image` 及豁免/转写后放行、`MAT` 可读文件名与 `[证据图]` 提示），并回归 `test_image_versions`、`test_kb_next`、`test_governance_state`。
+- 迁移：已有老库不强制重跑；新库及已含 `fact_image: true` 挂起图的项目（如 `P-021`）重跑 `kb_next.py status` 时会自动在阶段 2 提示补齐 `ai_read.py` 转写。
+
 ### 修复内嵌旧初筛包复核把 `E-排除` 邮箱文件错误翻盘成 `A` 的 Bug
 
 起因：P-018 抽查发现 499 份在旧邮箱初筛包 `02_初筛包` 中已判 `E-排除` 的垃圾邮件正文（密码过期提醒、LinkedIn 邀请、客户询价/PO）和交易附件（如 DHL 手册），在 `screen_sources.py` 复核内嵌旧包时被“客户主动目录”的 `default` 兜底规则翻盘改成了 `A` 并入库。

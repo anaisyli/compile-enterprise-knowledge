@@ -141,7 +141,7 @@ def ask_client_route(asset: dict[str, Any], why: Any) -> dict[str, Any]:
 
 
 FACT_IMAGE = re.compile(
-    r"证书|资质|检测报告|专利|认证|参数截图|规格截图|(?<![a-z])(?:iso|oeko|ce|rohs|certificates?)(?![a-z])", re.I
+    r"证书|资质|检测报告|专利|认证|参数截图|规格截图|(?<![a-z0-9])(?:iso|oeko|ce|rohs|certificates?)(?![a-z0-9])", re.I
 )
 
 
