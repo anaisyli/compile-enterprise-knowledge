@@ -25,6 +25,16 @@
 
 ## 2026-12-30
 
+### `publish_vault.py` 支持 Windows 长路径与中断续跑
+
+起因：P-018 发布到共享盘时，一张尺寸图目标路径达 269 字符超过 Windows 260 字符限制，导致 `shutil.copyfile` 报 `FileNotFoundError`。
+
+- 改了什么：`scripts/publish_vault.py` 的 `normalized_hash`、`archive` 及文件复制路径统一使用 `kb_common.long_path()`；同时当目标位置已有文件但内容哈希与本次待写产物完全一致时（上次发布中途中断遗留）允许无缝续跑，内容不同仍严格拦截不覆盖。
+- 落地层级：`硬门禁`（修复崩溃）。
+- 影响文件：`scripts/publish_vault.py`。
+- 怎么验证的：回归 `tests/test_layers.py`、`tests/test_rerun_safety.py` 全部通过，并直接在 P-018 共享盘长路径尺寸图上实测发布。
+- 迁移：已有知识库无需迁移。
+
 ### 正式页仍含待确认数值上看板；来源层缺 `doc_id` 的手写稿拦在 `verify_kb.py`
 
 起因：`flag-value` 登记的待确认数值（`writing-guards.json`）只有写文章链路会读，知识库自己的体检看不到。手写进 `02_源资料/10_净化原文` 的摘录没有 `doc_id`，`kb_index.py` 会静默跳过（P-009、P-001 各有一份，12-30 已归档）。

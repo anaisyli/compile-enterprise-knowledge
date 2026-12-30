@@ -29,7 +29,7 @@ from build_progress import (INPUT_DIGEST_CACHE, PIPELINE_CHECKPOINT, RECEIPT_PAT
                             package_input_digests, routing_inputs)
 from governance import merge_ledger
 from kb_common import (BUILD_DIRECTORY, CLEAN_DIRECTORY, LOCK_HOLDER, SITE_VIEW_ROOT, SKILL_VERSION, canonical_path,
-                       frontmatter, is_light_mode, load_json, load_config, parse_frontmatter, run_lock,
+                       frontmatter, is_light_mode, load_json, load_config, long_path, parse_frontmatter, run_lock,
                        site_view_enabled, site_view_unset, vault_lock, write_json, write_text)
 from kb_index import build as build_index
 from kb_state import STATE, save as save_state
@@ -56,7 +56,7 @@ WITHDRAW_SHARE = 0.2
 
 def normalized_hash(path: Path) -> str:
     """Hash of the content, ignoring spacing, blank lines, and table alignment."""
-    data = path.read_bytes()
+    data = Path(long_path(path)).read_bytes()
     if path.suffix not in {".md", ".json", ".jsonl", ".csv"}:
         return hashlib.sha256(data).hexdigest()
     lines = []
@@ -221,9 +221,9 @@ def mark_source_refresh_required(path: Path) -> bool:
 
 
 def archive(vault: Path, key: str, stamp: str, archived: list[str], move: bool = False) -> None:
-    target, backup = vault / key, vault / ARCHIVE / stamp / key
+    target, backup = Path(long_path(vault / key)), Path(long_path(vault / ARCHIVE / stamp / key))
     backup.parent.mkdir(parents=True, exist_ok=True)
-    (shutil.move if move else shutil.copy2)(str(target), backup)
+    (shutil.move if move else shutil.copy2)(str(target), str(backup))
     archived.append(key)
 
 
@@ -678,18 +678,19 @@ def main() -> int:
                 write_text(target, merged)
             written[key] = normalized_hash(target)
             continue
-        if target.exists() and key not in previous:
+        target_lp = Path(long_path(target))
+        if target_lp.exists() and key not in previous and normalized_hash(target) != normalized_hash(source):
             raise SystemExit(f"目标位置已有不是本 Skill 写的文件，不覆盖：{key}")
-        if target.exists() and normalized_hash(target) != normalized_hash(source):
+        if target_lp.exists() and normalized_hash(target) != normalized_hash(source):
             same_without_csv_link = False
             if key in {"03_正式知识/90_素材/00_素材索引.md", "01_工作台/00_知识库总览.md"}:
                 from kb_relink import CSV_WIKI_RE
-                strip_csv = lambda p: CSV_WIKI_RE.sub(r"\1", p.read_text(encoding="utf-8-sig").replace("\r\n", "\n"))
+                strip_csv = lambda p: CSV_WIKI_RE.sub(r"\1", Path(long_path(p)).read_text(encoding="utf-8-sig").replace("\r\n", "\n"))
                 same_without_csv_link = strip_csv(target) == strip_csv(source)
             if not same_without_csv_link:
                 archive(vault, key, stamp, archived)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
+        target_lp.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(long_path(source), str(target_lp))
         written[key] = normalized_hash(target)
 
     withdrawn = 0
