@@ -13,6 +13,21 @@
 
 （暂无）
 
+## 2026-12-30
+
+### 轻量模式 `build_stage` 兼容与旧整理账本 `KeyError` 防护
+
+起因：将轻量模式库（`curation.mode: light`）的 `build_stage` 误设为 `full` 时，`publish_vault.py` 此前对 `sources_only` 仍提示“正式上线前需设为 full”造成误导，`verify_kb.py` 在读取旧整理账本 `curation-used.json`/`curation-report.json` 时以裸下标访问易触发 `KeyError`，且 `build_progress.planned_outputs` 未把 `build_stage: light` 与 `sources_only` 同等排除旧整理层。
+
+- 改了什么：
+  - `scripts/kb_common.py`：`is_light_mode()` 同步识别 `build_stage == "light"`。
+  - `scripts/build_progress.py`：`planned_outputs()` 在 `build_stage` 为 `sources_only` 或 `light` 时均排除旧整理层 `03_正式知识/10_客户知识/`。
+  - `scripts/verify_kb.py`：当轻量库误设 `build_stage == "full"` 时输出明确提醒而非走老整理校验；所有旧 `curation-report.json` 与 `curation-used.json` 字段改为 `.get()` 安全读取，杜绝 `KeyError`。
+  - `scripts/publish_vault.py`：轻量库不再在 `sources_only` 发布后误导提示“正式上线前需设为 full 并补写整理页”。
+- 影响文件：`scripts/kb_common.py`、`scripts/build_progress.py`、`scripts/verify_kb.py`、`scripts/publish_vault.py`、`tests/test_light_mode_stage_guard.py`。
+- 怎么验证的：新增 `tests/test_light_mode_stage_guard.py` 并回归 `tests/test_layers.py`、`tests/test_task5_guardrails.py` 全部通过。
+- 迁移：已有知识库无需迁移。
+
 ## 2026-12-29
 
 ### 补齐证书/专利/检测报告独立图片阶段 2 门禁、可读台账与 `ce` 正则边界

@@ -198,7 +198,7 @@ def planned_outputs(run: Path, build_stage: str) -> dict[str, Path]:
     from publish_vault import planned_files
 
     files = planned_files(run)
-    if build_stage == "sources_only":
+    if build_stage in {"sources_only", "light"}:
         formal = "03_正式知识/10_客户知识/"
         files = {key: path for key, path in files.items() if not key.startswith(formal)}
     return files

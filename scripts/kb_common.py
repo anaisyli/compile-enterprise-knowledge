@@ -44,6 +44,8 @@ def is_light_mode(config: dict[str, Any] | None) -> bool:
     curation = config.get("curation")
     if isinstance(curation, dict) and str(curation.get("mode") or "").casefold() == "light":
         return True
+    if str(config.get("build_stage") or "").casefold() == "light":
+        return True
     return bool(config.get("pilot_source_evidence"))
 
 MODULES = {

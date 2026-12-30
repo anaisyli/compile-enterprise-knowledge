@@ -548,12 +548,24 @@ def main() -> int:
     curation = build / "curation-report.json"
     curation_warnings: list[str] = []
     build_full = config.get("build_stage", "full") == "full"
+    if light_mode and build_full:
+        curation_warnings.append(
+            "轻量模式知识库（curation.mode: light）不应将 build_stage 设为 full；"
+            "请保持 sources_only（或 light），用 publish_vault.py --sources-only 与 light_mode.py finalize --strict 发布"
+        )
     if not light_mode and build_full:
-        for slug, result in (load_json(curation).items() if curation.is_file() else []):
-            if not result["ok"]:
-                errors.append(f"整理页没通过核对，未发布：{result['title']}（{'；'.join(result['errors'][:2])}）")
-            # "curation": {"ledger": "warn"} turns passages without a place into reminders.
-            curation_warnings.extend(f"整理覆盖：{result['title']}：{w}" for w in result.get("warnings", [])[:2])
+        report_data = load_json(curation) if curation.is_file() else {}
+        if isinstance(report_data, dict):
+            for slug, result in report_data.items():
+                if not isinstance(result, dict):
+                    continue
+                if not result.get("ok", True):
+                    errs = [str(e) for e in (result.get("errors") or [])[:2]]
+                    errors.append(f"整理页没通过核对，未发布：{result.get('title', slug)}（{'；'.join(errs)}）")
+                # "curation": {"ledger": "warn"} turns passages without a place into reminders.
+                curation_warnings.extend(
+                    f"整理覆盖：{result.get('title', slug)}：{w}" for w in (result.get("warnings") or [])[:2]
+                )
 
     # A knowledge layer left half written must not look finished.
     warnings: list[str] = list(picture_warnings) + curation_warnings
@@ -601,13 +613,15 @@ def main() -> int:
             hint = ("官网多半没读到正文，看 04_知识库构建/website/官网页面.md 顶部的提醒"
                     if (build / "website" / "fetch-report.json").is_file() else "资料里没有可整理的正文")
             warnings.append(f"03_正式知识没有可写的主题，不能算交付：{hint}")
-        if usage_path.is_file() and load_json(usage_path):
-            cited = {d for page in load_json(usage_path).values() for d in page["sources"]}
-            ledger_path = build / "curation-ledger.json"
-            settled_docs = set(load_json(ledger_path).get("settled_docs", [])) if ledger_path.is_file() else set()
-            idle = [docs[d]["title"] for d in published if statuses.get(d) == "有效" and docs[d]["tier"] in ("T1", "T2") and d not in cited and d not in settled_docs]
-            if idle:
-                warnings.append(f"{len(idle)} 份有效资料没有被任何整理页引用：{'、'.join(idle[:8])}{' 等' if len(idle) > 8 else ''}")
+        if usage_path.is_file():
+            raw_usage = load_json(usage_path)
+            if isinstance(raw_usage, dict) and raw_usage:
+                cited = {d for page in raw_usage.values() if isinstance(page, dict) for d in (page.get("sources") or [])}
+                ledger_path = build / "curation-ledger.json"
+                settled_docs = set(load_json(ledger_path).get("settled_docs", [])) if ledger_path.is_file() else set()
+                idle = [docs[d]["title"] for d in published if statuses.get(d) == "有效" and docs[d]["tier"] in ("T1", "T2") and d not in cited and d not in settled_docs]
+                if idle:
+                    warnings.append(f"{len(idle)} 份有效资料没有被任何整理页引用：{'、'.join(idle[:8])}{' 等' if len(idle) > 8 else ''}")
 
     # Pages picked for a look beside their text: started and left half done is not finished.
     plan_path = build / "page-check" / "plan.json"
@@ -660,12 +674,14 @@ def main() -> int:
     sample = rng.sample(kept, min(args.sample, len(kept)))
     lines = ["# 抽样核对", "", "把每一条和原件对照，看提取有没有错、有没有不该进库的内容。", ""]
     usage = load_json(usage_path) if (not light_mode and usage_path.is_file()) else {}
-    if usage:
+    if isinstance(usage, dict) and usage:
         lines.extend(["## 整理页全文", ""])
         for name, page in usage.items():
-            path = build / "vault" / "03_正式知识" / "10_客户知识" / page["module"] / f"{name}.md"
+            if not isinstance(page, dict):
+                continue
+            path = build / "vault" / "03_正式知识" / "10_客户知识" / (page.get("module") or "") / f"{name}.md"
             lines.append(f"- [ ] {page.get('title', name)}｜{path}")
-        cited = {d for page in usage.values() for d in page["sources"] if d in published}
+        cited = {d for page in usage.values() if isinstance(page, dict) for d in (page.get("sources") or []) if d in published}
         candidates = sorted(cited)
         d_candidates = [d for d in candidates if docs[d].get("decision") == "D"]
         selected = rng.sample(d_candidates, min(8, len(d_candidates)))
