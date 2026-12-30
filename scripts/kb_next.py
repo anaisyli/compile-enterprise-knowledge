@@ -43,7 +43,8 @@ from mineru_client import probe as probe_mineru
 from extend_client import KEY_PAGE as EXTEND_KEY_PAGE, PRICING_PAGE as EXTEND_PRICING_PAGE, probe as probe_extend
 from reducto_client import KEY_PAGE as REDUCTO_KEY_PAGE, PRICING_PAGE as REDUCTO_PRICING_PAGE, probe as probe_reducto
 from samples import (CONFIRMED, DECISIONS, FILE_PREFIX, METHODS, PAGED_KINDS,
-                     STRUCTURE_PREFIX, TYPES, kind_of, load_decisions, sync_reducto_primary, unreadable)
+                     STRUCTURE_PREFIX, TYPES, held_image, image_method, IMAGE_KIND, kind_of, load_decisions,
+                     sync_reducto_primary, unreadable)
 
 
 ARCHIVES = {".zip", ".rar", ".7z", ".tar", ".gz"}
@@ -370,7 +371,9 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
             routed_files.append(entry_rec)
         elif route.get("reason") == "image_needs_review":
             unhandled["images_to_read"].append({"item_id": item_id, "name": name, "folder": Path(rel).parent.as_posix(),
-                                                "reason": "单张图片待识别（默认 AI 看图，不调用 MinerU/Reducto）"})
+                                                "reason": ("单张图片待识别：MinerU 先读（上传 MinerU），再由 AI 对照原图复核"
+                                                           if mineru_state.get("ok") else
+                                                           "单张图片待识别：MinerU 不可用，由 AI 看图读取（不上传 MinerU）")})
         elif route["route"] in {"media", "asset"} or suffix in DESIGN_FILES | VIDEO_FILES | AUDIO_FILES | PICTURE_FILES:
             unhandled["media_kept"].append({"item_id": item_id, "name": name, "folder": Path(rel).parent.as_posix(),
                                             "reason": route.get("reason") or "素材/音视频/设计稿按原件保留"})
@@ -514,7 +517,9 @@ def render_stage1_plan_md(plan: dict[str, Any]) -> str:
     if u["archives"]:
         lines.append(f"- 🟡 **压缩包（{len(u['archives'])} 个，未自动展开）**：" + "、".join(a["name"] for a in u["archives"][:10]) + " — 请确认是否需要先解压补筛")
     if u["images_to_read"]:
-        lines.append(f"- 🟡 **待识别单张图片（{len(u['images_to_read'])} 张）**：默认由 AI 看图读取")
+        how = ("MinerU 先读（会上传 MinerU，免费），AI 再对照原图复核；确认本计划即同意上传这些图片"
+               if plan.get("credentials", {}).get("mineru_ok") else "MinerU 不可用，由 AI 看图读取")
+        lines.append(f"- 🟡 **待识别单张图片（{len(u['images_to_read'])} 张）**：{how}")
     if u["media_kept"]:
         lines.append(f"- ⚪ **音视频/设计稿/素材（{len(u['media_kept'])} 份）**：按规则保留原件，不入正文")
     if u["twins_skipped"]:
@@ -710,6 +715,17 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
     # 3. Record cloud OCR approvals (with strict approved_item_ids whitelists), stage_authorization, and build_stage
     decided_d = set(config.get("d_keep") or []) | set(config.get("d_drop") or []) | set(config.get("ask_client") or {})
     d_still_undecided = [d["item_id"] for d in plan.get("d_undecided", []) if d["item_id"] not in decided_d]
+    # Single pictures waiting to be read (certificates, reports, spec shots): MinerU reads them first when its
+    # token worked at plan time, then page_check.py has the model check the reading against the picture.
+    if (plan.get("credentials") or {}).get("mineru_ok"):
+        for image in (plan.get("unhandled") or {}).get("images_to_read", []):
+            iid = image["item_id"]
+            if overrides.get(iid) in {"ai", "reducto"}:
+                decisions[f"{FILE_PREFIX}{iid}"] = {"method": overrides[iid]}
+                continue
+            decisions[f"{FILE_PREFIX}{iid}"] = {"method": "mineru"}
+            cloud_files["mineru"].append({"item_id": iid, "name": image.get("name", ""), "kind": IMAGE_KIND,
+                                          "method": "mineru", "pages": 1})
     eff_mineru, eff_reducto = cloud_files["mineru"], cloud_files["reducto"]
 
     today = date.today().isoformat()
@@ -848,7 +864,7 @@ def missing_ocr(build: Path, config: dict, decisions: dict, routes: dict,
             if iid in (config.get("excluded_items") or {}):
                 continue
             route = routes.get(iid)
-            if routes and (not route or (route.get("route") != "kb" and not unreadable(route))):
+            if routes and (not route or (route.get("route") != "kb" and not unreadable(route) and not held_image(route))):
                 continue
             folder = mineru_dir if engine == "mineru" else build / "reducto-units"
             path = folder / f"{iid}.json"
@@ -919,7 +935,11 @@ def missing_ai_read(build: Path, config: dict, decisions: dict, routes: dict, mi
             ):
                 missing.add(iid)
     from routing import unread_fact_images
-    missing.update(unread_fact_images(routes, config, mineru_dir))
+    # Pictures approved for MinerU wait for mineru_ocr.py run (counted by missing_ocr), not for ai_read.py.
+    mineru_scope = config.get("mineru") or {}
+    for_mineru = set(mineru_scope.get("approved_item_ids") or []) if mineru_scope.get("approved") else set()
+    missing.update(i for i in unread_fact_images(routes, config, mineru_dir)
+                   if not (i in for_mineru and image_method(decisions, i)[0] == "mineru"))
     return sorted(missing)
 
 

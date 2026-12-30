@@ -71,10 +71,11 @@ FILE_METHODS_HEADING = "## 按文件指定处理方式"
 # Files that read as nothing: listed with the per-file rows under this kind label, read by MinerU unless one is chosen.
 UNREADABLE_KIND = "读不出内容"
 UNREADABLE_DEFAULT = "mineru"
-# A single picture waiting to be read: the model reads it unless Reducto is chosen for it (MinerU takes no pictures).
+# A single picture waiting to be read: the model reads it unless MinerU or Reducto is chosen for it. Stage 1 chooses
+# MinerU when its token works; the model then checks what MinerU read against the picture (page_check.py).
 IMAGE_KIND = "单张图片"
 IMAGE_DEFAULT = "ai"
-IMAGE_METHODS = {"ai", "reducto"}
+IMAGE_METHODS = {"ai", "reducto", "mineru"}
 HELD_KINDS = {UNREADABLE_KIND, IMAGE_KIND}
 # Kinds with pages that can be pictured, sent to MinerU, and compared: the methods apply to them.
 # A single picture has no text layer; it is always read by MinerU or the model, then looked at.
@@ -199,7 +200,7 @@ def held_image(route: dict[str, Any]) -> bool:
 
 
 def image_method(decisions: dict[str, dict[str, Any]], item_id: str) -> tuple[str, str]:
-    """How a single picture is read: Reducto when chosen for it, else the model."""
+    """How a single picture is read: MinerU or Reducto when chosen for it, else the model."""
     method, source = method_and_source("", decisions, item_id, default=IMAGE_DEFAULT)
     return (method, source) if method in IMAGE_METHODS else (IMAGE_DEFAULT, "默认")
 
@@ -218,7 +219,7 @@ def sync_reducto_primary(build: Path, kinds: dict[str, str], decisions: dict[str
         item_id = record.get("item_id") or path.stem
         kind = kinds.get(item_id)
         if kind not in PAGED_KINDS:
-            continue  # Not in this build, or not a paged file: MinerU never reads pictures.
+            continue  # Not in this build, or a single picture: a picture has one reading, nothing to rank.
         primary = method_and_source(kind, decisions, item_id)[0] == "reducto"
         if bool(record.get("primary")) != primary:
             record["primary"] = primary

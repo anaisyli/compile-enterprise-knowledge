@@ -109,6 +109,11 @@ def export(build: Path, packages: list[str]) -> dict[str, Any]:
         if route.get("route") == "hold" and route.get("reason") == "image_needs_review" and asset["file"].suffix.casefold() in PICTURES:
             if image_method(decisions, item_id)[0] == "reducto":
                 continue  # Chosen to be read by Reducto (reducto_ocr.py run).
+            if image_method(decisions, item_id)[0] == "mineru":
+                # MinerU reads it first (mineru_ocr.py run); page_check.py then has the model check it.
+                # When MinerU cannot be used, set the picture back to the model in the plan page.
+                skipped.append(f"{name}：按 MinerU 先读，运行 mineru_ocr.py run 后在看图核对里复核")
+                continue
             target = pictures / f"{item_id}-p1{asset['file'].suffix.casefold()}"
             expected = route.get("source_hash")
             if expected and sha256_file(asset["file"]) != expected:

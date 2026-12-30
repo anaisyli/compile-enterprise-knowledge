@@ -24,6 +24,21 @@
 
 ## 2026-12-30
 
+### 单张图片（证书、报告、参数截图）改为 MinerU 先读、AI 再复核
+
+起因：单张图片原来只能由 AI 看图转写（或付费 Reducto），`mineru_ocr.py` 只接 PDF / PPT / Word。AI 单独转写看不清的小字时可能写出猜测值（P-014），也没有第二份读法可对照。MinerU 接口本身支持 jpg / png。
+
+- 改了什么：
+  - `scripts/samples.py`：单张图片可选的读法加上 `mineru`。
+  - `scripts/kb_next.py`：阶段 1 计划页写明单张图片“MinerU 先读，AI 再对照原图复核”（Token 不可用时写 AI 看图）；`apply-plan` 在 Token 可用时把待识别单张图片写成 `文件:<id> = mineru` 并列入 MinerU 批准范围（计划里已对 `ai`/`reducto` 单独指定的保留原选择）；`missing_ocr()` 把批准给 MinerU 的单张图片算作待 MinerU，`missing_ai_read()` 不再同时要求它们走 `ai_read.py`。
+  - `scripts/mineru_ocr.py`：候选里加入批准给 MinerU 的单张图片；png / jpg / jpeg 原样上传，webp 等先转 PNG 副本（原图不动）；结果按 `page 1 ocr` 写进 `mineru-units/<id>.json`，带原图哈希。
+  - `scripts/page_check.py`：MinerU 读过的单张图片每张都进看图核对（不抽样），证书/报告类提示证号、主体、范围、日期、有效期逐字核对。
+  - `scripts/ai_read.py`：按 MinerU 读的图片不再导出给 AI 转写，提示先跑 `mineru_ocr.py run`。
+  - `SKILL.md`、`references/pipeline-contract.md`：写明新默认。
+- 落地层级：`硬门禁`（证书图未读完仍由 `verify_kb.py` 拦；看图核对没做完仍由 `verify_kb.py` 拦）。
+- 影响文件：`scripts/samples.py`、`scripts/kb_next.py`、`scripts/mineru_ocr.py`、`scripts/page_check.py`、`scripts/ai_read.py`、`SKILL.md`、`references/pipeline-contract.md`、`tests/test_mineru_pictures.py`。
+- 怎么验证的：新增 `tests/test_mineru_pictures.py` 3 项（只送选了 MinerU 的图片；webp 转 PNG 副本、原图不动；批准给 MinerU 的证书图等 MinerU 而不是 `ai_read.py`，读完后不再待办）。实测上传 1 张 P-009 证书图（`2-能量管理体系认证证书…png`）到 MinerU，读出的注册号、信用代码、标准号、发证日期、有效期、签发人、批准号与库里已有的 AI 转写逐项一致（结果只放在临时目录，没写进库）。回归 `test_image_versions`、`test_page_check`、`test_samples_tables`、`test_kb_next`。`page_check.py` 新增的单张图片复核分支没有单独的测试，只回归了原有 27 项。
+- 迁移：已建好的库不变；只有之后重新走阶段 1 确认的批次才会默认交给 MinerU。已有库要让 MinerU 补读某张图，在 `sample-decisions.json` 写 `文件:<id>` 为 `mineru`，并把它加进 `kb-config.json` 的 `mineru.approved_item_ids` / `approved_source_hashes`。
 ### 按 antigravity 审核意见修补相似资料、来源层检查和拼图
 
 - 改了什么：

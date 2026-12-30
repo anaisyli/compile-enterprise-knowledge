@@ -23,14 +23,16 @@ from typing import Any
 from extract_package_text import markdown_table
 from build_progress import STALE_ROUTES_HINT, file_digest, select_batch_ocr, stale_routes
 from kb_common import (BUILD_DIRECTORY, PAGED_FILES, asset_file, canonical_path, expand_packages, load_config, load_json,
-                       load_jsonl, load_package, normalize_space, read_by, remaining_ocr_pages, run_lock, write_json,
+                       load_jsonl, load_package, long_path, normalize_space, read_by, remaining_ocr_pages, run_lock, write_json,
                        write_text)
 from mineru_client import MinerUError, client_from_env, extract, failure_report, probe
-from samples import (METHODS, PAGED_KINDS, TYPES, choose_samples, doc_type, load_decisions, load_gate, method_and_source,
-                     unreadable, unreadable_method)
+from samples import (METHODS, PAGED_KINDS, PICTURES, TYPES, choose_samples, doc_type, held_image, image_method, load_decisions,
+                     load_gate, method_and_source, unreadable, unreadable_method)
 
 
 MINERU_FILES = {".pdf", ".pptx", ".ppt", ".docx", ".doc"}
+# Pictures MinerU takes as they are; other picture formats are sent as a PNG copy (the original is untouched).
+MINERU_PICTURES = {".png", ".jpg", ".jpeg"}
 
 OCR_DIRECTORY = "mineru-units"
 CACHE_DIRECTORY = "mineru-cache"
@@ -54,7 +56,20 @@ def candidates(build: Path, package_paths: dict[str, Path], samples_only: bool =
     chosen = []
     for item_id, route in routes.items():
         name = route.get("display_name") or ""
-        if Path(name).suffix.casefold() not in MINERU_FILES or item_id not in package_paths:
+        suffix = Path(name).suffix.casefold()
+        if item_id not in package_paths:
+            continue
+        if suffix in PICTURES:
+            # A single picture (certificate, report, spec shot) chosen for MinerU: MinerU reads it first,
+            # then page_check.py has the model check MinerU's text against the picture.
+            if (not samples_only and held_image(route) and image_method(decisions, item_id)[0] == "mineru"):
+                path = package_paths[item_id]
+                chosen.append({"item_id": item_id, "display_name": name, "path": str(path),
+                               "size_mb": round(path.stat().st_size / 1024 / 1024, 1) if path.is_file() else None,
+                               "reasons": ["单张图片：MinerU 先读，再由 AI 对照原图复核"],
+                               "source_hash": route.get("source_hash", ""), "picture": True})
+            continue
+        if suffix not in MINERU_FILES:
             continue
         reasons = []
         kind = doc_type(docs[item_id]) if item_id in docs else ""
@@ -220,6 +235,17 @@ def page_units(result: Path) -> list[dict[str, str]]:
     return []
 
 
+def picture_upload(source: Path, folder: Path) -> Path:
+    """The file MinerU receives for a picture: the original when MinerU takes its format, else a PNG copy."""
+    if source.suffix.casefold() in MINERU_PICTURES:
+        return source
+    from PIL import Image
+    target = folder / f"{source.stem[:40] or 'picture'}.png"
+    with Image.open(long_path(source)) as image:
+        image.convert("RGB").save(target, "PNG")
+    return target
+
+
 def write_plan(build: Path, chosen: list[dict[str, Any]], state: dict[str, Any]) -> None:
     write_json(build / "mineru-plan.json", chosen)
     total = sum(entry["size_mb"] or 0 for entry in chosen)
@@ -321,7 +347,7 @@ def main() -> int:
         target = units_dir / f"{entry['item_id']}.json"
         previous = load_json(target) if target.is_file() else {}
         same_version = previous.get("source_hash") == entry["source_hash"]
-        required_pages = set(routes[entry["item_id"]].get("ocr_pages") or [])
+        required_pages = {1} if entry.get("picture") else set(routes[entry["item_id"]].get("ocr_pages") or [])
         covered_pages = {
             int(match.group(1))
             for unit in previous.get("units", [])
@@ -338,9 +364,10 @@ def main() -> int:
         else:
             try:
                 with tempfile.TemporaryDirectory(prefix="mineru-") as temp:
-                    extract(api, source, Path(temp), {"model": "vlm", "ocr": True, "table": True, "language": "ch"},
+                    upload = picture_upload(source, Path(temp)) if entry.get("picture") else source
+                    extract(api, upload, Path(temp) / "out", {"model": "vlm", "ocr": True, "table": True, "language": "ch"},
                             task_file=task_file)
-                    units = page_units(Path(temp))
+                    units = page_units(Path(temp) / "out")
             except MinerUError as exc:
                 failure = failure_report(exc)
                 report["failed"].append({"file": entry["display_name"], "task_file": str(task_file) if task_file.is_file() else "", **failure})
