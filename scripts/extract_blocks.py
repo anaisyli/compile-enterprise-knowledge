@@ -658,8 +658,10 @@ def document_blocks(doc_id: str, item_id: str, units: list[dict[str, str]],
                 "locator": unit["locator"],
                 "text": text,
                 "ocr": unit["locator"].endswith(OCR_SUFFIX),
-                # Read by the model or by Reducto from a picture, not by MinerU: published with a mark.
-                "ai_read": unit.get("engine") in {"ai", "reducto"} and not unit.get("dimension_drawing"),
+                # Read from a picture by the model, by Reducto, or by MinerU from a single picture (no text layer
+                # to compare with): published with a mark.
+                "ai_read": ((unit.get("engine") in {"ai", "reducto"} or bool(unit.get("single_picture")))
+                            and not unit.get("dimension_drawing")),
                 "reader": unit.get("engine", ""),
                 "ai_checked": bool(unit.get("checked")),  # Added on a page check, beside a text layer.
                 "transcription_review": unit.get("reviewed_by", ""),

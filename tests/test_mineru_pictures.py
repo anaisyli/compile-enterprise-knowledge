@@ -62,5 +62,55 @@ class MinerUFirstPictures(unittest.TestCase):
         self.assertEqual(kb_next.missing_ocr(self.build, config, self.decisions, self.routes, {}, mineru)[0], [])
 
 
+class ModelChecksWhatMinerURead(unittest.TestCase):
+    def test_every_mineru_picture_goes_to_the_page_check(self):
+        import importlib.util
+        if not importlib.util.find_spec("pymupdf"):
+            self.skipTest("PyMuPDF is not installed")
+        from unittest import mock
+        from PIL import Image
+        import page_check
+        from kb_common import sha256_file
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build = root / "build"
+            (build / "mineru-units").mkdir(parents=True)
+            cert, photo = root / "微信图片_1.png", root / "logo.png"
+            Image.new("RGB", (60, 40), "white").save(cert)
+            Image.new("RGB", (60, 40), "gray").save(photo)
+            ch, ph = sha256_file(cert), sha256_file(photo)
+            routes = {"cert": {"route": "kb", "reason": "image_read", "tier": "T2", "fact_image": True,
+                               "source_hash": ch, "display_name": cert.name},
+                      "photo": {"route": "kb", "reason": "image_read", "tier": "T2", "source_hash": ph,
+                                "display_name": photo.name}}
+            (build / "routes.json").write_text(json.dumps(routes, ensure_ascii=False), encoding="utf-8")
+            (build / "docs.jsonl").write_text("", encoding="utf-8")
+            (build / "mineru-units" / "cert.json").write_text(json.dumps(
+                {"source": "mineru", "source_hash": ch,
+                 "units": [{"locator": "page 1 ocr", "text": "注册号：56023En00044R0S", "single_picture": True}]},
+                ensure_ascii=False), encoding="utf-8")
+            # The photo was read by the model, not MinerU: it is not re-checked here.
+            (build / "mineru-units" / "photo.json").write_text(json.dumps(
+                {"source": "ai", "source_hash": ph, "units": [{"locator": "page 1 ocr", "text": "LOGO", "engine": "ai"}]},
+                ensure_ascii=False), encoding="utf-8")
+            files = {"cert": {"file": cert, "source_hash": ch}, "photo": {"file": photo, "source_hash": ph}}
+            with mock.patch.object(page_check, "package_files", return_value=files):
+                page_check.plan(build, [], {}, [])
+            todo = [json.loads(line) for line in (build / "page-check" / "todo.jsonl").read_text(encoding="utf-8").splitlines()
+                    if line.strip()]
+            self.assertEqual([t["key"] for t in todo], ["cert|page 1"])
+            self.assertIn("56023En00044R0S", todo[0]["text"])
+            self.assertTrue(any("证号" in r for r in todo[0]["reasons"]))
+
+    def test_transparent_picture_is_sent_on_white(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "cert.webp"
+            Image.new("RGBA", (20, 20), (0, 0, 0, 0)).save(source, "WEBP", lossless=True)
+            out = mineru_ocr.picture_upload(source, Path(tmp))
+            with Image.open(out) as image:
+                self.assertEqual(image.convert("RGB").getpixel((5, 5)), (255, 255, 255))
+
+
 if __name__ == "__main__":
     unittest.main()

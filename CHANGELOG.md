@@ -24,6 +24,17 @@
 
 ## 2026-12-30
 
+### 按 antigravity 审核补 MinerU 读单张图片的三处漏洞
+
+- 改了什么：
+  - `scripts/kb_next.py`：极速版（`express_mode` 或 `page_check.skip`）不做看图核对，单张图片在极速版里不交给 MinerU，仍由 AI 看图读（带 ⚠）。
+  - `scripts/mineru_ocr.py` / `scripts/extract_blocks.py`：MinerU 读的单张图片单元带 `single_picture`，发布时和 AI 读图一样标 ⚠（没有文字层可对照）。
+  - `scripts/mineru_ocr.py`：透明底的 webp / png 转 PNG 时铺白底，不再变黑底；计划里读文件大小走长路径。
+  - `scripts/page_check.py`：MinerU 读的单张图片放到样例门槛之前进看图核对（单张图片就是它自己的样例），不会因为“该类型还没确认”被跳过。
+- 落地层级：`硬门禁`（看图核对没做完仍由 `verify_kb.py` 拦），极速版为 `自动提醒`（⚠ 标记）。
+- 影响文件：`scripts/kb_next.py`、`scripts/mineru_ocr.py`、`scripts/extract_blocks.py`、`scripts/page_check.py`、`tests/test_mineru_pictures.py`。
+- 怎么验证的：`tests/test_mineru_pictures.py` 新增 2 项（MinerU 读的证书图进 `todo.jsonl`、AI 读的图不重复进；透明底转白底），共 5 项通过；回归 `test_page_check`、`test_kb_next`、`test_extraction_quality`、`test_image_versions`。极速版分支只读了代码，没有单独的测试。
+- 迁移：无。
 ### 单张图片（证书、报告、参数截图）改为 MinerU 先读、AI 再复核
 
 起因：单张图片原来只能由 AI 看图转写（或付费 Reducto），`mineru_ocr.py` 只接 PDF / PPT / Word。AI 单独转写看不清的小字时可能写出猜测值（P-014），也没有第二份读法可对照。MinerU 接口本身支持 jpg / png。

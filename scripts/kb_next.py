@@ -717,7 +717,9 @@ def apply_stage1_plan(out: Path, config_path: Path, approved_by: str,
     d_still_undecided = [d["item_id"] for d in plan.get("d_undecided", []) if d["item_id"] not in decided_d]
     # Single pictures waiting to be read (certificates, reports, spec shots): MinerU reads them first when its
     # token worked at plan time, then page_check.py has the model check the reading against the picture.
-    if (plan.get("credentials") or {}).get("mineru_ok"):
+    # The express build skips the page check, so nobody would check MinerU's reading: the model keeps them there.
+    if ((plan.get("credentials") or {}).get("mineru_ok") and not express_mode
+            and not (config.get("page_check") or {}).get("skip")):
         for image in (plan.get("unhandled") or {}).get("images_to_read", []):
             iid = image["item_id"]
             if overrides.get(iid) in {"ai", "reducto"}:

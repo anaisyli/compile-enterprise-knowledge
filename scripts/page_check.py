@@ -351,6 +351,29 @@ def plan(build: Path, packages: list[str], config: dict[str, Any], text_dirs: li
             continue
         if route.get("route") != "kb" or route.get("tier") not in CHECKED_TIERS or not asset or not Path(long_path(asset["file"])).is_file():
             continue
+        if asset["file"].suffix.casefold() in PICTURES:
+            # A single picture MinerU read: the model checks every one against the picture (before the sample
+            # gate: a picture is its own sample), because a
+            # certificate number or date MinerU misread looks just as right as one it read well.
+            read_path = build / "mineru-units" / f"{item_id}.json"
+            record = load_json(read_path) if read_path.is_file() else {}
+            if record.get("source") != "mineru" or record.get("source_hash") != route.get("source_hash"):
+                continue
+            name = route.get("display_name") or asset["file"].name
+            text = mineru_page_units(build, item_id).get(1, "") or "\n".join(u.get("text", "") for u in record.get("units", [])
+                                                         if u.get("engine") != "ai")
+            target = preview_path(pictures, item_id, asset.get("source_hash", ""), "page", 1, asset["file"].suffix.casefold())
+            if not target.is_file():
+                shutil.copyfile(long_path(asset["file"]), target)
+            reasons = ["MinerU 读的单张图片，对照原图逐字复核"]
+            if route.get("fact_image"):
+                reasons.append("证书/报告类：证号、主体、范围、日期、有效期逐字核对，看不清的标 unclear")
+            entry = {"key": f"{item_id}|page 1", "item_id": item_id, "unit": "page", "page": 1, "name": name,
+                     "image": str(target), "text": text, "reasons": reasons, "draft": draft_sources(text),
+                     "grade": "C", "source_hash": route.get("source_hash", "")}
+            entry["review_digest"] = review_digest(entry, entry["source_hash"])
+            todo.append(entry)
+            continue
         doc = by_item.get(item_id)
         if doc and doc["doc_id"] not in samples and not is_confirmed(doc_type(doc), decisions, config):
             deferred[doc_type(doc)] = deferred.get(doc_type(doc), 0) + int(doc.get("pages") or 1)
@@ -371,26 +394,6 @@ def plan(build: Path, packages: list[str], config: dict[str, Any], text_dirs: li
         hold = ""
         if method == "mineru" and not (read_path.is_file() and load_json(read_path).get("source") == "mineru"):
             hold = f"{name}：按“{METHODS['mineru']}”处理，等 MinerU 初稿出来再对照"
-        if suffix in PICTURES:
-            # A single picture MinerU read: the model checks every one against the picture, because a
-            # certificate number or date MinerU misread looks just as right as one it read well.
-            record = load_json(read_path) if read_path.is_file() else {}
-            if record.get("source") != "mineru" or record.get("source_hash") != route.get("source_hash"):
-                continue
-            text = mineru_texts.get(1, "") or "\n".join(u.get("text", "") for u in record.get("units", [])
-                                                         if u.get("engine") != "ai")
-            target = preview_path(pictures, item_id, asset.get("source_hash", ""), "page", 1, suffix)
-            if not target.is_file():
-                shutil.copyfile(long_path(asset["file"]), target)
-            reasons = ["MinerU 读的单张图片，对照原图逐字复核"]
-            if route.get("fact_image"):
-                reasons.append("证书/报告类：证号、主体、范围、日期、有效期逐字核对，看不清的标 unclear")
-            entry = {"key": f"{item_id}|page 1", "item_id": item_id, "unit": "page", "page": 1, "name": name,
-                     "image": str(target), "text": text, "reasons": reasons, "draft": draft_sources(text),
-                     "grade": "C", "source_hash": route.get("source_hash", "")}
-            entry["review_digest"] = review_digest(entry, entry["source_hash"])
-            todo.append(entry)
-            continue
         if suffix in WORD:
             try:
                 source = asset["file"] if suffix == ".docx" else convert_office(asset["file"], "docx", build / "converted", asset["source_hash"][:16], 600)

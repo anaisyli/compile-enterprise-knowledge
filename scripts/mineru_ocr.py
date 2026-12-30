@@ -64,8 +64,9 @@ def candidates(build: Path, package_paths: dict[str, Path], samples_only: bool =
             # then page_check.py has the model check MinerU's text against the picture.
             if (not samples_only and held_image(route) and image_method(decisions, item_id)[0] == "mineru"):
                 path = package_paths[item_id]
+                size = Path(long_path(path)).stat().st_size if Path(long_path(path)).is_file() else None
                 chosen.append({"item_id": item_id, "display_name": name, "path": str(path),
-                               "size_mb": round(path.stat().st_size / 1024 / 1024, 1) if path.is_file() else None,
+                               "size_mb": round(size / 1024 / 1024, 1) if size is not None else None,
                                "reasons": ["单张图片：MinerU 先读，再由 AI 对照原图复核"],
                                "source_hash": route.get("source_hash", ""), "picture": True})
             continue
@@ -242,7 +243,15 @@ def picture_upload(source: Path, folder: Path) -> Path:
     from PIL import Image
     target = folder / f"{source.stem[:40] or 'picture'}.png"
     with Image.open(long_path(source)) as image:
-        image.convert("RGB").save(target, "PNG")
+        image.load()
+        if image.mode in {"RGBA", "LA"} or (image.mode == "P" and "transparency" in image.info):
+            # Transparent parts become white, not black: black text on a black background reads as nothing.
+            rgba = image.convert("RGBA")
+            flat = Image.new("RGB", rgba.size, "white")
+            flat.paste(rgba, mask=rgba.getchannel("A"))
+        else:
+            flat = image.convert("RGB")
+        flat.save(target, "PNG")
     return target
 
 
@@ -376,6 +385,9 @@ def main() -> int:
                 continue
             write_json(cached, units)
             report["done"].append(entry["display_name"])
+        if entry.get("picture"):
+            # No text layer to compare with: the reading is published with the ⚠ mark, like the model's.
+            units = [{**unit, "engine": "mineru", "single_picture": True} for unit in units]
         covered_pages = {
             int(match.group(1))
             for unit in units
