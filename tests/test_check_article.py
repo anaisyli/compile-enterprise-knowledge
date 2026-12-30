@@ -285,6 +285,38 @@ class CheckTests(unittest.TestCase):
         wrong = check_article.check("The MJG15-3 has 6.00% moisture.", pack, ["MJ"], [], None)
         self.assertTrue(any(m["text"] == "6.00%" for m in wrong["missing"]))
 
+    def test_stopwords_filter_pcb_and_low_sample_report_avoids_misleading_percent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            page = vault / "03_正式知识/10_客户知识/20_产品介绍/产品大类-PCB辊轮.md"
+            page.parent.mkdir(parents=True)
+            page.write_text("# PCB PVA PVDF Rollers\n\n## PCB PVA\n\nPCB PVA PVDF EPDM TPV.\n", encoding="utf-8")
+            rules = check_article.load_rules({}, vault)
+            for term in ("PCB", "PVA", "PVDF", "EPDM", "TPV"):
+                self.assertNotIn(term, rules["series"])
+            found = {t for _, t in check_article.facts("PCB PVA sponge roller for wet lines.", [], rules)}
+            self.assertNotIn("PCB", found)
+            # Low-sample hard fact (1/1) should not display misleading 100% in human report and should split customer/external counts.
+            article = "B105 works in PCB wet lines. PVA expands when wet."
+            pack = "# 写作资料包\n\n## 一、客户专属事实\n\n- [K1] B105 spur gear\n\n## 二、行业公共知识\n\n- [K2] PVA expands when wet\n"
+            fact_index = {
+                "K1": {"id": "K1", "text": "B105 spur gear", "layer": "客户知识", "page": "齿轮", "section": "参数", "sources": ["画册#第3页"]},
+                "K2": {"id": "K2", "text": "PVA expands when wet", "layer": "外部公共知识", "page": "外部-PVA", "section": "技术知识", "sources": ["ACS#1"]},
+            }
+            citations = check_article.parse_citations(
+                "| 文章原文 | 引用 |\n| --- | --- |\n"
+                "| B105 works in PCB wet lines. | K1 |\n"
+                "| PVA expands when wet. | K2 |\n"
+            )
+            res = check_article.check(article, pack, ["B"], [], None)
+            cit = check_article.check_citations(article, citations, fact_index, ["B"], [])
+            res["citations"] = cit
+            self.assertEqual(cit["customer_ok_rows"], 1)
+            self.assertEqual(cit["external_ok_rows"], 1)
+            rep = check_article.report(res)
+            self.assertIn("样本偏少", rep)
+            self.assertIn("客户事实 1 条，外部公共知识 1 条", rep)
+
 
 if __name__ == "__main__":
     unittest.main()

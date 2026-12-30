@@ -44,6 +44,9 @@ COMMON_SERIES_STOPWORDS = {
     "CMYK", "AND", "FOR", "THE", "WITH", "ALL", "ONE", "TWO", "USE", "OUT", "END", "TOP", "LOW", "HIGH",
     "DIY", "VIP", "APP", "API", "SDK", "IOS", "ETC", "USA", "EUR", "CHN", "RMB", "USD", "MOQ", "FOB",
     "CIF", "EXW", "DDP", "SKU", "ERP", "CRM", "SOP", "KPI", "ROI", "GEO", "CTA", "RFQ", "ADA", "CNC",
+    "PCB", "SMT", "PVA", "PVC", "PVDF", "EPDM", "TPV", "POM", "SUS", "PTFE", "FEP", "PFA", "PEEK",
+    "NBR", "FKM", "ABS", "PET", "PBT", "GMP", "CIP", "SIP", "FAT", "SAT", "PLC", "HMI", "VFD", "PID",
+    "TOC", "TDS", "COD", "BOD", "VOC", "FDA", "ISO", "DIN", "JIS", "ANSI", "ASME", "ASTM",
 }
 YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
 # Words that follow numbers in prose and are not units, when collecting a project's own units.
@@ -187,10 +190,11 @@ def sync_learned_rules(vault: Path, rules: dict[str, list[str]], config: dict[st
             pass
     units, codes = harvest(vault, rules, config, body=body)
     series = harvest_series(vault, rules, config, body=body)
+    stop_folded = {w.casefold() for w in COMMON_SERIES_STOPWORDS}
     merged = {
         "units": list(dict.fromkeys([*existing["units"], *units])),
         "codes": list(dict.fromkeys([*existing["codes"], *codes])),
-        "series": list(dict.fromkeys([*existing["series"], *series])),
+        "series": [s for s in dict.fromkeys([*existing["series"], *series]) if s.casefold() not in stop_folded],
     }
     if learned_path.parent.is_dir() and merged != existing:
         try:
@@ -788,12 +792,16 @@ def check_citations(article: str, citation_rows: list[tuple[str, list[str]]], fa
     rate = f"{round(verified_count / total * 100)}%" if total else "未识别到可统计硬事实"
     verified_quotes = [r["quote"] for r in checked_rows if r["ok"]]
     body_stats = body_word_citation_stats(article, verified_quotes)
+    customer_ok_rows = sum(1 for r in checked_rows if r["ok"] and r.get("is_customer_layer", True))
+    external_ok_rows = sum(1 for r in checked_rows if r["ok"] and any("外部公共知识" in ref for ref in r.get("kb_refs") or []))
     return {
         "rows": checked_rows,
         "total_facts": total,
         "cited_facts": cited_count,
         "verified_facts": verified_count,
         "coverage_rate": rate,
+        "customer_ok_rows": customer_ok_rows,
+        "external_ok_rows": external_ok_rows,
         "total_words": body_stats["total_words"],
         "cited_words": body_stats["cited_words"],
         "word_rate": body_stats["word_rate"],
@@ -853,10 +861,18 @@ def trace_report(citations: dict[str, Any], title: str = "",
                  express_unchecked: bool = False, vault: Path | None = None) -> str:
     """Human-readable 引用追溯.md: 文章原话 -> 知识库哪一节 -> 原始资料哪一页."""
     stem_index = build_source_stem_index(vault)
+    rate_display = (
+        f"样本偏少：{citations['verified_facts']}/{citations['total_facts']}，请以引用条数与原文核对为准"
+        if 0 < citations["total_facts"] <= 2
+        else citations["coverage_rate"]
+    )
+    source_split = (
+        f"（其中客户事实通过 {citations.get('customer_ok_rows', 0)} 条，外部公共知识通过 {citations.get('external_ok_rows', 0)} 条）"
+    )
     lines = ["# 引用追溯" + (f"：{title}" if title else ""), "",
-             f"硬事实共 {citations['total_facts']} 处，已标引用 {citations['cited_facts']} 处，"
-             f"核对通过 {citations['verified_facts']} 处（{citations['coverage_rate']}）。",
-             f"正文引用占比：{citations['cited_words']}/{citations['total_words']} 词（{citations['word_rate']}）。", ""]
+             f"硬事实共 {citations['total_facts']} 处（防编造核对），已标引用 {citations['cited_facts']} 处，"
+             f"核对通过 {citations['verified_facts']} 处（{rate_display}）。",
+             f"正文引用占比：{citations['cited_words']}/{citations['total_words']} 词（{citations['word_rate']}）{source_split}。", ""]
     if citations["rows"]:
         lines.extend(["| 文章原话 | 引用编号 | 对应知识库 | 原始资料出处 | 核对结果 |",
                       "| --- | --- | --- | --- | --- |"])
@@ -902,9 +918,17 @@ def report(result: dict[str, Any], express_unchecked: bool = False, vault: Path 
              f"核对了 {result['checked']} 处型号、标准、认证、规格和数字：资料包里有 {result['in_pack']} 处。"]
     citations = result.get("citations")
     if citations:
-        lines.append(f"引用表核对：共 {len(citations['rows'])} 条引用，通过 {len(citations['rows']) - citations['failed_rows']} 条；"
-                     f"硬事实引用覆盖率 {citations['verified_facts']}/{citations['total_facts']}（{citations['coverage_rate']}）；"
-                     f"正文引用占比 {citations['cited_words']}/{citations['total_words']} 词（{citations['word_rate']}）。")
+        rate_display = (
+            f"样本偏少：{citations['verified_facts']}/{citations['total_facts']}，不单独作充分性判断"
+            if 0 < citations["total_facts"] <= 2
+            else f"{citations['verified_facts']}/{citations['total_facts']}（{citations['coverage_rate']}）"
+        )
+        lines.append(
+            f"引用表核对：共 {len(citations['rows'])} 条引用，通过 {len(citations['rows']) - citations['failed_rows']} 条"
+            f"（客户事实 {citations.get('customer_ok_rows', 0)} 条，外部公共知识 {citations.get('external_ok_rows', 0)} 条）；"
+            f"硬事实防编造核对 {rate_display}；"
+            f"正文引用占比 {citations['cited_words']}/{citations['total_words']} 词（{citations['word_rate']}）。"
+        )
     exp_rows = express_unchecked_rows(citations, express_unchecked)
     has_cit_issue = bool(citations and (citations["failed_rows"] or citations["warning_rows"]))
     if not (result["missing"] or result["risky"] or result["uncurated"] or result["competitors"] or has_cit_issue or exp_rows):

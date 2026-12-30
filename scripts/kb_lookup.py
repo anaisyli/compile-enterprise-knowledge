@@ -57,7 +57,7 @@ SKIP = {
 TABLE_ROWS = 25
 WARN_CHARS = 15000
 # With --budget, tables longer than this fold too.
-BUDGET_ROWS = 10
+BUDGET_ROWS = 20
 FALLBACK_HITS = 3
 MARKER = "<!-- compile-enterprise-knowledge -->"
 CONFIRMED_OUTLINE = {"已确认", "locked", "confirmed"}
@@ -937,7 +937,8 @@ def pack(vault: Path, specs: list[str], gaps: list[str], query: str | None, with
                 lines.extend(["| 大纲节 | 判断 | 怎么办 |", "| --- | --- | --- |"])
                 for row in gap_rows:
                     if row["reused"]:
-                        advice = "外部公共知识里已有，已放进第二部分：" + "、".join(row["reused"])
+                        advice = ("外部公共知识里已有，已放进第二部分：" + "、".join(row["reused"])
+                                  + "（请核对是否真正覆盖当前 H2 全部机理/选型子问题；若仅覆盖局部或单来源，仍可按需补充 `research.py` 调研）")
                     elif row["kind"] == "客户专属":
                         advice = "客户专属，不外部调研：文章里中性表述或不写；需要时登记 CUS 问客户"
                     else:

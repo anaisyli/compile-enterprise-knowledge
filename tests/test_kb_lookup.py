@@ -127,15 +127,15 @@ class LookupTests(unittest.TestCase):
         kb_index.build(self.vault)
         product = self.vault / "03_正式知识/10_客户知识/20_产品介绍/产品系列-YFD71F.md"
         text = product.read_text(encoding="utf-8").replace("### 扭矩", "### 选型\n\n| DN | Nm |\n| --- | --- |\n"
-                                                             + "".join(f"| DN{i} | {i} |\n" for i in range(12)) + "\n### 扭矩")
+                                                             + "".join(f"| DN{i} | {i} |\n" for i in range(22)) + "\n### 扭矩")
         product.write_text(text, encoding="utf-8")
         spec = ["产品系列-YFD71F#参数", "产品系列-YFD71F#一句话说明"]
         full = kb_lookup.pack(self.vault, spec, ["PTFE seat note"], None, False, False)
-        self.assertIn("| DN11 | 11 |", full["text"])
+        self.assertIn("| DN21 | 21 |", full["text"])
         self.assertIn("原文里搜到的", full["text"])
         tight = kb_lookup.pack(self.vault, spec, ["PTFE seat note"], None, False, False, budget=200)
-        self.assertNotIn("| DN11 | 11 |", tight["text"])
-        self.assertIn("（表格共 12 行，已折叠", tight["text"])
+        self.assertNotIn("| DN21 | 21 |", tight["text"])
+        self.assertIn("（表格共 22 行，已折叠", tight["text"])
         self.assertNotIn("PTFE seat note. PTFE", tight["text"])
         self.assertIn("YFD71F 是 PTFE 衬里蝶阀。", tight["text"])
         self.assertIn("温度上限有两种说法", tight["text"])
