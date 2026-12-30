@@ -145,6 +145,7 @@ def gather(vault: Path, vstate: dict[str, Any], level: str = "", reasons: list[s
         "website_stale": bool(vstate.get("website_stale")),
         "website_failed_non404": int((vstate.get("website_health") or {}).get("failed_non404") or 0),
         "website_needs_browser": int((vstate.get("website_health") or {}).get("needs_browser") or 0),
+        "website_thin_after_browser": int((vstate.get("website_health") or {}).get("thin_after_browser") or 0),
         "website_hit_limit": bool((vstate.get("website_health") or {}).get("hit_limit")),
         "unhandled_segments": (vstate.get("coverage") or {}).get("unhandled_segments", 0),
         "uncited_docs": (vstate.get("coverage") or {}).get("uncited_docs", 0),

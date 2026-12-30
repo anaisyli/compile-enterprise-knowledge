@@ -139,6 +139,35 @@ class EvidenceRegression(unittest.TestCase):
         )
         self.assertEqual(kb_next.missing_ai_read(build, {}, {}, routes, mineru), [])
 
+    def test_verify_kb_uses_the_same_fact_image_gate(self):
+        # Libraries published before the stage-2 gate (P-021, P-014) slipped through; verify_kb must
+        # refuse them too, because publish_vault always requires a verified report.
+        import verify_kb
+        self.assertIs(verify_kb.unread_fact_images, routing.unread_fact_images)
+        mineru = self.root / "mineru-units"
+        mineru.mkdir()
+        routes = {
+            "cert": {"route": "hold", "reason": "image_needs_review", "fact_image": True, "source_hash": "h1"},
+            "plain": {"route": "media", "reason": "media_kept", "source_hash": "h2"},
+            "stale": {"route": "hold", "reason": "image_needs_review", "fact_image": True, "source_hash": "new"},
+        }
+        (mineru / "stale.json").write_text(json.dumps({"source_hash": "old", "units": [{"text": "x"}]}), encoding="utf-8")
+        (mineru / "broken.json").write_text("{not json", encoding="utf-8")
+        self.assertEqual(routing.unread_fact_images(routes, {}, mineru), ["cert", "stale"])
+        self.assertEqual(routing.unread_fact_images(routes, {"no_ocr_items": {"cert": "实景"}, "excluded_items": {"stale": "x"}}, mineru), [])
+        routes["broken"] = dict(routes["cert"])
+        self.assertIn("broken", routing.unread_fact_images(routes, {}, mineru))
+
+    def test_website_health_counts_pages_still_thin_after_browser(self):
+        import kb_status
+        vault = self.root / "vault"
+        report = vault / "02_源资料/30_官网快照/fetch-report.json"
+        report.parent.mkdir(parents=True)
+        report.write_text(json.dumps({"needs_browser": [], "thin_after_browser": ["a", "b", "c"]}), encoding="utf-8")
+        health = kb_status.gather_website_fetch_health(vault)
+        self.assertEqual(health["thin_after_browser"], 3)
+        self.assertIn("浏览器补读后仍很薄 3 页", kb_status.format_website_health_issue(health))
+
     def test_governance_mat_shows_readable_fact_image_names(self):
         import governance
         routes = {

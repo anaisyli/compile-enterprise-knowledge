@@ -152,6 +152,33 @@ def fact_image(item_id: str, path: str, config: dict[str, Any]) -> bool:
             or bool(re.search("报告|检测", Path(path).name)))
 
 
+def unread_fact_images(routes: dict[str, Any], config: dict[str, Any], ocr_dir: Path) -> list[str]:
+    """Held fact images (certificates, reports, spec shots) with no current reading in ocr_dir.
+
+    Shared by kb_next.py (stage 2 gate) and verify_kb.py (publish gate), so the two can never disagree.
+    """
+    import json
+
+    excluded = (set(config.get("excluded_items") or {}) | set(config.get("drawing_items") or [])
+                | set(config.get("no_ocr_items") or {}))
+    missing = []
+    for iid, route in sorted(routes.items()):
+        if iid in excluded or not isinstance(route, dict):
+            continue
+        if not (route.get("route") == "hold" and route.get("reason") == "image_needs_review" and route.get("fact_image")):
+            continue
+        path = ocr_dir / f"{iid}.json"
+        try:
+            record = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        except (OSError, ValueError):
+            record = {}
+        if record.get("source_hash") != route.get("source_hash") or not any(
+            (u.get("text") or "").strip() or u.get("empty") for u in record.get("units", [])
+        ):
+            missing.append(iid)
+    return missing
+
+
 def configured_route(asset: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     route = _configured_route(asset, config)
     item_id = asset["item_id"]

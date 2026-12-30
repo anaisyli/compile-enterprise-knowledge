@@ -17,6 +17,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 from build_progress import INPUT_DIGEST_CACHE, PIPELINE_CHECKPOINT, curation_inputs, extracted_inputs, package_input_digests
+from routing import unread_fact_images
 from source_fidelity import reviewed_units
 from split_reviews import split_errors
 from sheet_layout import excel_date
@@ -356,6 +357,13 @@ def main() -> int:
     readable = [r for r in routes.values() if r.get("route") == "kb"] + unread
     if readable and len(unread) / len(readable) > UNREAD_LIMIT and (len(unread) >= 3 or len(unread) * 2 > len(readable)):
         errors.append(f"{len(unread)} / {len(readable)} 份该入库的资料读不到文字：检查 PDF 读取依赖（pypdf）、LibreOffice，或提取目录是否给错")
+
+    # Certificates, reports and spec shots must be read before publishing (same rule as kb_next stage 2).
+    fact_dir = Path(checkpoint["mineru_dir"]) if checkpoint.get("mineru_dir") else ocr_dir
+    unread_facts = unread_fact_images(routes, config, fact_dir)
+    if unread_facts:
+        errors.append(f"{len(unread_facts)} 张证书/报告类图片还没看图转写（如 {'、'.join(unread_facts[:5])}）："
+                      "运行 ai_read.py export → 看图转写 → ai_read.py collect 后重跑；确实不含需收录文字的写进 kb-config.json 的 no_ocr_items")
 
     # Every kept block is found word for word in its source.
     units_by_item: dict[str, str] = {}

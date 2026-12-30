@@ -558,11 +558,12 @@ def gather_website_fetch_health(vault: Path) -> dict[str, Any]:
                      vault / "05_数据与审核/70_构建状态/website/fetch-report.json") if p.is_file()),
         None,
     )
+    empty = {"failed_non404": 0, "needs_browser": 0, "thin_after_browser": 0, "hit_limit": False}
     if report_path is None:
-        return {"failed_non404": 0, "needs_browser": 0, "hit_limit": False}
+        return empty
     fr = read(report_path, {})
     if not isinstance(fr, dict):
-        return {"failed_non404": 0, "needs_browser": 0, "hit_limit": False}
+        return empty
     lc = fr.get("last_crawl") if isinstance(fr.get("last_crawl"), dict) else fr
     failed = lc.get("failed") or fr.get("failed") or []
     failed_non404 = 0
@@ -572,8 +573,11 @@ def gather_website_fetch_health(vault: Path) -> dict[str, Any]:
             failed_non404 += 1
     needs_b = lc.get("needs_browser") or fr.get("needs_browser") or []
     needs_browser = len(needs_b) if isinstance(needs_b, list) else int(needs_b or 0)
+    thin_b = lc.get("thin_after_browser") or fr.get("thin_after_browser") or []
+    thin_after_browser = len(thin_b) if isinstance(thin_b, list) else int(thin_b or 0)
     hit_limit = bool(lc.get("hit_page_limit") or fr.get("hit_page_limit"))
-    return {"failed_non404": failed_non404, "needs_browser": needs_browser, "hit_limit": hit_limit}
+    return {"failed_non404": failed_non404, "needs_browser": needs_browser,
+            "thin_after_browser": thin_after_browser, "hit_limit": hit_limit}
 
 
 def format_website_health_issue(wh: dict[str, Any] | None) -> str:
@@ -584,6 +588,8 @@ def format_website_health_issue(wh: dict[str, Any] | None) -> str:
         parts.append(f"抓取失败/超时 {int(wh['failed_non404'])} 页")
     if int(wh.get("needs_browser") or 0) >= 3:
         parts.append(f"需浏览器补读 {int(wh['needs_browser'])} 页")
+    if int(wh.get("thin_after_browser") or 0) >= 3:
+        parts.append(f"浏览器补读后仍很薄 {int(wh['thin_after_browser'])} 页")
     if wh.get("hit_limit"):
         parts.append("触达抓取上限")
     return f"官网抓取不全（{'、'.join(parts)}）" if parts else ""

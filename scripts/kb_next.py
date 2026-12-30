@@ -918,15 +918,8 @@ def missing_ai_read(build: Path, config: dict, decisions: dict, routes: dict, mi
                 (u.get("text") or "").strip() or u.get("empty") for u in record.get("units", [])
             ):
                 missing.add(iid)
-    for iid, route in sorted(routes.items()):
-        if iid in excluded or not isinstance(route, dict):
-            continue
-        if route.get("route") == "hold" and route.get("reason") == "image_needs_review" and route.get("fact_image"):
-            record = load_json(mineru_dir / f"{iid}.json") if (mineru_dir / f"{iid}.json").is_file() else {}
-            if record.get("source_hash") != route.get("source_hash") or not any(
-                (u.get("text") or "").strip() or u.get("empty") for u in record.get("units", [])
-            ):
-                missing.add(iid)
+    from routing import unread_fact_images
+    missing.update(unread_fact_images(routes, config, mineru_dir))
     return sorted(missing)
 
 

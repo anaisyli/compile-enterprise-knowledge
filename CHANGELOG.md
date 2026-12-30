@@ -8,12 +8,38 @@
 - 不升版本号，只按日期记。
 - 每条写清楚：改了什么、为什么改、影响哪些脚本、怎么验证的、已有知识库要不要迁移。
 - 只是计划、还没改的，放在“计划中”，改完再移到对应日期下。
+- 每条加一行“落地层级”，三选一：
+  - `硬门禁`：脚本会拦，漏做就过不了 `kb_next.py` / `verify_kb.py` / `publish_vault.py`；
+  - `自动提醒`：不拦，但台账、`kb-summary.json` 或看板能看到；
+  - `仅软规范`：只写在 `SKILL.md` 或参考文档里，靠执行 Agent 自觉。
+  复查“改了没落地”时，先扫 `仅软规范` 的条目。
+- 这个 Skill 要服务 400 多个命名、目录、官网各不相同的客户库。新规则不能只按眼前几个库的文件名写；名字只当线索，判断尽量看已提取的内容；手头的库只当考题，先只提醒、验证准确率后再升门禁。
 
 ## 计划中
 
-（暂无）
+方案全文：`D:\Obsidian\AI-Memory\30_Projects\compile-enterprise-knowledge_落地缺口修复方案.md`。
+
+- 多版本/副本按内容识别：阶段 2 后用 `docs.jsonl` / `blocks.jsonl` 比型号集合、正文指纹、页数、首页标题；型号完全不交叉的不算同组；先只出 MAT 提醒，名字不参与判断。目前只有旧初筛包里按名字认副本（`screen_sources.audit_embedded_packages`），主扫描只认 SHA-256 完全相同。
+- 证书图片发现：现在按路径词表挑图（`screen-rules.json` 的 `auto_ocr_image_hints` / `ocr_image_hints` 与 `routing.FACT_IMAGE` 三份不一致）。不简单合并词表；改为看图片本身（如纸张比例、字多不多），名字只当线索，先试再定。
+- 证书类 PDF 按已提取文字（证书号、有效期、发证机构、标准号、专利号）建议归 `10_公司概述`，只出建议迁移清单。
+- `light_mode.py finalize` 读 `writing-guards.json`，正式页含待确认数值时写进 `kb-summary.json` 的 `reasons`（只提醒）。
+- `verify_kb.py` 报出 `02_源资料/10_净化原文` 下缺 `doc_id` 的手工稿；上线前先处理 P-009、P-001 两份旧稿。
 
 ## 2026-12-30
+
+### 证书类图片未转写也拦在 `verify_kb.py`；官网“浏览器补读后仍很薄”上看板
+
+起因：12-29 的阶段 2 门禁只在 `kb_next.py` 里。P-021（42 张）、P-014（3 张）在门禁之前已经发布，证书图一张没转写；`publish_vault.py` 只有配了 `stage_authorization.batch_id` 才查阶段，单靠 `kb_next` 拦不住所有路径。另外 `fetch_website.py` 记录的 `thin_after_browser`（浏览器补读后仍很薄的页）只在抓取报告里，看板看不到。
+
+- 改了什么：
+  - `scripts/routing.py`：新增 `unread_fact_images(routes, config, ocr_dir)`，判断 `fact_image` 挂起图是否还没有与原图哈希一致的转写；`no_ocr_items` / `excluded_items` / `drawing_items` 豁免；记录文件损坏按未读算。
+  - `scripts/kb_next.py`：`missing_ai_read()` 改为调用上面的函数，逻辑不变。
+  - `scripts/verify_kb.py`：同一函数，有未读证书图就记错误。`publish_vault.py` 无条件要求校验通过，所以没批次号的旧库也会被拦，不改 `publish_vault.py` 的阶段条件，避免误拦旧库增量发布。
+  - `scripts/kb_status.py` / `scripts/kb_summary.py`：官网体检新增 `thin_after_browser` 计数，`kb-summary.json` 新增 `website_thin_after_browser`；满 3 页写进“官网抓取不全”提醒。
+- 落地层级：证书图 `硬门禁`；官网薄页 `自动提醒`。
+- 影响文件：`scripts/routing.py`、`scripts/kb_next.py`、`scripts/verify_kb.py`、`scripts/kb_status.py`、`scripts/kb_summary.py`、`tests/test_image_versions.py`。
+- 怎么验证的：`tests/test_image_versions.py` 新增 2 项（`verify_kb` 与 `kb_next` 共用同一判断、哈希过期/损坏/豁免；薄页计数与提醒文字）；回归 `test_image_versions`、`test_kb_next`、`test_light_mode_stage_guard`、`test_monthly_audit`、`test_task5_guardrails`、`test_pipeline`。
+- 迁移：已发布且有未转写证书图的库（P-021、P-014 等）下次 `verify_kb.py` 会报错，需 `ai_read.py export → 看图转写 → ai_read.py collect` 后重跑；确实不是证书的（如 P-018 `企业实景与证书/` 下 9 张厂房实景图）写进 `kb-config.json` 的 `no_ocr_items`。
 
 ### 轻量模式 `build_stage` 兼容与旧整理账本 `KeyError` 防护
 
