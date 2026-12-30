@@ -30,7 +30,7 @@ def make_vault(root: Path, name: str, *, pid: str, company: str, owner: str = "�
     write(vault / "01_工作台/写作目录.md", "# 写作目录\n")
     write(vault / "03_正式知识/10_客户知识/10_公司概述/公司概况.md",
           "# 公司概况\n\n正常正文。" + ("\n[坏链](file:///Z:/not-exist-xyz/file.pdf)\n" if broken_link else "\n"))
-    write(vault / "02_源资料/10_净化原文/画册/产品画册.md", "# 产品画册\n")
+    write(vault / "02_源资料/10_净化原文/画册/产品画册.md", "---\ndoc_id: DOC-0001\n---\n# 产品画册\n")
     if with_index:
         write(vault / "02_源资料/knowledge-index.sqlite", "placeholder")
     if website_date:

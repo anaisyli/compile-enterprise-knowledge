@@ -22,10 +22,21 @@
 - 多版本/副本按内容识别：阶段 2 后用 `docs.jsonl` / `blocks.jsonl` 比型号集合、正文指纹、页数、首页标题；型号完全不交叉的不算同组；先只出 MAT 提醒，名字不参与判断。目前只有旧初筛包里按名字认副本（`screen_sources.audit_embedded_packages`），主扫描只认 SHA-256 完全相同。
 - 证书图片发现：现在按路径词表挑图（`screen-rules.json` 的 `auto_ocr_image_hints` / `ocr_image_hints` 与 `routing.FACT_IMAGE` 三份不一致）。不简单合并词表；改为看图片本身（如纸张比例、字多不多），名字只当线索，先试再定。
 - 证书类 PDF 按已提取文字（证书号、有效期、发证机构、标准号、专利号）建议归 `10_公司概述`，只出建议迁移清单。
-- `light_mode.py finalize` 读 `writing-guards.json`，正式页含待确认数值时写进 `kb-summary.json` 的 `reasons`（只提醒）。
-- `verify_kb.py` 报出 `02_源资料/10_净化原文` 下缺 `doc_id` 的手工稿；上线前先处理 P-009、P-001 两份旧稿。
 
 ## 2026-12-30
+
+### 正式页仍含待确认数值上看板；来源层缺 `doc_id` 的手写稿拦在 `verify_kb.py`
+
+起因：`flag-value` 登记的待确认数值（`writing-guards.json`）只有写文章链路会读，知识库自己的体检看不到。手写进 `02_源资料/10_净化原文` 的摘录没有 `doc_id`，`kb_index.py` 会静默跳过（P-009、P-001 各有一份，12-30 已归档）。
+
+- 改了什么：
+  - `scripts/kb_status.py`：新增 `gather_guarded_values_on_pages()`，按守卫的 `page` 找正式页、用 `guard_token` / `row_matches`（与 `check_article.py` 同一判断）数还显示在页上的待确认值，写进体检的“待关注”；找不到对应页的守卫跳过，不全库搜。新增 `sources_without_doc_id()`，来源层 `.md` 没有 frontmatter `doc_id` 的列为“需处理”。
+  - `scripts/kb_summary.py`：`kb-summary.json` 新增 `guarded_values_on_pages`。
+  - `scripts/verify_kb.py`：带 `--vault` 时，用同一函数检查知识库来源层，缺 `doc_id` 的记错误。
+- 落地层级：待确认数值 `自动提醒`；缺 `doc_id` 手写稿 `硬门禁`（带 `--vault` 校验时）+ `自动提醒`（体检）。
+- 影响文件：`scripts/kb_status.py`、`scripts/kb_summary.py`、`scripts/verify_kb.py`、`tests/test_image_versions.py`、`tests/test_monthly_audit.py`（夹具来源页补 `doc_id`，与真实库一致）。
+- 怎么验证的：新增 2 项测试；12-30 只读扫描 `K:\知识库` 全部 22 个库的来源层（共 7,988 份），缺 `doc_id` 为 0，上线不会误拦。回归 `test_image_versions`、`test_monthly_audit`、`test_maintenance`、`test_navigation`、`test_kb_next`、`test_task5_guardrails`、`test_light_mode_stage_guard`。
+- 迁移：无。
 
 ### 修复 `EMAIL` 正则误把射频频率参数（如 `50@DC-2.6GHz`）判成邮箱
 

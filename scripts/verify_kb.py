@@ -524,6 +524,13 @@ def main() -> int:
         hits = scan_text(body, pattern, own_domains, config["own_contacts"], keep_texts, product_rows)
         for hit in sorted({hit for hit in hits if hit.casefold() not in scoped_allow}):
             errors.append(f"{path.name}: forbidden content ({hit})")
+    if args.vault:
+        # Hand-made notes dropped into the published source layer have no doc_id and are skipped by retrieval.
+        from kb_status import sources_without_doc_id
+        stray = sources_without_doc_id(Path(args.vault).resolve())
+        if stray:
+            errors.append(f"知识库 02_源资料/10_净化原文 有 {len(stray)} 份没有 doc_id 的手写稿（如 {'、'.join(stray[:3])}）："
+                          "按 SKILL.md“旧库按需补建”先备份、确认正式来源页已覆盖并改链，再归档到 05_数据与审核/60_版本归档；不要手写 doc_id")
     if light_mode and args.vault:
         v_root = Path(args.vault).resolve()
         if (v_root / "03_正式知识" / "10_客户知识").is_dir():

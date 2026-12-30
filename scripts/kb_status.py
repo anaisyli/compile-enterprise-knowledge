@@ -595,6 +595,56 @@ def format_website_health_issue(wh: dict[str, Any] | None) -> str:
     return f"官网抓取不全（{'、'.join(parts)}）" if parts else ""
 
 
+def sources_without_doc_id(vault: Path) -> list[str]:
+    """Hand-made notes in 02_源资料/10_净化原文 with no doc_id: kb_index.py skips them silently."""
+    root = vault / "02_源资料" / "10_净化原文"
+    if not root.is_dir():
+        return []
+    missing = []
+    for path in sorted(root.rglob("*.md")):
+        try:
+            with open(path, encoding="utf-8", errors="ignore") as handle:
+                head = handle.read(1500)
+        except OSError:
+            continue
+        match = re.match(r"---\s*\n(.*?)\n---", head, re.S)
+        if not match or not re.search(r"^doc_id:\s*\S", match.group(1), re.M):
+            missing.append(path.relative_to(root).as_posix())
+    return missing
+
+
+def gather_guarded_values_on_pages(vault: Path) -> int:
+    """Values registered with flag-value (writing-guards.json) that still show on their formal page.
+
+    Writers are already stopped by check_article.py; this only makes the open values visible on the board.
+    A guard whose page cannot be found is skipped rather than searched across the whole vault.
+    """
+    from kb_evidence import expand_guards, guard_token, load_writing_guards, row_matches
+
+    guards = list(expand_guards(load_writing_guards(vault)))
+    formal = vault / "03_正式知识"
+    if not guards or not formal.is_dir():
+        return 0
+    pages: dict[str, Path] = {}
+    for path in formal.rglob("*.md"):
+        pages.setdefault(path.stem, path)
+    texts: dict[Path, str] = {}
+    hits = 0
+    for guard in guards:
+        path = pages.get(str(guard.get("page") or "").strip())
+        if path is None:
+            continue
+        if path not in texts:
+            try:
+                texts[path] = path.read_text(encoding="utf-8")
+            except OSError:
+                texts[path] = ""
+        text = texts[path]
+        if guard_token(guard["value"]).search(text) and row_matches(str(guard.get("row") or ""), text):
+            hits += 1
+    return hits
+
+
 def gather_coverage_vault(vault: Path) -> dict[str, Any]:
     cov_path = vault / COVERAGE
     state_dir = vault / "05_数据与审核/70_构建状态"
@@ -681,6 +731,8 @@ def gather_vault(vault: Path, month: str, token_info: dict[str, Any] | None = No
         "website_stale": website_stale,
         "website_health": website_health,
         "links": check_links(vault),
+        "guarded_values_on_pages": gather_guarded_values_on_pages(vault),
+        "sources_without_doc_id": sources_without_doc_id(vault),
         "index_exists": index_exists,
         "index_updated": index_updated,
         "token": token_fields(token)[0],
@@ -700,6 +752,8 @@ def classify_health(vstate: dict[str, Any]) -> tuple[str, list[str]]:
     links = vstate["links"]
     if links["broken"] or links["wiki_broken"]:
         red.append(f"断链（原件 {links['broken']} / Wiki {links['wiki_broken']}）")
+    if vstate.get("sources_without_doc_id"):
+        red.append(f"来源页缺 doc_id {len(vstate['sources_without_doc_id'])} 份（检索会跳过）")
     if not vstate["index_exists"]:
         red.append("缺少检索索引")
     if vstate["token_days"] is not None and vstate["token_days"] <= 7:
@@ -722,6 +776,8 @@ def classify_health(vstate: dict[str, Any]) -> tuple[str, list[str]]:
     pending_parts = [f"{k} {lc[k]['pending']}" for k in ("CUS", "MAT", "ANM") if lc.get(k, {}).get("pending")]
     if pending_parts:
         yellow.append("待处理 " + "/".join(pending_parts))
+    if int(vstate.get("guarded_values_on_pages") or 0) > 0:
+        yellow.append(f"正式页含待客户确认数值 {int(vstate['guarded_values_on_pages'])} 处")
     if vstate["website_stale"]:
         yellow.append(f"官网超 {WEBSITE_STALE_DAYS} 天（{vstate['website_oldest']}）")
     web_health_issue = format_website_health_issue(vstate.get("website_health"))

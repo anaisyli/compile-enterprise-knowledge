@@ -168,6 +168,32 @@ class EvidenceRegression(unittest.TestCase):
         self.assertEqual(health["thin_after_browser"], 3)
         self.assertIn("浏览器补读后仍很薄 3 页", kb_status.format_website_health_issue(health))
 
+    def test_health_shows_flagged_values_still_on_formal_pages(self):
+        import kb_status
+        vault = self.root / "vault"
+        page = vault / "03_正式知识/10_客户知识/20_产品介绍/蝶阀.md"
+        page.parent.mkdir(parents=True)
+        page.write_text("## 参数\n| DN65 | 扭矩 292 Nm |\n", encoding="utf-8")
+        guards = vault / "05_数据与审核/70_构建状态/writing-guards.json"
+        guards.parent.mkdir(parents=True)
+        guards.write_text(json.dumps({"guards": [
+            {"id": "CUS-1", "page": "蝶阀", "row": "DN65", "value": "292"},
+            {"id": "CUS-2", "page": "蝶阀", "value": "2920"},
+            {"id": "CUS-3", "page": "不存在的页", "value": "292"},
+        ]}, ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(kb_status.gather_guarded_values_on_pages(vault), 1)
+        self.assertEqual(kb_status.gather_guarded_values_on_pages(self.root / "empty"), 0)
+
+    def test_hand_made_source_notes_without_doc_id_are_reported(self):
+        import kb_status
+        root = self.root / "vault/02_源资料/10_净化原文/其他"
+        root.mkdir(parents=True)
+        (root / "正式.md").write_text("---\ndoc_id: DOC-1\ntier: T2\n---\n正文", encoding="utf-8")
+        (root / "手写摘录.md").write_text("# 证书摘录\n证号 123", encoding="utf-8")
+        (root / "空编号.md").write_text("---\ntitle: x\ndoc_id:\n---\n", encoding="utf-8")
+        self.assertEqual(kb_status.sources_without_doc_id(self.root / "vault"), ["其他/手写摘录.md", "其他/空编号.md"])
+        self.assertEqual(kb_status.sources_without_doc_id(self.root / "none"), [])
+
     def test_governance_mat_shows_readable_fact_image_names(self):
         import governance
         routes = {
