@@ -135,6 +135,7 @@
 - `categories`：官网网址第一段对应的中文大类，用于标题和文件夹。只用于导航，不算事实。
 - `doc_titles`：想手动定的来源文档标题，格式“类别-名称”。
 - `doc_roles`：纠正“参考整理稿”的自动判断，`{"<item_id>": "reference"}` 或 `"original"`。
+- `similar_docs_reviewed`：`{"<item_id>|<item_id>[|…]": "结论"}`，MAT `similar_docs` 里看过的相似组（键照抄 MAT 括号里的编号），不再提醒。只记已判断过，不改去向；去向仍用 `excluded_items`、`ask_client`、`superseded_docs`。
 - `skip_topics`：决定不写的整理主题和理由，比如 `{"faq": "原文里问答太少"}`，主题编号见 `curation/topics.json`。
 - `sections`：按模块调整小板块（旧写法，仍兼容；新项目把本客户的词写进《客户词典》的 `sections`）。同名的整体替换，新名字加在后面，`"remove": true` 删掉。例如：
   `{"company": [{"name": "环保", "keywords": ["recycled", "再生"], "how": "向客户要环保认证"}, {"name": "销售市场", "remove": true}]}`。

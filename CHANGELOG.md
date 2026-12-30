@@ -19,12 +19,31 @@
 
 方案全文：`D:\Obsidian\AI-Memory\30_Projects\compile-enterprise-knowledge_落地缺口修复方案.md`。
 
-- 多版本/副本按内容识别：阶段 2 后用 `docs.jsonl` / `blocks.jsonl` 比型号集合、正文指纹、页数、首页标题；型号完全不交叉的不算同组；先只出 MAT 提醒，名字不参与判断。目前只有旧初筛包里按名字认副本（`screen_sources.audit_embedded_packages`），主扫描只认 SHA-256 完全相同。
-- 证书图片发现：现在按路径词表挑图（`screen-rules.json` 的 `auto_ocr_image_hints` / `ocr_image_hints` 与 `routing.FACT_IMAGE` 三份不一致）。不简单合并词表；改为看图片本身（如纸张比例、字多不多），名字只当线索，先试再定。
-- 证书类 PDF 按已提取文字（证书号、有效期、发证机构、标准号、专利号）建议归 `10_公司概述`，只出建议迁移清单。
+- 相似资料与证书提醒在 20 个左右不同的库上试准后，再决定是否升为门禁。
+- `screen-rules.json` 的 `auto_ocr_image_hints` / `ocr_image_hints` 与 `routing.FACT_IMAGE` 三份词表不一致；暂不合并（合并会让更多库被强制看图），等“看图片本身”的拼图跑过几个库再定。
 
 ## 2026-12-30
 
+### 按内容找副本/新旧版和放错模块的证书；初筛给“像扫描页的图片”出拼图
+
+起因：副本只在旧初筛包里按文件名认（`screen_sources.audit_embedded_packages`），主扫描只认 SHA-256 完全相同，P-021 `SW-2012…（1）.pdf`、P-007 四版画册、P-002 培训资料都同时入库；而文件名本身不可靠（P-021 `SW-1002水银开关 (2).pdf` 和 `SW-1002水银开关.pdf` 内容完全不同）。证书只按文件名/目录找，P-014 `微信图片_*.jpg`、P-008 hash 名证书图这类会漏，证书 PDF 也按目录落在 `20_产品介绍`。这个 Skill 要适配 400 多个命名各异的库，所以改成看内容。
+
+- 改了什么：
+  - 新增 `scripts/doc_similarity.py`：用已提取的 `docs.jsonl` / `blocks.jsonl`，给每份资料算正文片段指纹、型号集合、数字集合、页数。正文和数字都几乎相同 → 副本或同内容不同格式；正文过半相同且数字 ≥90% 相同 → 疑似新旧版（也可能是同系列不同款）；正文对不上但型号 ≥80%、数字 ≥70%、页数接近 → 疑似另一语言版；一份几乎全在另一份里 → 总册与分册。每边各有一个同模式不同的型号（SW-1001 / SW-2001、G3H / G3F）的不进组；同一公司的几张证书只在真副本时进组；官网页、未发布的资料不比；出现在 3% 以上资料里的片段当页眉页脚忽略。证书按内容认：≤6 页、至少 3 类信号（证书编号、有效期、发证、认证机构、标准号、专利号）且含证书编号/有效期/专利号之一。文件名只用于展示。可单独运行 `python scripts/doc_similarity.py --out <运行目录>` 只读预览。
+  - `scripts/governance.py`：MAT 新增「内容相似、可能是副本或新旧版的资料」「读出来像证书、报告或专利，但不在公司概述的资料」两项；看过的相似组写进 `kb-config.json` 的 `similar_docs_reviewed` 后不再提醒。`scripts/render_kb.py` 传入该配置。
+  - `scripts/screen_sources.py brief`：没被词表挑中的 A 类图片里（按目录轮流抽，最多 1500 张），缩到 512 px 灰度看“像不像一页印刷字”：底色大多浅、深色少、深色笔画几乎都很短（字母，而不是产品轮廓）。挑中的每个目录先取 4 张，拼成最多 5 张 4×4 拼图到 `02_初筛记录/初筛缩略图/`，简表列出序号与编号，要求 Agent 逐张看；`--no-thumbs` 可关。不看文件名，也不看长宽比（P-014 的证书是 1118×421 的长条拼图）。
+  - `SKILL.md`、`references/pipeline-contract.md`：写明上面三项和 `similar_docs_reviewed`。
+- 落地层级：三项都是 `自动提醒`（MAT 待处理计数会进看板“待关注”）；不拦发布。
+- 影响文件：`scripts/doc_similarity.py`、`scripts/governance.py`、`scripts/render_kb.py`、`scripts/screen_sources.py`、`SKILL.md`、`references/pipeline-contract.md`、`tests/test_doc_similarity.py`。
+- 怎么验证的：新增 `tests/test_doc_similarity.py` 8 项（名字无关的副本能找到；同名不同内容不进组；同模板不同型号不进组；同数字新措辞算新旧版；中英文版靠型号、数字、页数配对；官网页和未发布资料跳过；证书按内容识别且不把提到 ISO/SGS 的说明书当证书；同公司几张证书不算新旧版）。只读试跑已有运行目录：
+  - P-007：四版画册分两组找到（catalogue≈2026 手册、英文版画册(1)≈catalog），`K1参数表` 不进组。
+  - P-016：2025 总册与不锈钢分册找到。
+  - P-021（1,380 份）：24 组，含 `SW-2012…（1）`、`BL-QT-S-MT…-LZ` 两组副本和十几组中英文版；已知误报约 5 组（同系列不同款，如 AFM07 三款、KPPI/KSPI 一组）；`SW-1002 (2)` 正确地没有和 `SW-1002` 配对。
+  - P-001：3 组（两组中英文说明书正确）；同模板不同尺寸的规格书不进组。
+  - 证书：P-014 / P-003 / P-008 分别找到 9 / 6 / 2 份不在公司概述的证书或专利（P-008 两份是 hash 文件名的图片）；P-021 误报 0。
+  - 图片：只读试跑初筛记录，证书/报告图认出 56 / 59（P-021 39/42、P-014 12/12、P-009 5/5）；非证书、非 CAD 图误挑 P-021 1/150、P-014 14/150、P-003 0/150。带尺寸文字的 CAD 图会被挑中，靠每目录 4 张的上限不让它占满拼图。第一版按长宽比和白底挑，挑出的几乎全是白底产品图，已弃用。
+  - 回归 `test_governance_state`、`test_image_versions`、`test_layers`、`test_ledger_names`、`test_navigation`、`test_screen_sources`。
+- 迁移：无需迁移；下次重跑时 MAT 里会多出这两项提醒，下次 `brief` 会多出拼图一节。
 ### `publish_vault.py` 支持 Windows 长路径与中断续跑
 
 起因：P-018 发布到共享盘时，一张尺寸图目标路径达 269 字符超过 Windows 260 字符限制，导致 `shutil.copyfile` 报 `FileNotFoundError`。

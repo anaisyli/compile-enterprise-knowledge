@@ -1106,7 +1106,8 @@ def main() -> int:
                            own_domains={d.casefold() for d in config.get("own_domains", [])},
                            own_contacts=config.get("own_contacts", []),
                            client_confirmation=config.get("client_confirmation"),
-                           media_groups=config.get("media_groups"))
+                           media_groups=config.get("media_groups"),
+                           similar_reviewed=config.get("similar_docs_reviewed"))
     if attach_customer_review_ids(blocks, docs, gov["cus_ids"]):
         write_jsonl(build / "blocks.jsonl", blocks)
     cleanup_record(build, blocks, docs)

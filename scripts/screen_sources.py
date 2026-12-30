@@ -1408,6 +1408,141 @@ def audit_embedded_packages(
     return audit
 
 
+THUMB_DIR = "初筛缩略图"
+THUMB_PROBE_MAX = 1500   # images whose size is read (header only), spread over folders
+THUMB_SHADE_MAX = 300    # best-scoring images whose pixels are looked at
+THUMB_CELLS = 16         # 4 x 4 per sheet
+THUMB_SHEETS = 5         # at most 80 pictures per library
+THUMB_CELL_PX = 320
+THUMB_PER_FOLDER = 4     # pictures per folder before any folder gets more
+
+
+def _round_robin(groups: dict[str, list[dict[str, str]]], limit: int) -> list[dict[str, str]]:
+    picked: list[dict[str, str]] = []
+    queues = [list(v) for _, v in sorted(groups.items())]
+    while queues and len(picked) < limit:
+        for queue in list(queues):
+            if queue:
+                picked.append(queue.pop(0))
+            if not queue:
+                queues.remove(queue)
+            if len(picked) >= limit:
+                break
+    return picked
+
+
+def paper_like_images(record: Path, rows: list[dict[str, str]], by_id: dict[str, dict[str, str]],
+                      roots: dict[str, str], archives: dict[str, Any], skip: set[str]) -> list[tuple[dict[str, str], Path]]:
+    """A-class pictures nobody flagged that look like a scanned page: paper proportions, mostly white.
+
+    Certificates and reports are often saved as `微信图片_…` or a hash, so names cannot find them. This looks at
+    the picture itself and only picks candidates for a person or agent to look at; it decides nothing.
+    """
+    try:
+        from PIL import Image
+    except ImportError:
+        return []
+    groups: dict[str, list[dict[str, str]]] = {}
+    for row in rows:
+        if (row["asset_kind"] == "image" and row["decision"] == "A" and row["item_id"] not in skip
+                and row.get("needs_ocr") != "是"):
+            groups.setdefault(place_of(row, by_id, roots).rpartition("/")[0], []).append(row)
+    found: list[tuple[float, dict[str, str], Path]] = []
+    for row in _round_robin(groups, THUMB_PROBE_MAX):
+        path = file_of(record, row, roots, archives)
+        try:
+            with Image.open(long_path(path)) as image:
+                if min(image.size) < 300:
+                    continue
+                image.draft("L", (512, 512))
+                score = text_page_score(image.convert("L"))
+        except Exception:  # noqa: BLE001 - unreadable pictures are simply not candidates
+            continue
+        if score >= TEXT_PAGE_MIN:
+            found.append((score, row, path))
+    # A folder of drawings or detail pages can be all text-like; keep a few per folder first so the
+    # sheets show every place a certificate might hide, then fill up.
+    per_folder: dict[str, int] = {}
+    first, rest = [], []
+    for _, row, path in found:
+        folder = place_of(row, by_id, roots).rpartition("/")[0]
+        per_folder[folder] = per_folder.get(folder, 0) + 1
+        (first if per_folder[folder] <= THUMB_PER_FOLDER else rest).append((row, path))
+    return (first + rest)[:THUMB_CELLS * THUMB_SHEETS]
+
+
+TEXT_PAGE_MIN = 1.0
+PAGE_LIGHT = 0.75      # share of light (paper) pixels
+PAGE_DARK_MAX = 0.10   # share of dark pixels: print, not a dark object
+PAGE_SHORT = 0.93      # share of dark runs (along a row) that are at most 6 px: letters, not object outlines
+PAGE_RUNS = 150        # enough letters to be a page of text
+
+
+def text_page_score(gray: Any) -> float:
+    """1.0 when a picture reads like a printed page: light paper with many tiny dark strokes; else 0.0.
+
+    Measured on certificates vs product pictures of P-021, P-014, P-009 and P-003: product shots and detail
+    pages have long dark runs (outlines, solid parts) or few strokes; certificates and reports do not.
+    """
+    width, height = gray.size
+    scale = 512 / max(width, height)
+    small = gray.resize((max(1, int(width * scale)), max(1, int(height * scale))))
+    w, h = small.size
+    pixels = small.tobytes()
+    total = len(pixels)
+    if not total:
+        return 0.0
+    light = sum(1 for p in pixels if p >= 190) / total
+    dark = sum(1 for p in pixels if p < 110) / total
+    if light < PAGE_LIGHT or dark > PAGE_DARK_MAX:
+        return 0.0
+    runs = short = 0
+    for y in range(0, h, 2):
+        run = 0
+        for p in pixels[y * w:(y + 1) * w]:
+            if p < 110:
+                run += 1
+            elif run:
+                runs += 1
+                short += run <= 6
+                run = 0
+    if runs < PAGE_RUNS or short / runs < PAGE_SHORT:
+        return 0.0
+    return 1.0
+
+
+def write_contact_sheets(record: Path, picks: list[tuple[dict[str, str], Path]]) -> list[tuple[Path, list[dict[str, str]]]]:
+    from PIL import Image, ImageDraw
+    target = record / THUMB_DIR
+    if target.is_dir():
+        for old in target.glob("sheet-*.jpg"):
+            old.unlink()
+    if not picks:
+        return []
+    target.mkdir(parents=True, exist_ok=True)
+    sheets = []
+    for start in range(0, len(picks), THUMB_CELLS):
+        chunk = picks[start:start + THUMB_CELLS]
+        sheet = Image.new("RGB", (THUMB_CELL_PX * 4, THUMB_CELL_PX * 4), "white")
+        draw = ImageDraw.Draw(sheet)
+        for i, (row, path) in enumerate(chunk):
+            x, y = (i % 4) * THUMB_CELL_PX, (i // 4) * THUMB_CELL_PX
+            try:
+                with Image.open(long_path(path)) as image:
+                    image.draft("RGB", (THUMB_CELL_PX * 2, THUMB_CELL_PX * 2))
+                    thumb = image.convert("RGB")
+                    thumb.thumbnail((THUMB_CELL_PX - 8, THUMB_CELL_PX - 28))
+                    sheet.paste(thumb, (x + 4, y + 24))
+            except Exception:  # noqa: BLE001
+                pass
+            draw.rectangle([x, y, x + THUMB_CELL_PX - 1, y + THUMB_CELL_PX - 1], outline="gray")
+            draw.text((x + 6, y + 4), f"{start + i + 1:02d}", fill="red")
+        out = target / f"sheet-{start // THUMB_CELLS + 1:02d}.jpg"
+        sheet.save(out, "JPEG", quality=80)
+        sheets.append((out, [row for row, _ in chunk]))
+    return sheets
+
+
 def brief(args: argparse.Namespace) -> int:
     record = canonical_path(args.record)
     rows, settings = record_rows(record)
@@ -1463,6 +1598,23 @@ def brief(args: argparse.Namespace) -> int:
             sample = "；".join(f"{r['item_id']} {r['display_name']}（当前识字:{r.get('needs_ocr') or '否'}）" for r in shown)
             more = f" …共 {len(imgs)} 张" if len(imgs) > 8 else ""
             lines.append(f"- {folder_key}（{len(imgs)} 张）：{sample}{more}")
+        lines.append("")
+    sheets: list[tuple[Path, list[dict[str, str]]]] = []
+    if not getattr(args, "no_thumbs", False):
+        flagged = {r["item_id"] for v in ocr_candidates.values() for r in v}
+        sheets = write_contact_sheets(record, paper_like_images(record, live, by_id, roots, archives, flagged))
+    if sheets:
+        total = sum(len(members) for _, members in sheets)
+        lines.append(f"## 名字看不出、但样子像扫描页的图片（{total} 张，必须用看图工具逐张打开拼图看）")
+        lines.append("这些图片的名字和目录都不像证书，但比例像一张纸、底色大多是白的，可能是证书、检测报告或参数表。"
+                     "逐张打开下面的拼图（格子左上角是序号）：是证书/报告/参数表的，在 decisions 写 `\"needs_ocr\": true`；"
+                     "是产品图、实景图的不用处理。")
+        number = 0
+        for path, members in sheets:
+            lines.append(f"- 拼图：`{path}`")
+            for row in members:
+                number += 1
+                lines.append(f"  - {number:02d} {row['item_id']} | {place_of(row, by_id, roots)}")
         lines.append("")
     for folder in sorted(folders):
         items = folders[folder]
@@ -1548,6 +1700,7 @@ def brief(args: argparse.Namespace) -> int:
             "brief": str(Path(args.out)), "characters": len(text), "must_read": len(must_read),
             "embedded_suspects": len(emb_suspects),
             "previewed_docs": len(previews), "ocr_image_candidates": sum(len(v) for v in ocr_candidates.values()),
+            "paper_like_images": sum(len(m) for _, m in sheets), "contact_sheets": [str(p) for p, _ in sheets],
         }
         if getattr(args, "snippets", None):
             payload["snippets"] = str(Path(args.snippets))
@@ -2027,6 +2180,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     one.add_argument("--record", required=True)
     one.add_argument("--out")
     one.add_argument("--snippets", help="可选：把必须读内容复核的文件前几页/前几千字导出到该本地文件")
+    one.add_argument("--no-thumbs", action="store_true", help="不生成“像扫描页的图片”拼图（默认生成，最多 5 张）")
     one = commands.add_parser("sniff", help="看几份文件的开头（前几页或前几千字）")
     one.add_argument("--record", required=True)
     one.add_argument("--id", action="append", required=True)

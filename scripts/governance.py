@@ -221,6 +221,7 @@ def build(
     own_contacts: list[str] | None = None,
     client_confirmation: dict[str, Any] | None = None,
     media_groups: dict[str, str] | None = None,
+    similar_reviewed: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """show turns an original file name into what the vault may print: customer names hidden."""
     effective_tiers = effective_tiers or {"T1", "T2"}
@@ -713,6 +714,29 @@ def build(
             shares[block["doc_id"]][block["status"] == "removed"] += 1
     heavy = [f"{link(docs[d])}：删掉 {gone} / {kept + gone} 段（{gone * 100 // (kept + gone)}%）"
              for d, (kept, gone) in shares.items() if gone >= HEAVY_MIN and gone > (kept + gone) * HEAVY_SHARE]
+    # Copies, editions and misplaced certificates, found from extracted content (names are only shown).
+    from doc_similarity import KIND_TEXT, certificate_docs, version_groups
+    reviewed = {str(k) for k in (similar_reviewed or {})}
+    similar = []
+    for group in version_groups(docs, blocks):
+        key = "|".join(sorted(docs[d]["item_id"] for d in group["docs"]))
+        if key in reviewed:
+            continue
+        if group["kind"] == "contained":
+            members = f"{link(docs[group['part']])} 在 " + "、".join(link(docs[d]) for d in group["docs"][1:]) + " 里"
+        else:
+            members = "、".join(link(docs[d]) for d in group["docs"])
+        similar.append(f"{KIND_TEXT[group['kind']]}：{members}（`{key}`）")
+    mat("similar_docs", "内容相似、可能是副本或新旧版的资料", similar, "组", "待知识库专员判断",
+        "AI 对照原件逐组判断：完全相同的副本把多余那份写进 kb-config.json 的 excluded_items；"
+        "新旧版内部能定的写明依据，定不了的用 ask_client 问客户用哪版，客户确认整份停用后才写 superseded_docs；"
+        "同系列不同款、另一语言版或总册与分册都保留。看过的组把括号里的编号写进 similar_docs_reviewed（值写结论），不再提醒",
+        "资料更新时")
+    certs = [f"{link(docs[c['doc_id']])}（现在在 {c['module'] or '未归类'}；证据：{'、'.join(c['signals'])}）"
+             for c in certificate_docs(docs, blocks)]
+    mat("certificate_module", "读出来像证书、报告或专利，但不在公司概述的资料", certs, "份", "待知识库专员判断",
+        "AI 打开原件确认：确是证书/报告/专利的，在初筛 decisions 里把 resource_type 改成 company，"
+        "screen_sources.py apply 后重跑，归入 10_公司概述；不是的不用处理", "资料更新时")
     mat("heavy_removal", "规则删得多的资料", heavy, "份", "待知识库专员判断",
         "看《内容清理记录》里删掉的原因；删错的词改配置（deny_terms）或在 review-decisions 里放行", "规则或资料更新时")
     english = sorted({d["folder"].split("/", 1)[1] for d in docs.values() if d.get("folder", "").startswith("官网页面/")
