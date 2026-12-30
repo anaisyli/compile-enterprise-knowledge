@@ -35,6 +35,11 @@ class LightModeStageGuardTests(unittest.TestCase):
             full_out = build_progress.planned_outputs(run, "full")
             self.assertIn("03_正式知识/10_客户知识/old.md", full_out)
 
+    def test_email_regex_ignores_rf_frequency_specs(self) -> None:
+        import guard_blocks
+        self.assertIsNone(guard_blocks.EMAIL.search(">40@2G-2.2GHz, >=50@DC-2.6GHz, >=55@690.5-715.5MHz"))
+        self.assertIsNotNone(guard_blocks.EMAIL.search("Contact sales@salukitec.com for details"))
+
 
 if __name__ == "__main__":
     unittest.main()

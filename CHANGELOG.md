@@ -27,6 +27,16 @@
 
 ## 2026-12-30
 
+### 修复 `EMAIL` 正则误把射频频率参数（如 `50@DC-2.6GHz`）判成邮箱
+
+起因：P-018 射频产品画册中的阻带衰减参数（`>40@2G-2.2GHz`、`≥50@DC-2.6GHz`、`≥55@690.5-715.5MHz`）被 `guard_blocks.EMAIL` 误判成外部电子邮箱，导致 `verify_kb.py` 报 `forbidden content (email)`。
+
+- 改了什么：收紧 `scripts/guard_blocks.py` 的 `EMAIL` 正则，要求邮箱顶级域名必须为纯字母（`\.[A-Za-z]{2,}(?![A-Za-z0-9])`），不再把 `@数字.数字GHz/MHz` 误匹配为邮箱。
+- 落地层级：`硬门禁`（减少误拦）。
+- 影响文件：`scripts/guard_blocks.py`、`tests/test_light_mode_stage_guard.py`。
+- 怎么验证的：新增 `test_email_regex_ignores_rf_frequency_specs` 单测并通过。
+- 迁移：已有知识库无需迁移。
+
 ### 证书类图片未转写也拦在 `verify_kb.py`；官网“浏览器补读后仍很薄”上看板
 
 起因：12-29 的阶段 2 门禁只在 `kb_next.py` 里。P-021（42 张）、P-014（3 张）在门禁之前已经发布，证书图一张没转写；`publish_vault.py` 只有配了 `stage_authorization.batch_id` 才查阶段，单靠 `kb_next` 拦不住所有路径。另外 `fetch_website.py` 记录的 `thin_after_browser`（浏览器补读后仍很薄的页）只在抓取报告里，看板看不到。

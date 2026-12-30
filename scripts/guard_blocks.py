@@ -72,7 +72,7 @@ ROW_PATTERNS = {
         r"师傅|报给|\bQQ\b|之前|同上|不要|小单|包装(?!盒|贺卡)|PP\s*袋|市场"
     ),
 }
-EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@([A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+)")
+EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@([A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,})(?![A-Za-z0-9])")
 MOBILE_CN = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
 # The number must follow its label, or any spec on the same page would count as a phone.
 LABELLED_PHONE = re.compile(r"(?i)(?:\b(?:tel|phone|mobile|whatsapp|fax)\b|电话|手机)[:：\s.]*\+?\d[\d\s().\-]{6,}")
