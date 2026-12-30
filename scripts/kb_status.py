@@ -600,17 +600,26 @@ def sources_without_doc_id(vault: Path) -> list[str]:
     root = vault / "02_源资料" / "10_净化原文"
     if not root.is_dir():
         return []
+    import os
+    from kb_common import long_path
+    base = long_path(root)
     missing = []
-    for path in sorted(root.rglob("*.md")):
-        try:
-            with open(path, encoding="utf-8", errors="ignore") as handle:
-                head = handle.read(1500)
-        except OSError:
-            continue
-        match = re.match(r"---\s*\n(.*?)\n---", head, re.S)
-        if not match or not re.search(r"^doc_id:\s*\S", match.group(1), re.M):
-            missing.append(path.relative_to(root).as_posix())
-    return missing
+    for folder, _, files in os.walk(base):  # extended-length root: deep Chinese paths pass 260 characters
+        for name in files:
+            if not name.lower().endswith(".md"):
+                continue
+            full = os.path.join(folder, name)
+            relative = os.path.relpath(full, base).replace(os.sep, "/")
+            try:
+                with open(full, encoding="utf-8-sig", errors="ignore") as handle:  # -sig: BOM files are fine
+                    head = handle.read(1500)
+            except OSError:
+                missing.append(relative)  # unreadable counts as missing rather than silently passing
+                continue
+            match = re.match(r"---\s*\n(.*?)\n---", head.replace("\r\n", "\n"), re.S)
+            if not match or not re.search(r"^doc_id:\s*\S", match.group(1), re.M):
+                missing.append(relative)
+    return sorted(missing)
 
 
 def gather_guarded_values_on_pages(vault: Path) -> int:
@@ -625,22 +634,27 @@ def gather_guarded_values_on_pages(vault: Path) -> int:
     formal = vault / "03_正式知识"
     if not guards or not formal.is_dir():
         return 0
-    pages: dict[str, Path] = {}
+    from kb_common import long_path
+    pages: dict[str, list[Path]] = {}
     for path in formal.rglob("*.md"):
-        pages.setdefault(path.stem, path)
+        pages.setdefault(path.stem, []).append(path)
     texts: dict[Path, str] = {}
-    hits = 0
-    for guard in guards:
-        path = pages.get(str(guard.get("page") or "").strip())
-        if path is None:
-            continue
+
+    def text_of(path: Path) -> str:
         if path not in texts:
             try:
-                texts[path] = path.read_text(encoding="utf-8")
+                with open(long_path(path), encoding="utf-8-sig", errors="ignore") as handle:
+                    texts[path] = handle.read()
             except OSError:
                 texts[path] = ""
-        text = texts[path]
-        if guard_token(guard["value"]).search(text) and row_matches(str(guard.get("row") or ""), text):
+        return texts[path]
+
+    hits = 0
+    for guard in guards:
+        token, row = guard_token(guard["value"]), str(guard.get("row") or "")
+        # The same page name can exist in two modules; count the value once if any of them shows it.
+        if any(token.search(text) and row_matches(row, text)
+               for text in map(text_of, pages.get(str(guard.get("page") or "").strip(), []))):
             hits += 1
     return hits
 

@@ -72,7 +72,8 @@ def _pieces(text: str) -> set[int]:
 def _numbers(text: str) -> set[str]:
     """Figures in the text. They survive translation and change between sibling products (size, power)."""
     flat = unicodedata.normalize("NFKC", text or "")
-    return {n for n in re.findall(r"\d+(?:\.\d+)?", flat) if len(n) >= 2}
+    # Digit runs, not decimals: PDF and Excel extraction split "0.76" / "1.14" differently.
+    return {n for n in re.findall(r"\d+", flat) if len(n) >= 2}
 
 
 def _shape(code: str) -> str:
@@ -217,7 +218,11 @@ def version_pairs(docs: dict[str, dict[str, Any]], blocks: list[dict[str, Any]])
         ma, mb = cards[a]["models"], cards[b]["models"]
         model_j = len(ma & mb) / len(ma | mb)
         pa, pb = cards[a]["pages"], cards[b]["pages"]
-        pages_close = bool(pa and pb and min(pa, pb) / max(pa, pb) >= PAGE_RATIO)
+        if pa and pb:
+            pages_close = min(pa, pb) / max(pa, pb) >= PAGE_RATIO
+        else:  # Word / Excel carry no page count; the amount of figures stands in for length
+            na, nb = len(cards[a]["numbers"]), len(cards[b]["numbers"])
+            pages_close = bool(na and nb and min(na, nb) / max(na, nb) >= PAGE_RATIO)
         if (model_j >= MODEL_SAME and pages_close and not different_products(ma, mb)
                 and _overlap(cards[a]["numbers"], cards[b]["numbers"]) >= NUMBERS_LANG):
             pairs.append({"a": a, "b": b, "kind": "models", "models": round(model_j, 2)})
@@ -319,6 +324,9 @@ def main() -> int:
     parser.add_argument("--out", required=True, help="Run folder (holds 04_知识库构建)")
     args = parser.parse_args()
     build = Path(args.out) / "04_知识库构建"
+    missing = [name for name in ("docs.jsonl", "blocks.jsonl") if not (build / name).is_file()]
+    if missing:
+        raise SystemExit(f"{build} 里没有 {'、'.join(missing)}：先跑完 run_pipeline.py 第 2 步再预览。")
     docs = {}
     with open(build / "docs.jsonl", encoding="utf-8") as handle:
         for line in handle:

@@ -193,6 +193,20 @@ class EvidenceRegression(unittest.TestCase):
         (root / "空编号.md").write_text("---\ntitle: x\ndoc_id:\n---\n", encoding="utf-8")
         self.assertEqual(kb_status.sources_without_doc_id(self.root / "vault"), ["其他/手写摘录.md", "其他/空编号.md"])
         self.assertEqual(kb_status.sources_without_doc_id(self.root / "none"), [])
+        (root / "带BOM.md").write_bytes("\ufeff---\r\ndoc_id: DOC-2\r\n---\r\n正文".encode("utf-8"))
+        self.assertNotIn("其他/带BOM.md", kb_status.sources_without_doc_id(self.root / "vault"))
+
+    def test_guarded_value_found_on_either_same_named_page(self):
+        import kb_status
+        vault = self.root / "vault2"
+        for module, body in (("20_产品介绍", "无此值"), ("30_解决方案", "扭矩 292 Nm")):
+            page = vault / f"03_正式知识/10_客户知识/{module}/蝶阀.md"
+            page.parent.mkdir(parents=True)
+            page.write_text(body, encoding="utf-8")
+        guards = vault / "05_数据与审核/70_构建状态/writing-guards.json"
+        guards.parent.mkdir(parents=True)
+        guards.write_text(json.dumps({"guards": [{"id": "CUS-1", "page": "蝶阀", "value": "292"}]}), encoding="utf-8")
+        self.assertEqual(kb_status.gather_guarded_values_on_pages(vault), 1)
 
     def test_governance_mat_shows_readable_fact_image_names(self):
         import governance

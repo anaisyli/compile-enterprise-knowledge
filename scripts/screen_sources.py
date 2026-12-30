@@ -1409,8 +1409,8 @@ def audit_embedded_packages(
 
 
 THUMB_DIR = "初筛缩略图"
-THUMB_PROBE_MAX = 1500   # images whose size is read (header only), spread over folders
-THUMB_SHADE_MAX = 300    # best-scoring images whose pixels are looked at
+THUMB_PROBE_MAX = 600    # pictures looked at per library, taken in turn from every folder
+THUMB_MAX_BYTES = 30 * 1024 * 1024
 THUMB_CELLS = 16         # 4 x 4 per sheet
 THUMB_SHEETS = 5         # at most 80 pictures per library
 THUMB_CELL_PX = 320
@@ -1433,7 +1433,7 @@ def _round_robin(groups: dict[str, list[dict[str, str]]], limit: int) -> list[di
 
 def paper_like_images(record: Path, rows: list[dict[str, str]], by_id: dict[str, dict[str, str]],
                       roots: dict[str, str], archives: dict[str, Any], skip: set[str]) -> list[tuple[dict[str, str], Path]]:
-    """A-class pictures nobody flagged that look like a scanned page: paper proportions, mostly white.
+    """A-class pictures nobody flagged that look like a printed or scanned page (see text_page_score).
 
     Certificates and reports are often saved as `微信图片_…` or a hash, so names cannot find them. This looks at
     the picture itself and only picks candidates for a person or agent to look at; it decides nothing.
@@ -1449,8 +1449,10 @@ def paper_like_images(record: Path, rows: list[dict[str, str]], by_id: dict[str,
             groups.setdefault(place_of(row, by_id, roots).rpartition("/")[0], []).append(row)
     found: list[tuple[float, dict[str, str], Path]] = []
     for row in _round_robin(groups, THUMB_PROBE_MAX):
-        path = file_of(record, row, roots, archives)
         try:
+            if int(row.get("byte_size") or 0) > THUMB_MAX_BYTES:  # huge scans/posters: too slow to decode on a share
+                continue
+            path = file_of(record, row, roots, archives)
             with Image.open(long_path(path)) as image:
                 if min(image.size) < 300:
                     continue
@@ -1606,7 +1608,7 @@ def brief(args: argparse.Namespace) -> int:
     if sheets:
         total = sum(len(members) for _, members in sheets)
         lines.append(f"## 名字看不出、但样子像扫描页的图片（{total} 张，必须用看图工具逐张打开拼图看）")
-        lines.append("这些图片的名字和目录都不像证书，但比例像一张纸、底色大多是白的，可能是证书、检测报告或参数表。"
+        lines.append("这些图片的名字和目录都不像证书，但底色偏浅、满是细小的字迹，像印刷或扫描的一页，可能是证书、检测报告或参数表。"
                      "逐张打开下面的拼图（格子左上角是序号）：是证书/报告/参数表的，在 decisions 写 `\"needs_ocr\": true`；"
                      "是产品图、实景图的不用处理。")
         number = 0

@@ -24,6 +24,20 @@
 
 ## 2026-12-30
 
+### 按 antigravity 审核意见修补相似资料、来源层检查和拼图
+
+- 改了什么：
+  - `scripts/doc_similarity.py`：数字改按连续数字段比（PDF 和 Excel 对 `0.76`、`1.14` 的拆法不同），P-007 `K1配置单` 的 PDF / XLSX 重新配上；Word / Excel 没有页数时，跨语言配对改用“数字个数接近”代替“页数接近”；缺 `docs.jsonl` / `blocks.jsonl` 时给出提示，不再裸报错。
+  - `scripts/kb_status.py`：`sources_without_doc_id()` 用 Windows 长路径遍历，按 `utf-8-sig` 读（带 BOM 的合法来源页不再误报），读不了的文件按缺 `doc_id` 报出而不是静默跳过；`gather_guarded_values_on_pages()` 用长路径读，跨模块同名页都查。
+  - `scripts/screen_sources.py`：拼图每库最多看 600 张、跳过 30 MB 以上的大图，`file_of()` 移进 `try`，删掉没用到的 `THUMB_SHADE_MAX`；简表和 `SKILL.md` 里“比例像一张纸”改为“底色偏浅、满是细小字迹”，和实际算法一致。
+  - `CHANGELOG.md`：`test_doc_similarity.py` 是 9 项，不是 8 项。
+- 没采纳的：
+  - `similar_docs_reviewed` 加进 `build_progress.ROUTING_KEYS`：这组键只决定 `routes.json`，加进去会让每次标记相似组都触发阶段 2 重排；`similar_docs_reviewed` 不改去向，只影响 MAT，改 `kb-config.json` 后发布前的配置哈希检查本来就要求重跑。
+  - 把新旧版的数字门槛从 0.90 降到 0.70：P-021、P-001 实测同系列不同款的数字重合在 0.44–0.83，降到 0.70 会把它们大量放回来。漏掉“改了一成以上数字的新版”是已知限制。
+- 落地层级：不变（来源层缺 `doc_id` 仍是 `硬门禁`，其余 `自动提醒`）。
+- 影响文件：`scripts/doc_similarity.py`、`scripts/kb_status.py`、`scripts/screen_sources.py`、`SKILL.md`、`CHANGELOG.md`、`tests/test_doc_similarity.py`、`tests/test_image_versions.py`。
+- 怎么验证的：新增 BOM 来源页和同名页两项测试；回归 `test_doc_similarity`、`test_image_versions`、`test_monthly_audit`、`test_screen_sources`；只读重跑 P-007（3 组，含 K1 配置单）、P-021（25 组）、P-001（3 组）、P-016（1 组）。
+- 迁移：无。
 ### 证书识别排除手册/FAQ；20 个库试跑后决定三项继续只提醒
 
 起因：在 `D:\KB-Workspace` 下 20 个库（P-001、P-003、P-004、P-006–P-022 的最新运行目录）只读试跑 `doc_similarity.py`，证书识别误报 9 份，全是 Word/Markdown 知识手册或 FAQ（如 P-013 行业知识库 58 万字、P-022 `05_FAQ常见问题.docx`）：它们没有页数，原来的“≤6 页”挡不住。
@@ -46,11 +60,11 @@
 - 改了什么：
   - 新增 `scripts/doc_similarity.py`：用已提取的 `docs.jsonl` / `blocks.jsonl`，给每份资料算正文片段指纹、型号集合、数字集合、页数。正文和数字都几乎相同 → 副本或同内容不同格式；正文过半相同且数字 ≥90% 相同 → 疑似新旧版（也可能是同系列不同款）；正文对不上但型号 ≥80%、数字 ≥70%、页数接近 → 疑似另一语言版；一份几乎全在另一份里 → 总册与分册。每边各有一个同模式不同的型号（SW-1001 / SW-2001、G3H / G3F）的不进组；同一公司的几张证书只在真副本时进组；官网页、未发布的资料不比；出现在 3% 以上资料里的片段当页眉页脚忽略。证书按内容认：≤6 页、至少 3 类信号（证书编号、有效期、发证、认证机构、标准号、专利号）且含证书编号/有效期/专利号之一。文件名只用于展示。可单独运行 `python scripts/doc_similarity.py --out <运行目录>` 只读预览。
   - `scripts/governance.py`：MAT 新增「内容相似、可能是副本或新旧版的资料」「读出来像证书、报告或专利，但不在公司概述的资料」两项；看过的相似组写进 `kb-config.json` 的 `similar_docs_reviewed` 后不再提醒。`scripts/render_kb.py` 传入该配置。
-  - `scripts/screen_sources.py brief`：没被词表挑中的 A 类图片里（按目录轮流抽，最多 1500 张），缩到 512 px 灰度看“像不像一页印刷字”：底色大多浅、深色少、深色笔画几乎都很短（字母，而不是产品轮廓）。挑中的每个目录先取 4 张，拼成最多 5 张 4×4 拼图到 `02_初筛记录/初筛缩略图/`，简表列出序号与编号，要求 Agent 逐张看；`--no-thumbs` 可关。不看文件名，也不看长宽比（P-014 的证书是 1118×421 的长条拼图）。
+  - `scripts/screen_sources.py brief`：没被词表挑中的 A 类图片里（按目录轮流抽，最多 600 张，跳过 30 MB 以上的大图），缩到 512 px 灰度看“像不像一页印刷字”：底色大多浅、深色少、深色笔画几乎都很短（字母，而不是产品轮廓）。挑中的每个目录先取 4 张，拼成最多 5 张 4×4 拼图到 `02_初筛记录/初筛缩略图/`，简表列出序号与编号，要求 Agent 逐张看；`--no-thumbs` 可关。不看文件名，也不看长宽比（P-014 的证书是 1118×421 的长条拼图）。
   - `SKILL.md`、`references/pipeline-contract.md`：写明上面三项和 `similar_docs_reviewed`。
 - 落地层级：三项都是 `自动提醒`（MAT 待处理计数会进看板“待关注”）；不拦发布。
 - 影响文件：`scripts/doc_similarity.py`、`scripts/governance.py`、`scripts/render_kb.py`、`scripts/screen_sources.py`、`SKILL.md`、`references/pipeline-contract.md`、`tests/test_doc_similarity.py`。
-- 怎么验证的：新增 `tests/test_doc_similarity.py` 8 项（名字无关的副本能找到；同名不同内容不进组；同模板不同型号不进组；同数字新措辞算新旧版；中英文版靠型号、数字、页数配对；官网页和未发布资料跳过；证书按内容识别且不把提到 ISO/SGS 的说明书当证书；同公司几张证书不算新旧版）。只读试跑已有运行目录：
+- 怎么验证的：新增 `tests/test_doc_similarity.py` 9 项（名字无关的副本能找到；同名不同内容不进组；同模板不同型号不进组；同数字新措辞算新旧版；中英文版靠型号、数字、页数配对；官网页和未发布资料跳过；证书按内容识别且不把提到 ISO/SGS 的说明书当证书；同公司几张证书不算新旧版；印刷页、白底产品图、暗照片三种图各判一次）。只读试跑已有运行目录：
   - P-007：四版画册分两组找到（catalogue≈2026 手册、英文版画册(1)≈catalog），`K1参数表` 不进组。
   - P-016：2025 总册与不锈钢分册找到。
   - P-021（1,380 份）：24 组，含 `SW-2012…（1）`、`BL-QT-S-MT…-LZ` 两组副本和十几组中英文版；已知误报约 5 组（同系列不同款，如 AFM07 三款、KPPI/KSPI 一组）；`SW-1002 (2)` 正确地没有和 `SW-1002` 配对。

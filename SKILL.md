@@ -18,7 +18,7 @@ description: 编译并维护两层企业 Obsidian 知识库（内置客户授权
 授权的 A 类独立证书、专利和检测图片保留素材记录，同时按 image_needs_review 运行 ai_read.py 看图转写并重跑流水线。规格截图等可在 fact_images 按 item_id 显式指定（列表或字典），no_ocr_items 优先豁免。普通展示图按已有规则处理。核对原图哈希、主体、证号、范围、日期和来源页 doc_id 后再引用。旧库按提示按需补建，先备份手写摘录，改链并通过严格校验后再归档旧稿。禁止手建缺少 doc_id 的来源或借无关文档凑引用。
 在 kb-config.json 的 media_holds 按 item_id 填入 status 暂勿使用和 reason，解除时移除该项。不要改生成的素材 CSV。事实存疑另外登记 CUS 和 flag-value。重发验证展示限制和事实引用。
 
-名字不像证书的图片也可能是证书。初筛 `brief` 会把没被挑中、但比例像一张纸且底色偏白的 A 类图片拼成最多 5 张拼图（`02_初筛记录/初筛缩略图/`），Agent 必须用看图工具逐张打开，确是证书/报告/参数表的在 decisions 写 `"needs_ocr": true`。
+名字不像证书的图片也可能是证书。初筛 `brief` 会把没被挑中、但底色偏浅且满是细小字迹（像印刷或扫描页）的 A 类图片拼成最多 5 张拼图（`02_初筛记录/初筛缩略图/`），Agent 必须用看图工具逐张打开，确是证书/报告/参数表的在 decisions 写 `"needs_ocr": true`。
 证书 PDF 和已转写的证书图按内容识别：MAT「读出来像证书、报告或专利，但不在公司概述的资料」列出读到证书编号/有效期/专利号等的短文档；Agent 打开原件确认后，在 decisions 把 `resource_type` 改成 `company` 再 `screen_sources.py apply` 重跑。
 
 ### 多版画册确认
