@@ -48,6 +48,8 @@ CERT_SIGNALS: dict[str, re.Pattern[str]] = {
 CERT_MIN_SIGNALS = 3   # distinct signals needed
 CERT_OWN = {"证书编号", "有效期", "专利号"}  # at least one of these: what only the certificate itself carries
 CERT_MAX_PAGES = 6     # longer documents (catalogues, manuals) only mention certificates
+CERT_MAX_CHARS = 8000  # the longest real certificate seen (ISO three-in-one, 6 pages) is about 7,000 characters
+CERT_FORMATS = {".pdf", ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif", ".heic"}
 COMPANY_MODULE = "10_公司概述"
 
 
@@ -277,9 +279,12 @@ def certificate_docs(docs: dict[str, dict[str, Any]], blocks: list[dict[str, Any
         if not _comparable(doc) or doc.get("module") == COMPANY_MODULE:
             continue
         pages = _int(doc.get("pages"))
-        if pages > CERT_MAX_PAGES:
+        text = texts.get(doc_id, "")
+        # Certificates arrive as scans, photos or PDFs; Word/Markdown/Excel files that mention certificates are
+        # handbooks, FAQs or knowledge notes. Page counts are missing for some files, so length decides too.
+        if pages > CERT_MAX_PAGES or len(text) > CERT_MAX_CHARS or _extension(doc) not in CERT_FORMATS:
             continue
-        signals = certificate_signals(texts.get(doc_id, ""))
+        signals = certificate_signals(text)
         if is_certificate(signals):
             found.append({"doc_id": doc_id, "module": doc.get("module", ""), "signals": signals})
     return found

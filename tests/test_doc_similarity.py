@@ -65,7 +65,9 @@ class DocSimilarity(unittest.TestCase):
         sheet = "产品说明书 本产品通过 SGS 检测，符合 ISO 9001 体系，issued by our factory，详见第 3 页。"
         docs, blocks = make({"c": ("微信图片_20251105.jpg", cert, {}), "s": ("BL-LD-A6325.pdf", sheet, {}),
                              "k": ("ISO.pdf", cert, {"module": "10_公司概述"}),
-                             "m": ("画册.pdf", cert, {"pages": "40"})})
+                             "m": ("画册.pdf", cert, {"pages": "40"}),
+                             "f": ("05_FAQ常见问题.docx", cert, {"pages": ""}),
+                             "h": ("知识手册.pdf", cert * 300, {"pages": ""})})
         self.assertEqual([c["doc_id"] for c in ds.certificate_docs(docs, blocks)], ["c"])
 
     def test_certificates_of_one_company_are_not_versions(self):
