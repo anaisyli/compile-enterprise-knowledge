@@ -357,6 +357,99 @@ def body_word_citation_stats(article: str, verified_quotes: list[str]) -> dict[s
     return {"total_words": total_words, "cited_words": cited_words, "word_rate": word_rate}
 
 
+_TABLE_UNIT_CELL_RE = re.compile(
+    r"^(?:%|℃|℉|°[CF]|mm|cm|m|m²|m2|m³|m3|kg|g|t|ton|L|ml|kw|kW|W|V|Hz|A|Pa|kPa|MPa|bar|psi|rpm|h|hr|min|s|"
+    r"kg\s*/\s*h|m³\s*/\s*h|m3\s*/\s*h|L\s*/\s*h|W\s*/\s*m²|g\s*/\s*m²|gsm)$",
+    re.I,
+)
+_HEADER_UNIT_RE = re.compile(
+    r"[（(]\s*(%|℃|℉|°[CF]|mm|cm|m|m²|m2|m³|m3|kg|g|t|ton|L|ml|kw|kW|W|V|Hz|A|Pa|kPa|MPa|bar|psi|rpm|h|hr|min|s|"
+    r"kg\s*/\s*h|m³\s*/\s*h|m3\s*/\s*h|L\s*/\s*h|W\s*/\s*m²|g\s*/\s*m²|gsm)\s*[）)]",
+    re.I,
+)
+_TABLE_ID_CELL_RE = re.compile(r"^(?:\[[A-Za-z]+\d+\]|[A-Za-z]+\d+|编号)$")
+_TABLE_NUM_RANGE_RE = re.compile(r"(?<![A-Za-z0-9.])([-+]?\d+(?:[.,]\d+)?)(?:\s*[-~～–—]\s*([-+]?\d+(?:[.,]\d+)?))?(?![A-Za-z0-9.%])")
+
+
+def _split_md_row(line: str) -> list[str]:
+    cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+    if cells and _TABLE_ID_CELL_RE.fullmatch(cells[0]):
+        cells = cells[1:]
+    return cells
+
+
+def _is_md_separator(cells: list[str]) -> bool:
+    return bool(cells) and all(set(c) <= set("-: ") for c in cells)
+
+
+def _is_unit_row(cells: list[str]) -> bool:
+    non_empty = [c for c in cells if c]
+    if len(non_empty) < 2:
+        return False
+    hits = sum(1 for c in non_empty if _TABLE_UNIT_CELL_RE.fullmatch(c))
+    return hits >= 2 and hits / len(non_empty) >= 0.6
+
+
+def expand_table_units(text: str) -> str:
+    """Attach column units from Markdown table header/unit rows to numeric cells in the same column.
+
+    For example, a unit row `| | mm | % | % |` followed by `| MJY30-4 | 1700 | 20-80 | 0.2-5 |`
+    appends `1700mm 20-80% 20% 80% 0.2-5% 0.2% 5%` to that row's searchable text without cross-column leakage.
+    """
+    out: list[str] = []
+    col_units: list[str] = []
+    in_table = False
+    for line in text.splitlines():
+        if not line.lstrip().startswith("|"):
+            in_table = False
+            col_units = []
+            out.append(line)
+            continue
+        cells = _split_md_row(line)
+        if _is_md_separator(cells):
+            out.append(line)
+            continue
+        if _is_unit_row(cells):
+            col_units = [re.sub(r"\s+", "", c) if _TABLE_UNIT_CELL_RE.fullmatch(c) else "" for c in cells]
+            in_table = True
+            out.append(line)
+            continue
+        if not in_table:
+            in_table = True
+            col_units = [
+                re.sub(r"\s+", "", m.group(1)) if (m := _HEADER_UNIT_RE.search(c)) else ""
+                for c in cells
+            ]
+            out.append(line)
+            continue
+        if col_units and len(cells) == len(col_units):
+            # A new header row inside the same contiguous block (e.g. concatenated cited items from two tables)
+            # may carry bracketed units or reset before a subsequent unit row.
+            header_units = [
+                re.sub(r"\s+", "", m.group(1)) if (m := _HEADER_UNIT_RE.search(c)) else ""
+                for c in cells
+            ]
+            if any(header_units) and not any(re.search(r"\d", c) for c in cells):
+                col_units = header_units
+                out.append(line)
+                continue
+            derived: list[str] = []
+            for cell, unit in zip(cells, col_units):
+                if not unit or not cell:
+                    continue
+                for m in _TABLE_NUM_RANGE_RE.finditer(cell):
+                    a, b = m.group(1), m.group(2)
+                    if b is not None:
+                        derived.extend((f"{a}-{b}{unit}", f"{a}{unit}", f"{b}{unit}"))
+                    else:
+                        derived.append(f"{a}{unit}")
+            if derived:
+                out.append(f"{line} {' '.join(derived)}")
+                continue
+        out.append(line)
+    return "\n".join(out)
+
+
 def split_zones(pack: str) -> dict[str, str]:
     """The pack's facts, and the two zones the writer must not lean on."""
     zones = {"资料": [], "需核实": [], "未整理": []}
@@ -381,7 +474,7 @@ def split_zones(pack: str) -> dict[str, str]:
                 continue
             in_blocked_quote = False
         zones[current].append(line)
-    return {k: norm("\n".join(v)) for k, v in zones.items()}
+    return {k: norm(expand_table_units("\n".join(v))) for k, v in zones.items()}
 
 
 def facts(article: str, prefixes: list[str], rules: dict[str, list[str]] | None = None) -> list[tuple[str, str]]:
@@ -523,6 +616,34 @@ def parse_citations(text: str) -> list[tuple[str, list[str]]]:
     return rows
 
 
+def _cited_zone_text(cited_items: list[dict[str, Any]], fact_index: dict[str, dict[str, Any]]) -> str:
+    """Build searchable text for cited K# items, pulling in any preceding unit row from the same table."""
+    ordered = list(fact_index.values())
+    pos_by_id = {str(it.get("id") or ""): i for i, it in enumerate(ordered)}
+    lines: list[str] = []
+    for item in cited_items:
+        txt = str(item.get("text", ""))
+        if txt.lstrip().startswith("|"):
+            fid = str(item.get("id") or "")
+            idx = pos_by_id.get(fid)
+            if idx is not None:
+                unit_line = ""
+                for j in range(idx - 1, max(-1, idx - 40), -1):
+                    prev = ordered[j]
+                    if prev.get("page") != item.get("page") or prev.get("section") != item.get("section"):
+                        break
+                    ptxt = str(prev.get("text", ""))
+                    if not ptxt.lstrip().startswith("|"):
+                        break
+                    pcells = _split_md_row(ptxt)
+                    if _is_unit_row(pcells):
+                        unit_line = ptxt
+                        break
+                if unit_line:
+                    lines.append("")
+                    lines.append(unit_line)
+        lines.append(txt)
+    return norm(expand_table_units("\n".join(lines)))
 def load_pack_facts(pack_paths: list[Path]) -> dict[str, dict[str, Any]]:
     """Load companion 资料包.json files next to each --pack file; refuse duplicate fact IDs across packs."""
     index: dict[str, dict[str, Any]] = {}
@@ -579,7 +700,7 @@ def check_citations(article: str, citation_rows: list[tuple[str, list[str]]], fa
         elif missing_ids:
             issues.append(f"资料包里没有编号：{'、'.join(missing_ids)}")
         cited_items = [fact_index[cid] for cid in ids if cid in fact_index]
-        cited_zone = norm("\n".join(str(item.get("text", "")) for item in cited_items))
+        cited_zone = _cited_zone_text(cited_items, fact_index)
         quote_facts = facts(quote, prefixes, rules)
         unsupported = [text for _, text in quote_facts if cited_items and not present(text, cited_zone)]
         if unsupported:

@@ -239,6 +239,52 @@ class CheckTests(unittest.TestCase):
         self.assertIn("## 发版前需人工对照原件确认", trace)
         self.assertIn("规格书-K1参数表#第 1 页", trace)
 
+    def test_table_unit_row_matches_percentage_ranges_without_cross_column_leak(self) -> None:
+        article = (
+            "The MJY30-4 takes flowable feed with 20%–80% moisture and reaches 0.2%–5% dried moisture. "
+            "The MJG15-3 takes 10%–80% feed moisture and reaches 0.3%–5%."
+        )
+        pack = (
+            "# 写作资料包\n\n## 一、客户专属事实\n\n### 真空带式干燥机 · 参数\n\n"
+            "| 编号 | 型号 | 加热温度 | 进料含水 | 干料含湿 | 主机功率 |\n"
+            "| --- | --- | --- | --- | --- | --- |\n"
+            "| [K18] | Model | Heating temperature | Moisture content of feeding material | Moisture content of dried product | Dryer body power |\n"
+            "| [K19] |  | ℃ | % | % | kw |\n"
+            "| [K20] | MJY30-4 | 30-300 可调 | 20-80 有流动性 | 0.2-5 可调 | 10.00 |\n\n"
+            "| 编号 | 型号 | 加热温度 | 进料含水 | 干料含湿 | 主机功率 |\n"
+            "| --- | --- | --- | --- | --- | --- |\n"
+            "| [K36] | Model | Heating temperature | Moisture content of feeding material | Moisture content of dried product | Dryer body power |\n"
+            "| [K37] |  | ℃ | % | % | kw |\n"
+            "| [K38] | MJG15-3 | 20-300 可调 | 10-80 有流动性 | 0.3-5 可调 | 6.00 |\n"
+        )
+        fact_index = {
+            "K18": {"id": "K18", "text": "| Model | Heating temperature | Moisture content of feeding material | Moisture content of dried product | Dryer body power |",
+                    "layer": "客户知识", "page": "真空带式干燥机", "section": "参数", "sources": ["样本册#第 4 页"]},
+            "K19": {"id": "K19", "text": "|  | ℃ | % | % | kw |",
+                    "layer": "客户知识", "page": "真空带式干燥机", "section": "参数", "sources": ["样本册#第 4 页"]},
+            "K20": {"id": "K20", "text": "| MJY30-4 | 30-300 可调 | 20-80 有流动性 | 0.2-5 可调 | 10.00 |",
+                    "layer": "客户知识", "page": "真空带式干燥机", "section": "参数", "sources": ["样本册#第 4 页"]},
+            "K36": {"id": "K36", "text": "| Model | Heating temperature | Moisture content of feeding material | Moisture content of dried product | Dryer body power |",
+                    "layer": "客户知识", "page": "真空带式干燥机", "section": "参数", "sources": ["样本册#第 5 页"]},
+            "K37": {"id": "K37", "text": "|  | ℃ | % | % | kw |",
+                    "layer": "客户知识", "page": "真空带式干燥机", "section": "参数", "sources": ["样本册#第 5 页"]},
+            "K38": {"id": "K38", "text": "| MJG15-3 | 20-300 可调 | 10-80 有流动性 | 0.3-5 可调 | 6.00 |",
+                    "layer": "客户知识", "page": "真空带式干燥机", "section": "参数", "sources": ["样本册#第 5 页"]},
+        }
+        citations = check_article.parse_citations(
+            "| 文章原文 | 引用 |\n| --- | --- |\n"
+            "| The MJY30-4 takes flowable feed with 20%–80% moisture and reaches 0.2%–5% dried moisture. | K20 |\n"
+            "| The MJG15-3 takes 10%–80% feed moisture and reaches 0.3%–5%. | K38 |\n"
+        )
+        res = check_article.check(article, pack, ["MJ"], [], None)
+        self.assertEqual(res["missing"], [])
+        cit = check_article.check_citations(article, citations, fact_index, ["MJ"], [])
+        self.assertEqual(cit["failed_rows"], 0, cit["rows"])
+        self.assertEqual(cit["coverage_rate"], "100%")
+        # Cross-column guard: 6.00 is in kw column, NOT % column.
+        wrong = check_article.check("The MJG15-3 has 6.00% moisture.", pack, ["MJ"], [], None)
+        self.assertTrue(any(m["text"] == "6.00%" for m in wrong["missing"]))
+
 
 if __name__ == "__main__":
     unittest.main()
