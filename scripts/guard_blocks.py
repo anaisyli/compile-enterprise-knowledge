@@ -324,7 +324,11 @@ def phone_digits(text: str) -> str:
 def own_phone(number: str, own_phones: set[str]) -> bool:
     """Same number however it is written (+86, spaces, dashes, a trunk 0): the last 8 digits agree."""
     digits = phone_digits(number)
-    return len(digits) >= 7 and any(digits[-8:] == own[-8:] for own in own_phones)
+    if len(digits) < 7:
+        return False
+    # A 7-digit local number listed without its area code still matches "0374-8323888".
+    return any(len(own) >= 7 and digits[-min(8, len(digits), len(own)):] == own[-min(8, len(digits), len(own)):]
+               for own in own_phones)
 
 
 def contact_hits(text: str, own_domains: set[str], own_contacts: list[str]) -> list[str]:
@@ -355,35 +359,49 @@ def contact_hits(text: str, own_domains: set[str], own_contacts: list[str]) -> l
 PHONE_NUMBER = re.compile(r"\+?\d[\d\s().\-]{5,}\d")
 
 
-def found_own_contacts(blocks: list[dict[str, Any]], own_domains: set[str]) -> list[str]:
+SITE_CONTACT_PAGE = re.compile(r"(?i)contact|about|联系|关于")
+
+
+def found_own_contacts(blocks: list[dict[str, Any]], own_domains: set[str],
+                       contact_pages: set[str] | None = None) -> list[str]:
     """The company's own contacts, read from what it published (ADR-0010):
 
-    - every email and phone on its own website pages;
-    - an email or phone on the same line as its own domain ("www.bl28.com E-mail:dgbailin@126.com").
+    - an email or phone on the same line as its own domain ("www.bl28.com E-mail:dgbailin@126.com");
+    - on its own website: one on the contact or about page, or on two pages or more (header, footer).
+      A news or case page quoting a test lab or an agent once does not make that contact the company's.
     Nobody has to list them in kb-config.json first; own_contacts there still adds more."""
     found: dict[str, None] = {}
+    site: dict[str, set[str]] = {}
 
-    def take(line: str) -> None:
-        for match in EMAIL.finditer(line):
-            found.setdefault(match.group(0).casefold(), None)
+    def contacts(line: str) -> list[str]:
+        out = [match.group(0).casefold() for match in EMAIL.finditer(line)]
         for match in list(MOBILE_CN.finditer(line)) + list(LABELLED_PHONE.finditer(line)):
-            segment = match.group(0) if match.re is MOBILE_CN else line[match.start():]
-            for number in PHONE_NUMBER.findall(segment):
-                if len(phone_digits(number)) >= 7:
-                    found.setdefault(number.strip(), None)
+            segment = match.group(0) if match.re is MOBILE_CN else line[match.start():].split("\n", 1)[0]
+            out.extend(number.strip() for number in PHONE_NUMBER.findall(segment) if len(phone_digits(number)) >= 7)
+        return out
 
     if not own_domains:
         return []
     own = re.compile("|".join(re.escape(d) for d in sorted(own_domains, key=len, reverse=True)), re.IGNORECASE)
     for block in blocks:
         text = block.get("text") or ""
-        if block["doc_id"].startswith("WEB-"):
-            take(text)
-            continue
         for line in text.splitlines():
             if own.search(line):
-                take(line)
+                for contact in contacts(line):
+                    found.setdefault(contact, None)
+        if block["doc_id"].startswith("WEB-"):
+            for contact in contacts(text):
+                site.setdefault(contact, set()).add(block["doc_id"])
+    for contact, pages in site.items():
+        if len(pages) >= 2 or pages & (contact_pages or set()):
+            found.setdefault(contact, None)
     return list(found)
+
+
+def site_contact_pages(docs: list[dict[str, Any]]) -> set[str]:
+    """Website pages whose address or title says contact or about."""
+    return {d["doc_id"] for d in docs if d["doc_id"].startswith("WEB-")
+            and SITE_CONTACT_PAGE.search(f"{d.get('package_path', '')} {d.get('title', '')}")}
 
 
 def own_contact_line(line: str, own_domains: set[str], own_contacts: list[str]) -> bool:
@@ -856,7 +874,7 @@ def main() -> int:
             apply_cell_decisions(block, cell_decisions)
     own_domains = {domain.casefold() for domain in config["own_domains"]}
     # Own contacts it published (own website, a line with its own domain) stay, like those listed by hand.
-    found_contacts = found_own_contacts(blocks, own_domains)
+    found_contacts = found_own_contacts(blocks, own_domains, site_contact_pages(load_jsonl(build / "docs.jsonl")))
     config["own_contacts"] = list(dict.fromkeys(list(config["own_contacts"]) + found_contacts))
     repeated = strip_repeated_lines(blocks, own_domains, config["own_contacts"]) + strip_site_furniture(blocks)
     vocabulary = load_vocabulary(config, decisions)
@@ -897,6 +915,9 @@ def main() -> int:
         if name and any(pattern and pattern.search(name) for pattern in (hard_terms, soft_terms)):
             block["group"] = block.get("sheet_neutral") or block["group"]
     blocks = split_on_hits(blocks, hard_terms, own_domains, config["own_contacts"])
+    # A review decision bound to a block id this run no longer makes would be lost without a word.
+    present = {b["block_id"] for b in blocks} | {b["part_of"] for b in blocks if b.get("part_of")}
+    stale_reviews = {"keep_blocks": sorted(keep_blocks - present), "drop_blocks": sorted(drop_blocks - present)}
     results, queue = [], {}
     counts: Counter = Counter()
 
@@ -1018,6 +1039,8 @@ def main() -> int:
         json.dumps(
             {"counts": dict(counts), "duplicate_blocks_removed": duplicates,
              "reviewed_removals_skipped": removal_skipped,
+             "stale_review_ids": {key: {"count": len(ids), "examples": ids[:5]}
+                                  for key, ids in stale_reviews.items() if ids},
              "repeated_lines_removed": repeated, "terms_to_review": len(ordered),
              "term_dictionary": {key: len(value) for key, value in terms.items()}},
             ensure_ascii=False,

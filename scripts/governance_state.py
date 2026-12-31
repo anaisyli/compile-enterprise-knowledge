@@ -557,9 +557,13 @@ def collect(build: Path, decisions: Any, dry_run: bool = False) -> dict[str, Any
                         if did not in rev_doc["approve_docs"]:
                             rev_doc["approve_docs"].append(did)
                     if action == "drop_blocks":
+                        # Why each block was dropped, for the cleanup record (ADR-0010).
+                        why = (decision.get("note") or "").strip() or f"内部决策页 {record_id} 删段"
+                        reasons = rev_doc.setdefault("drop_reasons", {})
                         for bid in drop_ids:
                             if bid not in rev_doc["drop_blocks"]:
                                 rev_doc["drop_blocks"].append(bid)
+                            reasons.setdefault(bid, why)
                     write_json(rev_path, rev_doc)
                 elif action == "drop_doc" and item_ids:
                     for cfg_p in (build / "kb-config.json", build.parent / "kb-config.json"):

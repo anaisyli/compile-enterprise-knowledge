@@ -24,6 +24,18 @@
 
 ## 2026-12-31
 
+### 按 antigravity 审核补 ADR-0010 的三处小漏洞
+
+- 改了什么：
+  - `scripts/guard_blocks.py`：`found_own_contacts()` 不再把官网任意页面上的联系方式都算作自家的，只采纳三种：联系我们或关于我们页面上的（看网址或标题）；出现在 2 个以上官网页面上的（页眉、页脚）；和自家域名写在同一行的。新闻、案例页面上只提过一次的检测机构或代理商联系方式，不再算作自家的。
+  - `scripts/guard_blocks.py`：`own_phone()` 改为按两边较短的位数比对末尾（至少 7 位）。`own_contacts` 里写了不带区号的 7 位座机，正文里带区号的写法也能对上。
+  - `scripts/guard_blocks.py`：输出新增 `stale_review_ids`，列出 `keep_blocks`、`drop_blocks` 里这次运行已经找不到的块编号，避免重跑旧库时审核结论悄悄失效。
+  - `scripts/governance_state.py`：内部决策页的“删掉可疑段”同时写进 `drop_reasons`（用决策备注；没写备注时，写“内部决策页 <事项号> 删段”）。
+- 落地层级：`自动提醒`（`stale_review_ids` 只列出不拦）。
+- 影响文件：`scripts/guard_blocks.py`、`scripts/governance_state.py`、`tests/test_adr0010_removal_rules.py`。
+- 怎么验证的：`tests/test_adr0010_removal_rules.py` 补了只出现一次的第三方联系方式、两页重复的联系方式、不带区号的座机三个用例，共 19 项通过；回归 `test_governance_state` 和两项流程测试，共 54 项通过。
+- 迁移：无，重跑库时生效。
+
 ### 内容删除规则按 ADR-0010 修订：少误删，自家联系方式保留
 
 起因：核查 22 个已建库的 blocks.jsonl，一共删了 5,889 段，其中大量是误删。例如 “2026 European”、公式里的 `$`、“2 元器件”、4CIF 分辨率被当成价格或贸易条款；FAQ 表头和普通词被学成客户名；FAQ 表被套用了报价单的规则；客户自家的页脚邮箱、电话也被一律删掉。方案全文：`D:\Obsidian\AI-Memory\20_Decisions\ADR-0010_知识库内容删除规则修订.md`。
@@ -307,3 +319,4 @@
 | `8c7ed19` | 官网：非英文 URL 转码，图片下载出错不再中断 |
 | `96a825e` | 状态：在体检和摘要里显示官网抓取失败、需要浏览器、页数上限截断 |
 | `3c4c9ef` | 词典：`kb_dictionary apply` 和 `light_mode finalize` 拦住大批噪声词一键通过 |
+

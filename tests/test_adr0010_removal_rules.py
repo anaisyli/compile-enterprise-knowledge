@@ -87,14 +87,21 @@ class FoundOwnContactTests(unittest.TestCase):
         blocks = [
             {"doc_id": "DOC-1", "text": "Https://www.bl28.com E-mail:dgbailin@126.com\n其他客户 buyer@other.com"},
             {"doc_id": "WEB-1", "text": "Tel: +86 135 3288 4528 Email: amanda@bl28.com"},
+            {"doc_id": "WEB-2", "text": "WhatsApp: +86 135 9999 0000"},
+            {"doc_id": "WEB-3", "text": "WhatsApp: +86 135 9999 0000\nTested by the lab, contact lab@sgs.com"},
             {"doc_id": "DOC-2", "text": "代理商电话：0755-12345678"},
         ]
-        found = guard_blocks.found_own_contacts(blocks, {"bl28.com"})
+        found = guard_blocks.found_own_contacts(blocks, {"bl28.com"}, {"WEB-1"})
         self.assertIn("dgbailin@126.com", found)
-        self.assertTrue(any(guard_blocks.phone_digits(c).endswith("32884528") for c in found))
+        self.assertTrue(any(guard_blocks.phone_digits(c).endswith("32884528") for c in found))  # contact page
+        self.assertTrue(any(guard_blocks.phone_digits(c).endswith("99990000") for c in found))  # on two pages
+        self.assertNotIn("lab@sgs.com", found)  # once, on a news page
         self.assertNotIn("buyer@other.com", found)
         self.assertFalse(any(guard_blocks.phone_digits(c).endswith("12345678") for c in found))
         self.assertEqual(guard_blocks.found_own_contacts(blocks, set()), [])
+
+    def test_local_number_without_area_code(self) -> None:
+        self.assertEqual(contact_hits("Tel: 0374-8323888", set(), ["8323888"]), [])
 
 
 class FooterTests(unittest.TestCase):
