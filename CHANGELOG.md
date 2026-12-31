@@ -24,6 +24,30 @@
 
 ## 2026-12-31
 
+### 内容删除规则按 ADR-0010 修订：少误删，自家联系方式保留
+
+起因：核查 22 个已建库的 blocks.jsonl，一共删了 5,889 段，其中大量是误删。例如 “2026 European”、公式里的 `$`、“2 元器件”、4CIF 分辨率被当成价格或贸易条款；FAQ 表头和普通词被学成客户名；FAQ 表被套用了报价单的规则；客户自家的页脚邮箱、电话也被一律删掉。方案全文：`D:\Obsidian\AI-Memory\20_Decisions\ADR-0010_知识库内容删除规则修订.md`。
+
+- 改了什么（`scripts/guard_blocks.py`，除特别注明外）：
+  - 价格：币种后面要求是整词，`(?![a-z])`；成对、带公式符号的 `$…$`（`MATH_SPAN`）不算钱。
+  - `bare_cost` 从全局规则移到表格规则里，只在报价类表格中检查。`order_number` 要后面跟着编号才算。
+  - 付款条款只删具体约定（比例、金额、定金、账期、`balance before shipment`、`N% against B/L`）；只列出接受哪些付款方式的话保留。
+  - 贸易条款只删和地点绑在一起的写法（`FOB Ningbo`、`Price term: EXW SHENZHEN`、`FOB 宁波`、`| FOB | Ningbo |`）；列出可选条款的话保留。缩写要是整词：4CIF、DCIF、16 CFR、`CIF分辨率` 不再命中。CIP、CPT、FCA 和常见技术缩写撞车，不再检查。
+  - 客户名：只有两种来源直接删：一是排除掉的往来邮件里学到的，二是报价单“客户”列里的。其余从表格、文件名学到的词改为保留并标 ⚠（`unverified_name`，`why: possible_customer`），列进待判断清单。问句、带顿号的词、单个小写英文词不再学进来（`table_label()`）。`guard-terms.json` 新增 `confirmed`。
+  - 表格规则（`ROW_PATTERNS`）只用在报价类表格：报价单（表头有价格、数量、MOQ 等列）或有款号、面料列的产品表。只有问答两列的 FAQ 表不再套用。`scripts/extract_blocks.py` 给表格行加上 `quote_table`；旧的构建结果没有这个字段，就改看 `sheet-report.json` 的 `quotation_sheets`；两样都没有时，仍按严格规则处理。
+  - 联系方式：`contact_hits()` 邮箱也比对 `own_contacts`，并认子域名；电话先归一成数字（去掉 +86、空格、短横线和区号前的 0），再比对后 8 位。一行里有多个号码时，每个都要是自家的才放行。新增 `found_own_contacts()`：自家官网页面上的电话和邮箱，以及和自家域名写在同一行的电话和邮箱，自动算作自家联系方式，结果写进 `guard-terms.json` 的 `own_contacts`。
+  - 页脚：`strip_repeated_lines()` 遇到自家联系方式的重复页脚行，每份文件留第一处；扫描件（mineru、reducto）的页脚也照此折叠。其他重复页脚仍全部删掉。
+  - 人工删除记原因：`review-decisions.json` 新增 `drop_reasons`（块编号 → 原因），`drop_blocks` 仍是编号列表，旧格式不受影响。删掉的块带上 `review_reason`。`scripts/d_review.py` 写 `approve_after_drop` 时必须写 `reason`，会记进 `drop_reasons`。
+  - `scripts/governance.py`：《内容清理记录》新增“按谁删”表（按规则自动删 / 人工或模型判断删 / 其中写了原因的）。人工删除那一行写出原因，没写原因的注“没写原因”。
+  - `scripts/verify_kb.py`：和守卫用同一套规则（`MATH_SPAN`、`contact_hits`、`own_contacts` 合并、只查 `confirmed` 客户名、表格规则只查报价类表格）。
+- 落地层级：`硬门禁`（`verify_kb.py` 按新规则拦截），客户名改为 `自动提醒`（⚠ 和待判断清单）。
+- 影响文件：`scripts/guard_blocks.py`、`scripts/extract_blocks.py`、`scripts/verify_kb.py`、`scripts/d_review.py`、`scripts/governance.py`、`SKILL.md`、`tests/test_adr0010_removal_rules.py`。
+- 怎么验证的：
+  - 新增 `tests/test_adr0010_removal_rules.py`，共 18 项，用 22 个库里找到的误删原句当考题。
+  - 相关的 20 个测试文件共 349 项，全部通过。
+  - 22 个库只读对比：把每个库 70_构建状态里的输入复制出来，旧规则、新规则各跑一遍，不改动任何库。删除从 5,850 段降到 2,809 段。抽查放回来的内容，没看到单客报价、具体付款比例；新规则多删的只有 1 处“50% 定金 + 发货前付清”，属于该删。对比时没有往来邮件的文字，所以从邮件学到的客户名没算进去，实际删除会略多一点。
+- 迁移：已有的库要重跑 `guard_blocks.py` 之后的步骤才会生效。先重跑受影响最大的 5 个库：P-017 聊城山联、P-016 威斯特、P-021 百灵电子、P-018 思禄克、P-013 赛孚电子。重跑后，在待判断清单里确认被标 ⚠ 的客户名。
+
 ### 补齐 `test_run_lock.py` 只读脚本白名单（`doc_similarity.py`）
 
 - 改了什么：将纯只读预览脚本 `doc_similarity.py` 加入 `tests/test_run_lock.py` 的 `excluded` 白名单，修复 `test_every_run_folder_script_takes_the_lock` 误报。

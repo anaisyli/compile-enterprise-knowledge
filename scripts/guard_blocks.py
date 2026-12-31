@@ -39,24 +39,48 @@ HARD_PATTERNS = {
     "price": re.compile(
         r"(?i)(?:\b(?:usd|rmb|cny|eur|gbp)\s*[:：]?\s*\d|\bus\$\s*\d|"
         r"(?:[€£¥￥]|\$(?!\d+(?:\.\d+)?\s*(?:\\[a-z]+|\^|_|\$)))\s*\d|"
-        r"\d\s*(?:usd|rmb|cny|eur|gbp|元/|美元)|"
+        # A currency code is a whole word: "2026 European", "Euro 6" and "8.8Gbps" are not money.
+        r"\d\s*(?:(?:usd|rmb|cny|eur|gbp)(?![a-z])|元/|美元)|"
         # The amount follows the word closely; "报价单-3f2a" is a file title, not a quote.
         r"(?:单价|报价(?!单)|价格|含税|unit\s*price|(?<![a-z])price)[\s:：为是约在]{0,3}(?:usd|rmb|cny|us\$|\$|¥|￥)?\s*\d)"
     ),
+    # Only terms agreed for a deal: a share, an amount, a deadline. A company saying which ways
+    # it accepts payment ("We accept T/T, L/C, PayPal") states a public policy and stays (ADR-0010).
     # \b fails beside Chinese, so Latin terms are bounded by letters only.
-    "payment_term": re.compile(r"(?i)(?<![a-z])(?:t/t|l/c|d/p|d/a)(?![a-z])|付款方式|预付款|定金|尾款|deposit\s+\d|balance\s+before"
-                               r"|payment\s*terms?\s*[:：]|advance\s+payment\s*\d|\d+\s*%\s*(?:deposit|advance|before\s+shipment|balance|against)"),
-    # Trade terms of a quote (Price term: EXW SHENZHEN, FOB Ningbo): commercial terms, kept out of every document.
-    # A glossary naming the term itself (EXW Price | 出厂价, FOB = Free On Board) is not a quote.
-    "trade_term": re.compile(r"(?i)(?:price|trade|delivery)\s*terms?\s*[:：]|(?<![a-z])(?:exw|fob|cif|cfr|ddp|dap)(?![a-z])"
-                             r"(?!\s*[=:：(（|/-]?\s*(?:prices?\b|价|terms?\b|条件|术语|is\b|means\b|stands\b|free\s+on|ex\s+works|cost\b|carriage\b|delivered\b))"),
-    "order_number": re.compile(r"(?i)\bP\.?O\.?\s*(?:#|no\.?|number)?\s*[:：]?\s*\d{3,}|\bFPO\d{3,}|订单号"),
+    "payment_term": re.compile(
+        r"(?i)\d+\s*%\s*(?:t/t\s*)?(?:in\s+)?(?:deposit|advance|down\s*payment|before\s+(?:shipment|delivery|loading)|balance)"
+        r"|(?<![a-z])(?:deposit|advance\s+payment|down\s*payment)\s*(?:of\s*)?(?:usd|rmb|us\$|\$|¥|￥)?\s*\d"
+        r"|(?<![a-z])balance\s+(?:before|against)\s+(?:the\s+)?(?:shipment|delivery|loading|b/?l\b|copy|bill\s+of\s+lading)"
+        r"|\d+\s*%\s*against\s+(?:the\s+)?(?:b/?l\b|copy|invoice|shipment|bill\s+of\s+lading)"
+        r"|(?:预付|定金|订金|尾款|首付)[^。；;\n]{0,12}\d|\d[^。；;\n]{0,12}(?:定金|订金|尾款|预付款)"
+        r"|(?:账期|月结)\s*\d+\s*天|(?<![a-z])net\s*\d+\s*days?(?![a-z])"
+    ),
+    # A trade term tied to a place (FOB Ningbo, Price term: EXW SHENZHEN, FOB 宁波) belongs to one deal.
+    # Listing the terms a company offers (FOB/CFR/CIF, "FOB, CIF and EXW") is public policy and stays.
+    # The term is a whole word: 4CIF and DCIF are video resolutions, "16 CFR" is a US regulation.
+    "trade_term": re.compile(
+        # The place is set apart by a space or a colon: "CIF分辨率" is a word, "FOB 宁波" a deal.
+        r"(?<![A-Za-z0-9])(?<!\d )(?i:exw|fob|cif|cfr|ddp|dap|ddu)(?![A-Za-z0-9])(?:\s*[:：|]\s*|\s+)"
+        r"(?:(?i:port\s+of\s+)?"
+        r"(?!(?i:prices?|terms?|incoterms?|shipping|and|or|is|means|stands|part|to|from|for|available|basis|on|at"
+        r"|exw|fob|cif|cfr|ddp|dap|ddu|free|ex|cost|carriage|delivered|china)\b)[A-Z][A-Za-z]{2,}"
+        r"|(?![价条术贸报方是或和与等及、的])[一-龥]{2,3}港?)"
+    ),
+    # An order number needs the number; "请提供订单号" or "订单号: N/A" names none.
+    "order_number": re.compile(
+        r"(?i)\bP\.?O\.?\s*(?:#|no\.?|number)?\s*[:：]?\s*\d{3,}|\bFPO\d{3,}|订单(?:号|编号)\s*[:：#]?\s*[A-Za-z]{0,4}-?\d[\w\-]{3,}"
+    ),
+}
+# A $ pair holding formula marks is LaTeX ($\geq$, $240 \, m$, $100\%$), not dollars.
+MATH_SPAN = re.compile(r"\$(?=[^$\n]*[\\^_{}])[^$\n]{1,200}\$")
+# Salespeople write notes into product columns, so the cells of a quotation get stricter rules.
+# Only a quotation: an FAQ or spec sheet says 成本、价格、数量、市场 as ordinary words (ADR-0010).
+ROW_PATTERNS = {
+    # A number with a money or per-unit word is a cost only inside a quotation; elsewhere
+    # "2 元器件", "8块硬盘" and size runs like "8/M" are ordinary text.
     "bare_cost": re.compile(
         r"(?i)\d\s*(?:/\s*(?:m|米|kg|公斤|件|码|yd|yard|pcs?)\b|/\s*(?:米|公斤|件|码)|元|块|毛钱|毛\b|一米|每件|每米|一条|一件)"
     ),
-}
-# Salespeople write notes into product columns, so table cells get stricter rules.
-ROW_PATTERNS = {
     "quantity": re.compile(
         r"(?i)\d+\s*(?:pcs?\b|sets?\b|套|箱)|"
         r"\d+\s*(?:副|颗|个|条|粒|枚|双|根|片)\s*/\s*(?:件|条|个|双|套)|"
@@ -204,8 +228,9 @@ def terms_from_transactions(routes: dict[str, Any], text_dirs: list[Path], own_d
 
 def build_terms(
     build: Path, routes: dict[str, Any], text_dirs: list[Path], config: dict[str, Any], decisions: dict[str, Any],
-    vocabulary: set[str],
+    vocabulary: set[str], quotation_items: set[str] | None = None,
 ) -> dict[str, list[str]]:
+    """quotation_items: files holding a price list; None when unknown (every customer column counts)."""
     own = {normalize_space(term).casefold() for term in config["own_terms"]}
     own_domains = {domain.casefold() for domain in config["own_domains"]}
     allowed = {term.casefold() for term in decisions.get("allow_terms", [])}
@@ -217,10 +242,22 @@ def build_terms(
     # through when they turn out to be everywhere. A customer column or an email is not a guess.
     guessed: set[str] = set()
     certain: set[str] = set()
+    from_quotes: set[str] = set()
     for record in load_jsonl(build / "removed-terms.jsonl"):
-        for line in record["term"].split(" / "):
-            soft[normalize_space(line)] += 1
-            (guessed if record.get("origin") == "above_table" else certain).add(normalize_space(line))
+        raw_term = str(record.get("term") or "")
+        parts = [normalize_space(part) for part in raw_term.split(" / ") if normalize_space(part)]
+        # A slash-separated list of ASCII technical/product category nouns above a table
+        # (e.g. "Duplexer / Diplexer / Multiplexer") is a category list, not a customer name.
+        if (record.get("origin") == "above_table" and len(parts) >= 3
+                and all(re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{1,24}", p) for p in parts)):
+            continue
+        for line in parts:
+            soft[line] += 1
+            (guessed if record.get("origin") == "above_table" else certain).add(line)
+            # Names sure enough to remove text on sight: the customer column of a price list (ADR-0010).
+            if record.get("origin") == "customer_column" and (
+                    quotation_items is None or record.get("item_id") in quotation_items):
+                from_quotes.add(line)
     learned = terms_from_transactions(routes, text_dirs, own_domains)
     soft.update(learned)
     certain.update(learned)
@@ -233,8 +270,23 @@ def build_terms(
         if usable_term(term, own) and term.casefold() not in allowed and term not in hard
         and not (term.isascii() and all(word in vocabulary for word in term.casefold().split()))
         and term.casefold() not in vocabulary
+        and (term in learned or not table_label(term))
     )
-    return {"hard": sorted(hard), "soft": kept, "guessed": sorted(t for t in kept if t in guessed and t not in certain)}
+    # Only names read from the excluded deal emails or a price list's customer column remove
+    # text on sight. A name from any other table (an FAQ's header, the rows above a header, a
+    # file name) may be an ordinary word: its passages stay, marked, until a person confirms it (ADR-0010).
+    return {"hard": sorted(hard), "soft": kept, "guessed": sorted(t for t in kept if t in guessed and t not in certain),
+            "confirmed": sorted(t for t in kept if t in learned or t in from_quotes)}
+
+
+def table_label(term: str) -> bool:
+    """A question, a list, or one plain lower-case word: what table cells hold besides names.
+
+    "工作原理是什么？", "尺寸、负载", "tooling" and "labels" were learned as customer names."""
+    text = normalize_space(term)
+    if re.search(r"[?？]|[吗呢]$|^(?:什么|如何|怎么|哪些|是否)", text) or "、" in text:
+        return True
+    return text.isascii() and " " not in text and text.islower()
 
 
 def widespread_terms(guessed: list[str], blocks: list[dict[str, Any]]) -> dict[str, int]:
@@ -259,17 +311,85 @@ def compile_terms(terms: list[str]) -> re.Pattern[str] | None:
     return re.compile("|".join(word_pattern(term) for term in ordered), re.IGNORECASE)
 
 
+def phone_digits(text: str) -> str:
+    """The digits of a phone number, without the China country code or a trunk 0."""
+    digits = re.sub(r"\D", "", text)
+    if digits.startswith("0086"):
+        digits = digits[4:]
+    elif digits.startswith("86") and len(digits) >= 12:
+        digits = digits[2:]
+    return digits.lstrip("0")
+
+
+def own_phone(number: str, own_phones: set[str]) -> bool:
+    """Same number however it is written (+86, spaces, dashes, a trunk 0): the last 8 digits agree."""
+    digits = phone_digits(number)
+    return len(digits) >= 7 and any(digits[-8:] == own[-8:] for own in own_phones)
+
+
 def contact_hits(text: str, own_domains: set[str], own_contacts: list[str]) -> list[str]:
+    """Contacts that are not the company's own. Its own published address, phone and email stay (ADR-0010).
+
+    Own means a domain in own_domains, or an address or number listed in own_contacts. A free-mail
+    address (dgbailin@126.com) can only be own by being listed: its domain is everyone's."""
     hits = []
+    own_emails = {contact.strip().casefold() for contact in own_contacts if "@" in contact}
+    own_phones = {phone_digits(contact) for contact in own_contacts if "@" not in contact}
+    own_phones = {digits for digits in own_phones if len(digits) >= 7}
     for match in EMAIL.finditer(text):
-        if match.group(1).casefold() not in own_domains:
-            hits.append("email")
-    remainder = text
-    for contact in own_contacts:
-        remainder = remainder.replace(contact, " ")
-    if MOBILE_CN.search(remainder) or LABELLED_PHONE.search(remainder):
-        hits.append("phone")
+        domain = match.group(1).casefold()
+        if domain in own_domains or registered_domain(domain) in own_domains or match.group(0).casefold() in own_emails:
+            continue
+        hits.append("email")
+        break
+    for match in list(MOBILE_CN.finditer(text)) + list(LABELLED_PHONE.finditer(text)):
+        # "Tel: +86-021-68170260/58172498" holds two numbers; each on the line must be the company's own.
+        segment = match.group(0) if match.re is MOBILE_CN else text[match.start():].split("\n", 1)[0]
+        numbers = re.findall(r"\+?\d[\d\s().\-]{5,}\d", segment) or [match.group(0)]
+        if not all(own_phone(number, own_phones) for number in numbers):
+            hits.append("phone")
+            break
     return hits
+
+
+PHONE_NUMBER = re.compile(r"\+?\d[\d\s().\-]{5,}\d")
+
+
+def found_own_contacts(blocks: list[dict[str, Any]], own_domains: set[str]) -> list[str]:
+    """The company's own contacts, read from what it published (ADR-0010):
+
+    - every email and phone on its own website pages;
+    - an email or phone on the same line as its own domain ("www.bl28.com E-mail:dgbailin@126.com").
+    Nobody has to list them in kb-config.json first; own_contacts there still adds more."""
+    found: dict[str, None] = {}
+
+    def take(line: str) -> None:
+        for match in EMAIL.finditer(line):
+            found.setdefault(match.group(0).casefold(), None)
+        for match in list(MOBILE_CN.finditer(line)) + list(LABELLED_PHONE.finditer(line)):
+            segment = match.group(0) if match.re is MOBILE_CN else line[match.start():]
+            for number in PHONE_NUMBER.findall(segment):
+                if len(phone_digits(number)) >= 7:
+                    found.setdefault(number.strip(), None)
+
+    if not own_domains:
+        return []
+    own = re.compile("|".join(re.escape(d) for d in sorted(own_domains, key=len, reverse=True)), re.IGNORECASE)
+    for block in blocks:
+        text = block.get("text") or ""
+        if block["doc_id"].startswith("WEB-"):
+            take(text)
+            continue
+        for line in text.splitlines():
+            if own.search(line):
+                take(line)
+    return list(found)
+
+
+def own_contact_line(line: str, own_domains: set[str], own_contacts: list[str]) -> bool:
+    """A line that gives a contact, all of it the company's own (a footer with its own email)."""
+    has_contact = EMAIL.search(line) or MOBILE_CN.search(line) or LABELLED_PHONE.search(line)
+    return bool(has_contact) and not contact_hits(line, own_domains, own_contacts)
 
 
 def load_vocabulary(config: dict[str, Any], decisions: dict[str, Any]) -> set[str]:
@@ -365,7 +485,8 @@ def hide_brand_cells(block: dict[str, Any], unvetted: list[str]) -> bool:
 
 
 def hard_hits(text: str, hard_terms: re.Pattern[str] | None, own_domains: set[str], own_contacts: list[str]) -> list[str]:
-    hits = [name for name, pattern in HARD_PATTERNS.items() if pattern.search(text)]
+    scan = MATH_SPAN.sub(" ", text)
+    hits = [name for name, pattern in HARD_PATTERNS.items() if pattern.search(scan)]
     hits.extend(contact_hits(text, own_domains, own_contacts))
     if hard_terms and hard_terms.search(text):
         hits.append("denied_term")
@@ -439,17 +560,23 @@ def flag_report_pages(blocks: list[dict[str, Any]], docs: dict[str, dict[str, An
     return flagged
 
 
-def strip_repeated_lines(blocks: list[dict[str, Any]]) -> int:
-    """Drop page furniture: a line on most pages of a document is not knowledge."""
+def strip_repeated_lines(blocks: list[dict[str, Any]], own_domains: set[str] | None = None,
+                         own_contacts: list[str] | None = None) -> int:
+    """Drop page furniture: a line on most pages of a document is not knowledge.
+
+    A footer giving the company's own contact keeps its first copy in each document, so the
+    contact stays findable without repeating on every page (ADR-0010)."""
+    own_domains, own_contacts = own_domains or set(), list(own_contacts or [])
     pages: dict[str, list[dict[str, Any]]] = {}
+    platform: set[str] = set()
     for block in blocks:
-        # Platform full-page readings retain headers and footers as returned.
-        # Sensitive content is still handled by the normal guard below.
-        if block.get("ocr") and block.get("reader") in {None, "", "mineru", "reducto"}:
-            continue
         if block["kind"] == "text" and not block.get("figure_description") and not block.get("dimension_drawing") \
                 and block["locator"].startswith("page "):
             pages.setdefault(block["doc_id"], []).append(block)
+            # Platform full-page readings retain headers and footers as returned; only an own
+            # contact footer is folded there. Sensitive content is still handled by the guard below.
+            if block.get("ocr") and block.get("reader") in {None, "", "mineru", "reducto"}:
+                platform.add(block["block_id"])
     removed = 0
     for members in pages.values():
         # A page read in columns has several blocks; the share is of pages, not of blocks.
@@ -466,9 +593,18 @@ def strip_repeated_lines(blocks: list[dict[str, Any]]) -> int:
         }
         if not repeated:
             continue
+        own = {line for line in repeated if own_contact_line(line, own_domains, own_contacts)}
+        retained: set[str] = set()
         for member in members:
             lines = member["text"].splitlines()
-            kept = [line for line in lines if normalize_space(line) not in repeated]
+            kept = []
+            for line in lines:
+                normalized = normalize_space(line)
+                if normalized not in repeated or (member["block_id"] in platform and normalized not in own):
+                    kept.append(line)
+                elif normalized in own and normalized not in retained:
+                    retained.add(normalized)
+                    kept.append(line)
             removed += len(lines) - len(kept)
             member["text"] = "\n".join(kept).strip()
     return removed
@@ -527,8 +663,11 @@ def scan_block(
     own_contacts: list[str],
     vocabulary: set[str],
     doc_vocabulary: set[str] | None = None,
+    quotation: bool = True,
 ) -> tuple[list[str], list[str], list[str]]:
-    """Return (removal reasons, likely customer names, unvetted words)."""
+    """Return (removal reasons, likely customer names, unvetted words).
+
+    quotation: the row comes from a price list; only then do the stricter cell rules apply."""
     # Section titles are published too, so they are scanned with the text.
     text = f"{block['group']}\n{block['text']}"
     # Cells a reviewer already judged are trusted for notes and words, never for prices.
@@ -538,7 +677,8 @@ def scan_block(
         style = normalize_space(block.get("cells", {}).get("style", ""))
         if style.casefold() in {"尺寸表如下", "尺码表如下", "size chart as below", "size chart as follows"}:
             hard.append("invalid_style_label")
-        hard.extend(name for name, pattern in ROW_PATTERNS.items() if pattern.search(unjudged))
+        if quotation:
+            hard.extend(name for name, pattern in ROW_PATTERNS.items() if pattern.search(unjudged))
     customers = sorted({normalize_space(m.group(0)) for m in soft_terms.finditer(text)}) if soft_terms else []
     effective_vocab = vocabulary | doc_vocabulary if doc_vocabulary else vocabulary
     unvetted: list[str] = []
@@ -654,6 +794,38 @@ def apply_source_review(blocks: list[dict], reviews: dict) -> None:
                 block["internal_only"] = review["internal_only"]
 
 
+def quotation_lookup(build: Path) -> dict[str, Any] | None:
+    """Which sheets are price lists, from extract_blocks' sheet report (header with price, qty, MOQ...)."""
+    report = build / "sheet-report.json"
+    if not report.is_file():
+        return None
+    sheets = load_json(report).get("sheets", {})
+    return {
+        "by_item": {item: set(stats.get("quotation_sheets", [])) for item, stats in sheets.items()},
+        "item_of": {d["doc_id"]: d.get("item_id", "") for d in load_jsonl(build / "docs.jsonl")},
+    }
+
+
+def is_quotation_row(block: dict[str, Any], lookup: dict[str, Any] | None) -> bool:
+    """A row of a price list. Decided by the sheet's columns, never by its file name (ADR-0010).
+
+    A run that cannot tell (no sheet report, or the file is not in it) keeps the strict rules."""
+    if block["kind"] != "row":
+        return False
+    # A product list with style codes or fabrics is where salespeople write their notes
+    # (绣花 5 元每件, 王师傅报给), price column or not. A question-and-answer sheet has neither.
+    if {"style", "fabric"} & set(block.get("cells", {})):
+        return True
+    if "quote_table" in block:
+        return bool(block["quote_table"])
+    if lookup is None:
+        return True
+    item = lookup["item_of"].get(block["doc_id"])
+    if item not in lookup["by_item"]:
+        return True
+    return block.get("sheet_name") in lookup["by_item"][item]
+
+
 def main() -> int:
     args = parse_args()
     if not run_lock(Path(args.out).resolve(), "guard_blocks.py"):
@@ -665,6 +837,9 @@ def main() -> int:
     decisions = load_json(decisions_path) if decisions_path.is_file() else {}
     keep_blocks = set(decisions.get("keep_blocks", []))
     drop_blocks = set(decisions.get("drop_blocks", []))
+    # Why a person or the model dropped a block; drop_blocks itself stays a plain id list.
+    drop_reasons = {str(k): str(v) for k, v in (decisions.get("drop_reasons") or {}).items() if str(v).strip()}
+    quotation_rows = quotation_lookup(build)
 
     blocks = load_jsonl(build / "blocks-raw.jsonl")
     apply_source_review(blocks, (config.get("client_confirmation") or {}).get("source_review", {}))
@@ -679,17 +854,25 @@ def main() -> int:
     for block in blocks:
         if block["kind"] == "row" and cell_decisions:
             apply_cell_decisions(block, cell_decisions)
-    repeated = strip_repeated_lines(blocks) + strip_site_furniture(blocks)
+    own_domains = {domain.casefold() for domain in config["own_domains"]}
+    # Own contacts it published (own website, a line with its own domain) stay, like those listed by hand.
+    found_contacts = found_own_contacts(blocks, own_domains)
+    config["own_contacts"] = list(dict.fromkeys(list(config["own_contacts"]) + found_contacts))
+    repeated = strip_repeated_lines(blocks, own_domains, config["own_contacts"]) + strip_site_furniture(blocks)
     vocabulary = load_vocabulary(config, decisions)
     doc_vocabularies = load_doc_scoped_vocabulary(decisions)
-    terms = build_terms(build, routes, [Path(raw).resolve() for raw in args.text_dir], config, decisions, vocabulary)
+    quotation_items = None if quotation_rows is None else {
+        item for item, sheets in quotation_rows["by_item"].items() if sheets}
+    terms = build_terms(build, routes, [Path(raw).resolve() for raw in args.text_dir], config, decisions, vocabulary,
+                        quotation_items)
     widespread = widespread_terms(terms.pop("guessed"), blocks)
     terms["soft"] = [t for t in terms["soft"] if t not in widespread]
     terms["widespread"] = sorted(widespread)
-    write_json(build / "guard-terms.json", {k: v for k, v in terms.items() if k != "widespread"})
+    write_json(build / "guard-terms.json", {**{k: v for k, v in terms.items() if k != "widespread"},
+                                            "own_contacts": config["own_contacts"]})
     hard_terms = compile_terms(terms["hard"])
     soft_terms = compile_terms(terms["soft"])
-    own_domains = {domain.casefold() for domain in config["own_domains"]}
+    confirmed = {term.casefold() for term in terms.get("confirmed", [])}
 
     # Words in the company's own printed material count as known; website text does not,
     # because shop pages are where licensed and celebrity names appear.
@@ -729,8 +912,9 @@ def main() -> int:
     for block in blocks:
         hard, customers, unvetted = scan_block(
             block, hard_terms, soft_terms, own_domains, config["own_contacts"], vocabulary,
-            doc_vocabularies.get(block["doc_id"]),
+            doc_vocabularies.get(block["doc_id"]), is_quotation_row(block, quotation_rows),
         )
+        sure_customers = [term for term in customers if term.casefold() in confirmed]
         block["hold_reasons"], block["flags"] = [], []
         trusted = block["block_id"] in keep_blocks or block.get("part_of") in keep_blocks
         if block["kind"] == "row" and not ({"description", "fabric", "style"} & set(block["cells"])):
@@ -741,12 +925,15 @@ def main() -> int:
             block["status"], block["hold_reasons"] = "removed", ["reviewer_dropped", block["reviewed_removal"]["reason"]]
         elif block["block_id"] in drop_blocks or block.get("part_of") in drop_blocks:
             block["status"], block["hold_reasons"] = "removed", ["reviewer_dropped"]
+            reason = drop_reasons.get(block["block_id"]) or drop_reasons.get(block.get("part_of") or "")
+            if reason:
+                block["review_reason"] = reason
         elif hard:
             # Prices, contacts, orders, and competitors are cleaned out, as screening decided.
             block["status"], block["hold_reasons"] = "removed", hard
-        elif customers and not trusted:
-            block["status"], block["hold_reasons"] = "removed", [f"customer_name:{term}" for term in customers]
-            for term in customers:
+        elif sure_customers and not trusted:
+            block["status"], block["hold_reasons"] = "removed", [f"customer_name:{term}" for term in sure_customers]
+            for term in sure_customers:
                 enqueue(term, "customer_name", block)
         elif block["kind"] == "row" and block.get("tier") == "T3" and not trusted and not hide_brand_cells(block, unvetted):
             # Only the brand was left: the row named a customer's label and nothing else.
@@ -758,6 +945,13 @@ def main() -> int:
                 for term in hidden:
                     enqueue(term, "unverified_name", block)
                 unvetted = [word for word in unvetted if word not in hidden]
+            maybe_customers = [] if trusted else [term for term in customers if term.casefold() not in confirmed]
+            if maybe_customers:
+                # A name learned from a table, not from a deal email: kept, marked, and listed for a person.
+                block["flags"].append({"type": "unverified_name", "terms": maybe_customers, "why": "possible_customer"})
+                for term in maybe_customers:
+                    enqueue(term, "customer_name", block)
+                unvetted = [word for word in unvetted if word not in maybe_customers]
             if unvetted and not trusted:
                 # Risky but not secret: published with a mark and listed for review.
                 block["flags"].append({"type": "unverified_name", "terms": unvetted})
@@ -808,7 +1002,7 @@ def main() -> int:
              "判断一次即可处理所有相关内容。普通词放行写进词表或 allow_terms；确认是客户或竞品的写进 deny_terms。",
              "按删掉或标记的段数从多到少排，先看最上面的。", ""]
     sections = (
-        ("customer_name", "## 可能是客户名（相关内容已删除，普通词请放行）"),
+        ("customer_name", "## 可能是客户名（从往来邮件认出的已删除；从表格、文件名认出的已入库并标 ⚠，确认是客户的写进 deny_terms，普通词请放行）"),
         ("widespread", "## 像客户名、但出现在很多份资料里的词（多半是普通词，已放行；确认是客户的写进 deny_terms）"),
         ("unverified_name", "## 没核实过的词（相关内容已入库并标 ⚠，确认是品牌、明星、IP 时登记处理）"),
     )

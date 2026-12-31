@@ -51,7 +51,8 @@ RULES = """# D 类逐份判断
 
 - 没有客户项目细节、内部备注、竞品、需要客户确认的说法：`approve`。
 - 个别段不能用（混进来的别家文案、促销语、报价有效期、合作客户名单等）：`approve_after_drop`，
-  在 `drop_blocks` 写这些段的块编号，其余照常批准。
+  在 `drop_blocks` 写这些段的块编号，`reason` 必须写一句为什么删（会记进《内容清理记录》），其余照常批准。
+  客户自家公开的地址、电话、邮箱，自家项目案例和产品参数不要删。
 - 只有客户能定（参考整理稿、拿不准是不是公司自己的资料）：`ask_client`，`reason` 写一句为什么问。
   整份会标 🕒 进 CUS 和客户确认表。
 - 整份拿不准、要人看：`hold`，`reason` 写原因。不写进任何文件，汇报时列出来。
@@ -188,6 +189,7 @@ def collect(build: Path, config_path: Path | None) -> dict[str, Any]:
     known_items = {e["item_id"] for e in decide_todo} | {e["item_id"] for e in approve_todo.values()}
 
     approve, drop, ask, held, problems = set(), set(), {}, [], []
+    drop_reasons: dict[str, str] = {}
     keep, dropped = set(), set()
     for row in answers:
         decision = row.get("decision")
@@ -201,6 +203,11 @@ def collect(build: Path, config_path: Path | None) -> dict[str, Any]:
                 drop.update(row.get("drop_blocks") or [])
                 if decision == "approve_after_drop" and not row.get("drop_blocks"):
                     problems.append(f"{row['doc_id']} 写了 approve_after_drop 却没写 drop_blocks")
+                elif row.get("drop_blocks") and not (row.get("reason") or "").strip():
+                    # Without a reason nobody can later tell a right drop from a wrong one (ADR-0010).
+                    problems.append(f"{row['doc_id']} 删了段落却没写 reason，请写一句为什么删")
+                elif row.get("drop_blocks"):
+                    drop_reasons.update({block_id: row["reason"].strip() for block_id in row["drop_blocks"]})
             elif decision == "ask_client":
                 ask[entry["item_id"]] = row.get("reason") or ""
             elif decision == "hold":
@@ -230,6 +237,8 @@ def collect(build: Path, config_path: Path | None) -> dict[str, Any]:
     backup(decisions_path)
     decisions["approve_docs"] = sorted(set(decisions.get("approve_docs", [])) | approve)
     decisions["drop_blocks"] = sorted(set(decisions.get("drop_blocks", [])) | drop)
+    if drop_reasons:
+        decisions["drop_reasons"] = {**decisions.get("drop_reasons", {}), **drop_reasons}
     write_json(decisions_path, decisions)
 
     if keep or dropped or ask:

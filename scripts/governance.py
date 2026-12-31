@@ -1059,6 +1059,7 @@ def cleanup_record(build_dir: Path, blocks: list[dict[str, Any]], docs: dict[str
               "quantity": "数量或包装", "material_usage": "单耗或用料", "internal_note": "业务备注",
               "customer_name": "可能的客户名", "paired_answer": "被删问题的答案", "reviewer_dropped": "人工判断删除"}
     totals: dict[str, int] = defaultdict(int)
+    by_whom: dict[str, int] = defaultdict(int)
     per_doc: dict[str, list[str]] = defaultdict(list)
     for block in blocks:
         if block["status"] != "removed":
@@ -1072,8 +1073,25 @@ def cleanup_record(build_dir: Path, blocks: list[dict[str, Any]], docs: dict[str
         locator = f"{block['locator']} · 局部清理：{removal_note}" if removal_note else (
             f"{block['locator']}（局部清理）" if block.get("reviewed_removal") else block["locator"]
         )
-        per_doc[block["doc_id"]].append(f"{locator}（{'、'.join(reasons)}）")
-    lines = ["# 内容清理记录", "", "按初筛规则删除的内容只记原因和位置，不重复原文。", "", "## 按原因", "",
+        manual = "reviewer_dropped" in block["hold_reasons"]
+        by_whom["manual" if manual else "rule"] += 1
+        note = "、".join(reasons)
+        if manual:
+            # A person's or the model's own reason, so the drop can be checked later (ADR-0010).
+            why = (block.get("review_reason") or (block.get("reviewed_removal") or {}).get("reason") or "").strip()
+            by_whom["manual_with_reason"] += bool(why)
+            shown = labels.get(why.split(":")[0], why)
+            if why and shown not in reasons:
+                # A free-text reason not already shown, translated, in the reasons above.
+                note = f"{note}：{shown}"
+            elif not why:
+                note = f"{note}（没写原因）"
+        per_doc[block["doc_id"]].append(f"{locator}（{note}）")
+    lines = ["# 内容清理记录", "", "按初筛规则删除的内容只记原因和位置，不重复原文。", "", "## 按谁删", "",
+             "| 方式 | 段数 |", "| --- | ---: |",
+             f"| 按规则自动删 | {by_whom['rule']} |",
+             f"| 人工或模型判断删 | {by_whom['manual']}（写了原因 {by_whom['manual_with_reason']}） |",
+             "", "## 按原因", "",
              "| 原因 | 段数 |", "| --- | ---: |"]
     lines.extend(f"| {reason} | {count} |" for reason, count in sorted(totals.items(), key=lambda kv: -kv[1]))
     lines.extend(["", "## 按资料", ""])

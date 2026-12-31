@@ -460,8 +460,12 @@ def sheet_blocks(
             block["cells"].pop("style", None)
             block["text"] = " | ".join(block["cells"][role] for role in ROLE_ORDER if role in block["cells"])
         blocks = [b for b in blocks if {"description", "fabric"} & set(b["cells"])]
-    if any(QUOTE_HEADER.search(value) for value in headers.values()):
+    quotation = any(QUOTE_HEADER.search(value) for value in headers.values())
+    if quotation:
         stats.setdefault("quotation_sheets", []).append(sheet)
+    # guard_blocks.py applies the stricter cell rules only to price lists (ADR-0010).
+    for block in blocks:
+        block["quote_table"] = quotation
     stats["rows_kept"] += len(blocks)
     return blocks
 

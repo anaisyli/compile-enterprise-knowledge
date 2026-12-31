@@ -149,7 +149,7 @@ description: 编译并维护两层企业 Obsidian 知识库（内置客户授权
    - “没核实过的词”：内容已入库并标 ⚠；是普通词就放行，确认是品牌、明星、IP 的保持标记。
    - 客户名、品牌名不要写进行业词表。
    - MAT“规则删得多的资料”：一份画册或公司资料被删超过两成时，先看《内容清理记录》，确认不是删错了。MOQ、交期这类在公司资料里本来就保留；“正式成立”这类说法不要放进 `deny_terms`。
-   - MAT“初筛建议删除、整理时判断保留的内容”：逐条看，确实该删的写进 `review-decisions.json` 的 `drop_blocks`；只删块里的一段（如夹在正文里的地址）用 `remove_text`（格式见合同“review-decisions.json”），对不上的那条会跳过并在 `reviewed_removals_skipped` 里列出。不要因为初筛标了就一律删。
+   - MAT“初筛建议删除、整理时判断保留的内容”：逐条看，确实该删的写进 `review-decisions.json` 的 `drop_blocks`，同时在 `drop_reasons` 里按块编号写一句为什么删（ADR-0010）；客户自家公开的地址、电话、邮箱，自家项目案例和产品参数不删；只删块里的一段（如夹在正文里的地址）用 `remove_text`（格式见合同“review-decisions.json”），对不上的那条会跳过并在 `reviewed_removals_skipped` 里列出。不要因为初筛标了就一律删。
    - ANM“参考整理稿”：告诉用户哪几份，请公司确认哪些内容是自己的；确认是原始资料的，在 `doc_roles` 里写 `"original"`。
    - MAT“官网大类还没有中文名”：在 `categories` 里补中文名再重跑。
    - 《源资料与可检索性台账》最上面的“初筛包处理对照”：把 A–E 每类进了多少、到了哪一步、还有几页图片没识别告诉用户。

@@ -22,7 +22,8 @@ from source_fidelity import reviewed_units
 from split_reviews import split_errors
 from sheet_layout import excel_date
 
-from guard_blocks import EMAIL, FURNITURE, HARD_PATTERNS, LABELLED_PHONE, MOBILE_CN, ROW_PATTERNS, compile_terms
+from guard_blocks import (EMAIL, FURNITURE, HARD_PATTERNS, LABELLED_PHONE, MATH_SPAN, MOBILE_CN, ROW_PATTERNS,  # noqa: F401
+                          compile_terms, contact_hits, is_quotation_row, quotation_lookup)
 from kb_common import (
     is_light_mode,
     is_screen_record,
@@ -103,19 +104,14 @@ def scan_text(
     for paragraph in text.split("\n"):
         if squeeze(paragraph) in keep_texts:
             continue
+        # The same rules as guard_blocks.py: formulas are not dollars, own contacts stay (ADR-0010).
+        scan = MATH_SPAN.sub(" ", paragraph)
         for name, pattern in HARD_PATTERNS.items():
-            if pattern.search(paragraph):
+            if pattern.search(scan):
                 hits.append(name)
         if paragraph.startswith("|") and product_rows:
             hits.extend(name for name, pattern in ROW_PATTERNS.items() if pattern.search(paragraph))
-        for match in EMAIL.finditer(paragraph):
-            if match.group(1).casefold() not in own_domains:
-                hits.append("email")
-        remainder = paragraph
-        for contact in own_contacts:
-            remainder = remainder.replace(contact, " ")
-        if MOBILE_CN.search(remainder) or LABELLED_PHONE.search(remainder):
-            hits.append("phone")
+        hits.extend(contact_hits(paragraph, own_domains, own_contacts))
         if terms and terms.search(paragraph):
             hits.append("denied_term")
     return hits
@@ -497,7 +493,14 @@ def main() -> int:
     decisions = load_json(decisions_path) if decisions_path.is_file() else {}
     keep_ids = set(decisions.get("keep_blocks", []))
     keep_texts = {squeeze(line) for b in blocks if b["block_id"] in keep_ids for line in b["text"].split("\n")}
-    pattern = compile_terms(terms["hard"] + terms["soft"])
+    # Names the guard only marked (learned from a table, not yet confirmed) may stay in the pages;
+    # older runs without "confirmed" keep the old, stricter check.
+    pattern = compile_terms(terms["hard"] + terms.get("confirmed", terms["soft"]))
+    # Own contacts the guard found in the company's own publications stay in the pages too.
+    own_contacts = list(dict.fromkeys(list(config["own_contacts"]) + list(terms.get("own_contacts", []))))
+    # Row rules hold only for price lists, as in guard_blocks.py.
+    quotes = quotation_lookup(build)
+    quotation_docs = {b["doc_id"] for b in blocks if b["kind"] == "row" and is_quotation_row(b, quotes)}
     light_mode = is_light_mode(config)
     knowledge = build / "vault" / "03_正式知识"
     # Every page goes through the check, the 建站资料 view too: it lists file and folder names,
@@ -511,7 +514,7 @@ def main() -> int:
     pages = list(clean.rglob("*.md")) + knowledge_pages
     for path in pages:
         raw = path.read_text(encoding="utf-8")
-        product_rows = parse_frontmatter(raw).get("tier") == "T3"
+        product_rows = parse_frontmatter(raw).get("tier") == "T3" and parse_frontmatter(raw).get("doc_id") in quotation_docs
         body = raw.split("\n---\n", 1)[-1]
         body = "\n".join(line for line in body.splitlines() if not BOILERPLATE.match(line))
         body = IMAGE_LINK.sub(" ", body)
@@ -521,7 +524,7 @@ def main() -> int:
             for entry in decisions.get("scoped_allow_terms", [])
             if entry.get("scope") == f"doc:{page_doc_id}"
         }
-        hits = scan_text(body, pattern, own_domains, config["own_contacts"], keep_texts, product_rows)
+        hits = scan_text(body, pattern, own_domains, own_contacts, keep_texts, product_rows)
         for hit in sorted({hit for hit in hits if hit.casefold() not in scoped_allow}):
             errors.append(f"{path.name}: forbidden content ({hit})")
     if args.vault:
