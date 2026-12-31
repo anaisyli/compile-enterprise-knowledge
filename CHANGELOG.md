@@ -22,6 +22,16 @@
 - 相似资料与证书提醒在 20 个左右不同的库上试准后，再决定是否升为门禁。
 - `screen-rules.json` 的 `auto_ocr_image_hints` / `ocr_image_hints` 与 `routing.FACT_IMAGE` 三份词表不一致；暂不合并（合并会让更多库被强制看图），等“看图片本身”的拼图跑过几个库再定。
 
+## 2026-12-31
+
+### 补齐 `test_run_lock.py` 只读脚本白名单（`doc_similarity.py`）
+
+- 改了什么：将纯只读预览脚本 `doc_similarity.py` 加入 `tests/test_run_lock.py` 的 `excluded` 白名单，修复 `test_every_run_folder_script_takes_the_lock` 误报。
+- 落地层级：`硬门禁`（测试基线修复）。
+- 影响文件：`tests/test_run_lock.py`。
+- 怎么验证的：运行 `python -m unittest tests.test_run_lock -v`，9/9 通过。
+- 迁移：无。
+
 ## 2026-12-30
 
 ### 按 antigravity 审核补 MinerU 读单张图片的三处漏洞
