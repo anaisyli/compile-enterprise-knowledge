@@ -137,7 +137,9 @@ DENY_HEADER = re.compile(
     r"备注|remark|note|comment|customer|client|buyer|客户|date|日期|业务|sales|supplier|vendor|"
     r"供应商|factory|工厂|target|payment|delivery|交期|lead\s*time|sample|样品|序号|^no\.?$|^s/?n$|"
     r"公司|company|联系|contact|country|国家|邮箱|e-?mail|背调|人民币|含税|时间|"
-    r"包装|packing|外箱|carton|\bctn\b|单位|\bunit\b"
+    r"包装|packing|外箱|carton|\bctn\b|单位|\bunit\b|"
+    r"基准|对标|竞品|竞争对手|competitor|benchmark|reference\s*model|参考型号|替代型号|cross\s*ref|"
+    r"厂家型号|原厂型号|manufacturer\s*model|次高型号|规格书|datasheet|page\s*url"
 )
 CUSTOMER_HEADER = re.compile(r"(?i)customer|client|buyer|客户|supplier|vendor|供应商|factory|工厂|公司|company|联系人|contact")
 ROLE_HEADERS = [
@@ -425,12 +427,14 @@ def sheet_blocks(
             if column in rows[number]:
                 terms.append({"term": normalize_space(rows[number][column]), "item_id": item_id, "origin": "customer_column"})
         cells: dict[str, str] = {}
+        cell_items: list[dict[str, str]] = []
         advised: set[str] = set()
         for column, role in kept_columns.items():
             value = rows[number].get(column)
             if value and not CELL_ERROR.match(value):
                 advised.update(hinted(rules, sheet, column, number))
                 value = normalize_space(value)
+                cell_items.append({"col": column, "role": role, "text": value})
                 cells[role] = f"{cells[role]} / {value}" if role in cells else value
         if not ({"description", "fabric", "style"} & set(cells)):
             continue
@@ -448,6 +452,7 @@ def sheet_blocks(
                 "source_locator": f"{sheet}!{number}",
                 "text": " | ".join(cells[role] for role in ROLE_ORDER if role in cells),
                 "cells": cells,
+                "cell_items": cell_items,
                 "images": row_images.get(number, []),
                 **({"screening_hint": sorted(advised)} if advised else {}),
             }
@@ -458,6 +463,8 @@ def sheet_blocks(
         stats["serial_columns"] = stats.get("serial_columns", 0) + 1
         for block in blocks:
             block["cells"].pop("style", None)
+            if "cell_items" in block:
+                block["cell_items"] = [item for item in block["cell_items"] if item.get("role") != "style"]
             block["text"] = " | ".join(block["cells"][role] for role in ROLE_ORDER if role in block["cells"])
         blocks = [b for b in blocks if {"description", "fabric"} & set(b["cells"])]
     quotation = any(QUOTE_HEADER.search(value) for value in headers.values())

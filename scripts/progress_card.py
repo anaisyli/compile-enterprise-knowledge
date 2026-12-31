@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 CARD_SCHEMA = "progress-card.v1"
+SHARED_PATH_FIELDS = ("raw_dir", "record", "vault", "vault_root", "package")  # written as UNC, never K:\\
 _SAFE = re.compile(r"[^A-Za-z0-9_.\-\u4e00-\u9fff]+")
 _warned: set[str] = set()
 
@@ -39,6 +40,13 @@ def write_card(progress_root: str | Path, project_id: str, fields: dict[str, Any
     host = socket.gethostname()
     payload = {"schema": CARD_SCHEMA, "project_id": project_id, "host": host,
                "updated_at": datetime.now().isoformat(timespec="seconds"), **fields}
+    try:
+        from kb_common import shared_unc
+        for key in SHARED_PATH_FIELDS:
+            if isinstance(payload.get(key), str):
+                payload[key] = shared_unc(payload[key])
+    except ImportError:
+        pass
     path = card_path(root, project_id, host, source)
     try:
         root.mkdir(parents=True, exist_ok=True)

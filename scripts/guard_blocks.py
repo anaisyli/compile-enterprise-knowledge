@@ -463,20 +463,47 @@ def unknown_words(text: str, vocabulary: set[str]) -> set[str]:
 
 def apply_cell_decisions(block: dict[str, Any], decisions: dict[str, dict[str, Any]]) -> None:
     """Rewrite a row from its judged cells. Only deletions happen: keep, drop, or a verbatim part."""
-    cells, unjudged = {}, []
-    for role, value in block["cells"].items():
-        kept = []
-        for piece in value.split(" / "):
-            decision = decisions.get(short_hash(normalize_space(piece), 16))
+    cells: dict[str, str] = {}
+    kept_items: list[dict[str, str]] = []
+    unjudged: list[str] = []
+    raw_items = block.get("cell_items")
+    if isinstance(raw_items, list) and raw_items:
+        grouped: dict[str, list[str]] = {}
+        for item in raw_items:
+            role = str(item.get("role") or "")
+            piece = normalize_space(str(item.get("text") or ""))
+            if not piece:
+                continue
+            decision = (decisions.get(short_hash(f"{role}|{piece}", 16))
+                        or decisions.get(short_hash(piece, 16)))
             if decision is None:
-                kept.append(piece)
+                grouped.setdefault(role, []).append(piece)
+                kept_items.append({**item, "text": piece})
                 unjudged.append(piece)
             elif decision["decision"] == "keep":
-                kept.append(piece)
+                grouped.setdefault(role, []).append(piece)
+                kept_items.append({**item, "text": piece})
             elif decision["decision"] == "part":
-                kept.append(decision["keep_text"])
-        if kept:
-            cells[role] = " / ".join(kept)
+                grouped.setdefault(role, []).append(decision["keep_text"])
+                kept_items.append({**item, "text": decision["keep_text"]})
+        cells = {role: " / ".join(vals) for role, vals in grouped.items() if vals}
+        block["cell_items"] = kept_items
+    else:
+        for role, value in block["cells"].items():
+            kept = []
+            for piece in value.split(" / "):
+                clean = normalize_space(piece)
+                decision = (decisions.get(short_hash(f"{role}|{clean}", 16))
+                            or decisions.get(short_hash(clean, 16)))
+                if decision is None:
+                    kept.append(piece)
+                    unjudged.append(piece)
+                elif decision["decision"] == "keep":
+                    kept.append(piece)
+                elif decision["decision"] == "part":
+                    kept.append(decision["keep_text"])
+            if kept:
+                cells[role] = " / ".join(kept)
     block["cells"] = cells
     block["text"] = " | ".join(cells[role] for role in ROLE_ORDER if role in cells)
     block["unjudged_text"] = " ".join(unjudged)

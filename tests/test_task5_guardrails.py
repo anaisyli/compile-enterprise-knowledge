@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import sys
 import tempfile
@@ -317,6 +318,84 @@ class Task5GuardrailsTests(unittest.TestCase):
             self.assertIn("CompetitorBrandX", detail)
             self.assertIn("可疑段原文", detail)
 
+
+    def test_watch_pattern_skips_lower_upper_limit_wording(self) -> None:
+        hits = lambda text: [m.group(0) for m in kb_common.D_WATCH_PATTERN.finditer(text)]
+        self.assertEqual(hits("流量值高于上限或者低于下限时，对应的NPN闭合"), [])
+        self.assertEqual(hits("超过极限时立即停机"), [])
+        self.assertEqual(hits("本周限时特价"), ["限时", "特价"])
+
+    def test_webpage_member_keeps_trailing_hit_note_in_label(self) -> None:
+        import governance_state
+        member = governance_state.format_webpage_member("宣传册（`DOC-1111111111`，资料编号 `d1`，[D类待审]；命中：`abc`:可疑词：备注）")
+        self.assertIn("命中：`abc`:可疑词：备注", member["label"])
+        self.assertEqual(member["detail"], "")
+        self.assertEqual(governance_state.format_webpage_member("官网页：第 3 页缺图"), {"label": "官网页", "detail": "第 3 页缺图"})
+
+    def test_pending_review_mat_leaves_client_questions_and_passed_t3_out(self) -> None:
+        import governance
+        docs = {
+            "DOC-A": {"doc_id": "DOC-A", "item_id": "a", "title": "等客户", "tier": "T2", "d_unapproved": True,
+                      "d_by": "pending_client", "folder": "x", "file_name": "a.md"},
+            "DOC-B": {"doc_id": "DOC-B", "item_id": "b", "title": "内部命中", "tier": "T2", "d_unapproved": True,
+                      "d_by": "internal", "folder": "x", "file_name": "b.md"},
+            "DOC-C": {"doc_id": "DOC-C", "item_id": "c", "title": "产品表", "tier": "T3", "folder": "x", "file_name": "c.md"},
+        }
+        blocks = [{"doc_id": "DOC-B", "block_id": "b1", "status": "kept", "text": "限时特价", "flags": [],
+                   "locator": "p1", "kind": "para", "group": "g"}]
+
+        def mat_ledger(t3_passed: bool) -> str:
+            with tempfile.TemporaryDirectory() as tmp:
+                governance.build("P-000", Path(tmp), {}, docs, blocks, [], {}, [], {}, (t3_passed, ""),
+                                 {"cells_total": 1, "cells_decided": 1}, {"T1", "T2"})
+                return next(Path(tmp).rglob("01_源资料处理台账.md")).read_text(encoding="utf-8")
+
+        ledger = mat_ledger(False)
+        self.assertNotIn("DOC-A", ledger)
+        self.assertIn("内部命中（`DOC-B`", ledger)
+        self.assertIn("产品表（`DOC-C`，资料编号 `c`，[T3产品表]", ledger)
+        self.assertNotIn("DOC-C", mat_ledger(True))
+    def test_collect_refuses_internal_approval_of_client_question(self) -> None:
+        import governance_state
+
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp) / "04_知识库构建"
+            build.mkdir(parents=True)
+            text = "样册（`DOC-2222222222`，资料编号 `d2`，[D类待审]；命中：`abcd1234`:可疑词：备注）"
+            (build / "kb-config.json").write_text(json.dumps({"project_id": "P-964"}), encoding="utf-8")
+            (build / "routes.json").write_text(json.dumps({"d2": {"decision": "D", "route": "kb", "reason": "awaiting_client"}}), encoding="utf-8")
+            (build / "governance.json").write_text(json.dumps({"ANM": [], "CUS": [], "MAT": [{
+                "id": "MAT-001", "key": "pending_review", "row": ["已入库待审的资料", "1 份", "待知识库专员判断", "知识库专员"],
+                "total": 1, "updated": "2026-12-31", "details": [f"- {text}"], "members": [{"key": "m1", "text": text, "status": "open"}]}]}, ensure_ascii=False), encoding="utf-8")
+            (build / "governance-state.json").write_text(json.dumps({
+                "items": {"MAT-001": {"status": "action_needed", "ledger": "MAT", "members": {"m1": {"text": text, "status": "open"}}}},
+                "extra_cus": [], "disputed_values": [], "cus_batches": {}, "history": [],
+            }, ensure_ascii=False), encoding="utf-8")
+            report = governance_state.collect(build, [{"id": "MAT-001", "action": "approve_doc"}])
+            self.assertTrue(any("等客户确认" in p for p in report.get("problems", [])), report)
+            self.assertFalse((build / "review-decisions.json").is_file())
+
+
+    def test_share_paths_are_recorded_as_unc(self) -> None:
+        from unittest import mock
+        import claim_id
+        import progress_card
+        with mock.patch.dict(os.environ, {"EKB_DRIVE_MAPPINGS": json.dumps({"Q:": r"\\srv\share"})}), \
+                tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(kb_common.shared_unc(r"Q:\原始资料\甲"), r"\\srv\share\原始资料\甲")
+            self.assertEqual(kb_common.shared_unc(r"Q:\a；Q:\b"), r"\\srv\share\a；\\srv\share\b")
+            self.assertEqual(kb_common.shared_unc(r"\\srv\share\x"), r"\\srv\share\x")
+            self.assertEqual(kb_common.shared_unc(""), "")
+            local = str(Path(tmp) / "run")
+            self.assertEqual(kb_common.shared_unc(local), local)
+            card = progress_card.write_card(Path(tmp) / "进度", "P-001", {"raw_dir": r"Q:\原始资料\甲", "run": local})
+            data = json.loads(card.read_text(encoding="utf-8"))
+            self.assertEqual(data["raw_dir"], r"\\srv\share\原始资料\甲")
+            self.assertEqual(data["run"], local)
+            path = claim_id.write_card(Path(tmp), "P-001", company="甲", raw_dirs=[r"Q:\原始资料\甲"], progress_root=r"Q:\_进度\一组")
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(data["raw_dirs"], [r"\\srv\share\原始资料\甲"])
+            self.assertEqual(data["progress_root"], r"\\srv\share\_进度\一组")
 
 if __name__ == "__main__":
     unittest.main()

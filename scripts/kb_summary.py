@@ -49,36 +49,50 @@ def _screen_counts(record: Path) -> dict[str, int]:
 
 
 def _pending_review_counts(vault: Path) -> dict[str, int]:
-    """Count pending-review source docs by category: d / t3 / reference / total."""
+    """Count 待审 / 参考稿 source docs by who has to act.
+
+    d: D-class docs whose content scan hit (specialist reviews them); t3: product tables whose cell review or
+    independent read-through is unfinished; awaiting_cus: D-class docs waiting on the client (ask_client);
+    restricted: tiers this vault deliberately does not publish as 有效 (e.g. T4 email points, or T3 when the
+    review gate already passed); reference: 参考稿. total counts only what the specialist still has to review (d + t3).
+    """
     state = vault / STATE
     statuses = _json(state / "statuses.json", {}) or {}
     docs_path = state / "docs.jsonl"
-    d_cnt = t3_cnt = ref_cnt = 0
+    counts = Counter({"d": 0, "t3": 0, "awaiting_cus": 0, "restricted": 0, "reference": 0})
     if isinstance(statuses, dict) and statuses and docs_path.is_file():
         try:
+            routes = _json(state / "routes.json", {}) or {}
+            t3_open: bool | None = None
             for line in docs_path.read_text(encoding="utf-8", errors="replace").splitlines():
                 if not line.strip():
                     continue
                 doc = json.loads(line)
-                did = doc.get("doc_id") or ""
-                st = statuses.get(did) or ""
+                st = statuses.get(doc.get("doc_id") or "") or ""
                 if st == "参考稿" or doc.get("role") == "reference":
-                    ref_cnt += 1
-                elif st == "待审":
-                    if doc.get("d_unapproved") or doc.get("decision") == "D":
-                        d_cnt += 1
-                    elif doc.get("tier") == "T3":
-                        t3_cnt += 1
-                    else:
-                        d_cnt += 1
+                    counts["reference"] += 1
+                elif st != "待审":
+                    continue
+                elif doc.get("d_unapproved"):
+                    waiting = doc.get("d_by") == "pending_client" or \
+                        (routes.get(doc.get("item_id") or "") or {}).get("reason") == "awaiting_client"
+                    counts["awaiting_cus" if waiting else "d"] += 1
+                elif doc.get("tier") == "T3":
+                    if t3_open is None:
+                        from review_cells import t3_gate_in
+                        t3_open = not t3_gate_in(state)[0]
+                    counts["t3" if t3_open else "restricted"] += 1
+                else:
+                    counts["restricted"] += 1
         except (OSError, ValueError):
             pass
-    return {"d": d_cnt, "t3": t3_cnt, "reference": ref_cnt, "total": d_cnt + t3_cnt + ref_cnt}
+    return {**counts, "total": counts["d"] + counts["t3"]}
 
 
 def gather(vault: Path, vstate: dict[str, Any], level: str = "", reasons: list[str] | None = None) -> dict[str, Any]:
     """vstate is kb_status.gather_vault(); this adds what the dashboard needs on top of it."""
     from claim_id import read_card
+    from kb_common import shared_unc
     state = vault / STATE
     config = _json(state / "kb-config.json", {}) or {}
     todo = state / "page-check" / "todo.jsonl"
@@ -129,8 +143,8 @@ def gather(vault: Path, vstate: dict[str, Any], level: str = "", reasons: list[s
         "unread_pages": unread,  # None: no page-check todo list in the vault
         "published_at": vstate.get("last_publish") or receipt.get("published_at") or "",
         "build_id": receipt.get("build_id") or "",
-        "records": records,
-        "raw_dirs": list(dict.fromkeys(raw_dirs)),
+        "records": [shared_unc(r) for r in records],
+        "raw_dirs": list(dict.fromkeys(shared_unc(d) for d in raw_dirs)),
         "screen_counts": dict(screen),
         "ledgers": {k: (vstate.get("ledger_counts") or {}).get(k, {}) for k in ("CUS", "MAT", "ANM")},
         "pending_review": _pending_review_counts(vault),

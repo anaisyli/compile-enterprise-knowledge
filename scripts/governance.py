@@ -562,6 +562,8 @@ def build(
         if doc.get("unpublished"):
             continue
         item_id = doc.get("item_id") or ""
+        if doc.get("d_unapproved") and doc.get("d_by") == "pending_client":
+            continue  # Waiting on the client (ask_client): the CUS ledger owns it; an internal approval must not bypass it.
         if doc.get("d_unapproved"):
             hits = []
             for blk in blocks_by_doc.get(doc_id, []):
@@ -578,7 +580,7 @@ def build(
             pending_review_members.append(
                 f"{doc['title']}（`{doc_id}`，资料编号 `{item_id}`，[参考稿] 归属待确认）"
             )
-        elif doc.get("tier") == "T3" and not (build_dir / "samples-reviewed.json").is_file():
+        elif doc.get("tier") == "T3" and "T3" not in effective_tiers and not t3_state[0]:
             pending_review_members.append(
                 f"{doc['title']}（`{doc_id}`，资料编号 `{item_id}`，[T3产品表] 尚未完成逐格核对）"
             )

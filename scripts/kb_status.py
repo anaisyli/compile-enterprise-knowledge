@@ -205,10 +205,13 @@ def overview(state: dict[str, Any]) -> list[str]:
     lines.extend(["", f"合计 {len(published)} 份来源文档；自动生成的产品表汇总页单列，不重复计为来源文档。"])
     lines.extend(["", "状态：" + "，".join(f"{status} {count} 份" for status, count in status_counts.most_common())
                   + "。“待审”表示尚未完成内容核对；“待客户确认”表示要等客户回复。", ""])
-    unapproved = sum(statuses.get(k) == "待审" and bool(docs[k].get("d_unapproved")) for k in published)
+    awaiting = sum(statuses.get(k) == "待审" and bool(docs[k].get("d_unapproved")) and docs[k].get("d_by") == "pending_client"
+                   for k in published)
+    unapproved = sum(statuses.get(k) == "待审" and bool(docs[k].get("d_unapproved")) for k in published) - awaiting
     other_pending = sum(statuses.get(k) == "待审" and not docs[k].get("d_unapproved") for k in published)
-    if unapproved or other_pending:
-        lines.extend([f"待审来源中：D 类扫描命中可疑词待审 {unapproved} 份，其他待审 {other_pending} 份。"
+    if unapproved or awaiting or other_pending:
+        lines.extend([f"待审来源中：D 类扫描命中可疑词待审 {unapproved} 份，D 类等客户确认 {awaiting} 份，"
+                      f"其他待审（产品表核对或本库未发布的层级）{other_pending} 份。"
                       "客户同意保留或内容扫描零命中的 D 类已直接生效；参考稿、参数核对等内部审核状态另行保留。", ""])
 
     ledgers, names = state["ledgers"], state["ledger_names"]

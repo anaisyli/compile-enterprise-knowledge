@@ -38,7 +38,7 @@ from extract_blocks import (AUDIO_FILES, DESIGN_FILES, DRAWING_MAX_PAGES, DRAWIN
                             PICTURE_FILES, VIDEO_FILES, configured_route, format_pairs, is_catalog)
 from kb_common import (BUILD_DIRECTORY, MANIFEST_NAME, TRIAGE_NAME, asset_file, canonical_path, expand_packages,
                        file_extension, is_light_mode, is_screen_record, load_config, load_json, load_jsonl, load_package,
-                       long_path, path_uri, remaining_ocr_pages, run_lock, unapproved_d, write_json, write_text)
+                       long_path, path_uri, remaining_ocr_pages, run_lock, shared_unc, unapproved_d, write_json, write_text)
 from mineru_client import probe as probe_mineru
 from extend_client import KEY_PAGE as EXTEND_KEY_PAGE, PRICING_PAGE as EXTEND_PRICING_PAGE, probe as probe_extend
 from reducto_client import KEY_PAGE as REDUCTO_KEY_PAGE, PRICING_PAGE as REDUCTO_PRICING_PAGE, probe as probe_reducto
@@ -404,12 +404,12 @@ def build_stage1_plan(packages: list[Path], out: Path, config: dict[str, Any]) -
             "counts": {"A": dec_counts["A"], "D": dec_counts["D"], "E": dec_counts["E"]},
             "e_reasons": dict(e_reasons.most_common()),
             "quotations_orders": quotations_orders,
-            "summary_paths": [str(p / "初筛说明.md") for p in screen_records if (p / "初筛说明.md").is_file()],
+            "summary_paths": [shared_unc(p / "初筛说明.md") for p in screen_records if (p / "初筛说明.md").is_file()],
         }
 
     plan_data = {
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "packages": [str(p) for p in packages],
+        "packages": [shared_unc(p) for p in packages],
         "package_digests": package_digests(packages),
         "source_hashes": {iid: asset.get("source_hash") or "" for iid, asset in raw_assets.items()},
         **({"screening": screening_info} if screening_info else {}),

@@ -195,9 +195,10 @@ def default_progress_root(claim_root: str | Path | None, group: str = "") -> str
 
 def write_card(home: Path, pid: str, *, company: str, group: str = "", owner: str = "", website: str = "",
                raw_dirs: list[str] | None = None, progress_root: str = "", adopted: bool = False) -> Path:
+    from kb_common import shared_unc
     card = {
         "schema": CARD_SCHEMA, "project_id": pid, "company": company, "group": group, "owner": owner,
-        "website": website, "raw_dirs": list(raw_dirs or []), "progress_root": progress_root,
+        "website": website, "raw_dirs": [shared_unc(d) for d in raw_dirs or []], "progress_root": shared_unc(progress_root),
         "claimed_at": datetime.now().isoformat(timespec="seconds"), "claimed_by_host": socket.gethostname(),
         **({"adopted": True} if adopted else {}),
     }

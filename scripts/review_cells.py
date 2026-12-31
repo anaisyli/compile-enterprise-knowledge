@@ -62,6 +62,34 @@ def cell_key(text: str) -> str:
     return short_hash(normalize_space(text), 16)
 
 
+def cell_key_for(role: str, text: str) -> str:
+    """Role-scoped cell key so the same text in different columns can be judged independently."""
+    return short_hash(f"{role}|{normalize_space(text)}", 16)
+
+
+def lookup_decision(decisions: dict[str, dict[str, Any]], role: str, text: str) -> dict[str, Any] | None:
+    """Check the role-scoped key first; fall back to legacy text-only key for existing vaults."""
+    return decisions.get(cell_key_for(role, text)) or decisions.get(cell_key(text))
+
+
+def row_cell_items(block: dict[str, Any]) -> list[dict[str, str]]:
+    """Original spreadsheet cells when recorded; fall back to legacy ' / ' splitting for older builds."""
+    raw_items = block.get("cell_items")
+    if isinstance(raw_items, list) and raw_items:
+        return [
+            {"role": str(item.get("role") or ""), "text": normalize_space(str(item.get("text") or ""))}
+            for item in raw_items
+            if str(item.get("text") or "").strip()
+        ]
+    items: list[dict[str, str]] = []
+    for role, value in (block.get("cells") or {}).items():
+        for piece in str(value).split(" / "):
+            clean = normalize_space(piece)
+            if clean:
+                items.append({"role": role, "text": clean})
+    return items
+
+
 def squeezed(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
@@ -77,28 +105,95 @@ def load_columns(out: Path) -> dict[str, dict[str, str]]:
 
 def t3_gate(out: Path) -> tuple[bool, str]:
     """T3 opens only when every cell was judged and someone read the result independently."""
-    progress = progress_of(out)
+    return t3_gate_in(out / BUILD_DIRECTORY)
+
+
+def t3_gate_in(build: Path) -> tuple[bool, str]:
+    """t3_gate on a build-state folder: a run's 04_知识库构建 or a vault's 05_数据与审核/70_构建状态."""
+    progress = progress_in(build)
     if progress["cells_total"] == 0:
         return False, "还没有导出产品表单元格"
     if progress["cells_decided"] < progress["cells_total"]:
         return False, f"还有 {progress['cells_total'] - progress['cells_decided']} 个单元格没判断"
-    audit_path = review_dir(out) / AUDIT
+    audit_path = build / REVIEW_DIRECTORY / AUDIT
     audit = load_json(audit_path) if audit_path.is_file() else {}
     if audit.get("passed") is not True or int(audit.get("files_read", 0)) < MIN_AUDITED_FILES:
         return False, f"缺少独立通读记录：{AUDIT} 要写明 passed: true、files_read 至少 {MIN_AUDITED_FILES}"
+    quality_issues = audit_t3_quality(build)
+    if quality_issues:
+        return False, "T3 质量兜底未通过：" + "；".join(quality_issues[:3])
     return True, ""
 
 
 def all_cells(out: Path) -> dict[str, dict[str, str]]:
+    return cells_in(out / BUILD_DIRECTORY)
+
+
+BENCHMARK_DOC_RE = re.compile(r"(?i)价格依据|价格参考|对标|竞品|benchmark|competitor")
+
+
+def cells_in(build: Path) -> dict[str, dict[str, str]]:
     cells: dict[str, dict[str, str]] = {}
-    docs = {doc["doc_id"]: doc for doc in load_jsonl(out / BUILD_DIRECTORY / "docs.jsonl")}
-    for block in load_jsonl(out / BUILD_DIRECTORY / "blocks-raw.jsonl"):
+    docs = {doc["doc_id"]: doc for doc in load_jsonl(build / "docs.jsonl")}
+    for block in load_jsonl(build / "blocks-raw.jsonl"):
         if block["kind"] != "row" or docs.get(block["doc_id"], {}).get("tier") != "T3":
             continue
-        for role, value in block["cells"].items():
-            for piece in value.split(" / "):
-                cells.setdefault(cell_key(piece), {"role": role, "text": normalize_space(piece)})
+        doc_title = str(docs.get(block["doc_id"], {}).get("title") or "")
+        is_benchmark = bool(BENCHMARK_DOC_RE.search(doc_title) or BENCHMARK_DOC_RE.search(str(block.get("sheet_name") or "")))
+        for item in row_cell_items(block):
+            role, text = item["role"], item["text"]
+            key = cell_key_for(role, text)
+            entry = cells.setdefault(key, {"role": role, "text": text, "legacy_key": cell_key(text)})
+            if is_benchmark:
+                entry["benchmark"] = True
     return cells
+
+
+META_SHEET_RE = re.compile(r"(?i)说明|待核|价格依据|价格参考|备注|变更记录|分类汇总|目录|notes?|readme|summary")
+
+
+def audit_t3_quality(build: Path) -> list[str]:
+    """Catch catastrophic T3 regressions (vanished sheets, emptied descriptions, >60% row loss)."""
+    raw_path, kept_path, docs_path = build / "blocks-raw.jsonl", build / "blocks.jsonl", build / "docs.jsonl"
+    if not (raw_path.is_file() and kept_path.is_file() and docs_path.is_file()):
+        return []
+    t3_docs = {d["doc_id"]: d.get("title") or d["doc_id"] for d in load_jsonl(docs_path) if d.get("tier") == "T3"}
+    if not t3_docs:
+        return []
+    raw_rows: dict[tuple[str, str], int] = {}
+    raw_desc: dict[tuple[str, str], int] = {}
+    for b in load_jsonl(raw_path):
+        if b.get("kind") == "row" and b.get("doc_id") in t3_docs:
+            sheet = str(b.get("sheet_name") or b.get("group") or "")
+            if META_SHEET_RE.search(sheet):
+                continue
+            k = (b["doc_id"], sheet)
+            raw_rows[k] = raw_rows.get(k, 0) + 1
+            if (b.get("cells") or {}).get("description"):
+                raw_desc[k] = raw_desc.get(k, 0) + 1
+    kept_rows: dict[tuple[str, str], int] = {}
+    kept_desc: dict[tuple[str, str], int] = {}
+    for b in load_jsonl(kept_path):
+        if b.get("kind") == "row" and b.get("doc_id") in t3_docs and b.get("status") in {"kept", "flagged", "pending_client"}:
+            sheet = str(b.get("sheet_name") or b.get("group") or "")
+            if META_SHEET_RE.search(sheet):
+                continue
+            k = (b["doc_id"], sheet)
+            kept_rows[k] = kept_rows.get(k, 0) + 1
+            if (b.get("cells") or {}).get("description"):
+                kept_desc[k] = kept_desc.get(k, 0) + 1
+    issues: list[str] = []
+    for k, total in sorted(raw_rows.items()):
+        did, sheet = k
+        label = f"{t3_docs[did]} / {sheet}"
+        kept = kept_rows.get(k, 0)
+        if total >= 5 and kept == 0:
+            issues.append(f"整页消失：{label}（原 {total} 行 → 留 0 行）")
+        elif total >= 10 and (total - kept) / total > 0.6:
+            issues.append(f"删行比例异常：{label}（原 {total} 行 → 留 {kept} 行）")
+        if raw_desc.get(k, 0) >= 5 and kept_desc.get(k, 0) == 0:
+            issues.append(f"描述列整列清空：{label}（原 {raw_desc[k]} 条描述 → 留 0 条）")
+    return issues
 
 
 SAFE_STYLE = re.compile(r"^[A-Za-z]{1,6}[-_/\s]?[A-Za-z0-9]{1,10}(?:[-_/\s][A-Za-z0-9]{1,8})?$")
@@ -116,6 +211,8 @@ def safe_auto_keep(cell: dict[str, str], allowed_words: set[str], forbidden: re.
     always go to batch-*.jsonl for review.
     """
     role, text = cell.get("role", ""), cell.get("text", "").strip()
+    if cell.get("benchmark"):
+        return False
     if not text or len(text) > 80 or role not in {"style", "size", "fabric"}:
         return False
     if forbidden and forbidden.search(text):
@@ -146,9 +243,16 @@ def allowed_cell_words(build: Path) -> tuple[set[str], re.Pattern[str] | None]:
 
 
 def progress_of(out: Path) -> dict[str, int]:
-    cells = all_cells(out)
-    decided = load_decisions(out)
-    return {"cells_total": len(cells), "cells_decided": sum(1 for key in cells if key in decided)}
+    return progress_in(out / BUILD_DIRECTORY)
+
+
+def progress_in(build: Path) -> dict[str, int]:
+    cells = cells_in(build)
+    decided = {record["cell_key"] for record in load_jsonl(build / REVIEW_DIRECTORY / DECISIONS)}
+    return {
+        "cells_total": len(cells),
+        "cells_decided": sum(1 for key, cell in cells.items() if key in decided or cell.get("legacy_key") in decided),
+    }
 
 
 def export(out: Path, batch_size: int) -> dict[str, Any]:
@@ -160,13 +264,18 @@ def export(out: Path, batch_size: int) -> dict[str, Any]:
     decided = load_decisions(out)
     allowed_words, forbidden = allowed_cell_words(build)
     auto_kept = 0
-    for key, cell in all_cells(out).items():
-        if key not in decided and safe_auto_keep(cell, allowed_words, forbidden):
+    cells = all_cells(out)
+    for key, cell in cells.items():
+        if key not in decided and cell.get("legacy_key") not in decided and safe_auto_keep(cell, allowed_words, forbidden):
             decided[key] = {"cell_key": key, "decision": "keep", "auto": True}
             auto_kept += 1
     if auto_kept:
         write_jsonl(folder / DECISIONS, decided.values())
-    pending = [{"cell_key": key, **cell} for key, cell in all_cells(out).items() if key not in decided]
+    pending = [
+        {"cell_key": key, "role": cell["role"], "text": cell["text"]}
+        for key, cell in cells.items()
+        if key not in decided and cell.get("legacy_key") not in decided
+    ]
     for index in range(0, len(pending), batch_size):
         write_jsonl(folder / f"batch-{index // batch_size + 1:03d}.jsonl", pending[index:index + batch_size])
     columns = load_columns(out)
@@ -189,17 +298,19 @@ def collect(out: Path) -> dict[str, Any]:
     """Validate answers and merge them. A part that is not verbatim is rejected, not trusted."""
     folder = review_dir(out)
     cells = all_cells(out)
+    legacy_to_new = {cell["legacy_key"]: key for key, cell in cells.items() if cell.get("legacy_key")}
     decided = load_decisions(out)
     rejected = []
     for path in sorted(folder.glob("answer-*.jsonl")):
         for record in load_jsonl(path):
             key, decision = record.get("cell_key"), record.get("decision")
-            if key not in cells or decision not in VALID:
+            cell_obj = cells.get(key) or (cells.get(legacy_to_new[key]) if key in legacy_to_new else None)
+            if cell_obj is None or decision not in VALID:
                 rejected.append({"file": path.name, "cell_key": key, "why": "未知单元格或无效判断"})
                 continue
             if decision == "part":
                 keep = normalize_space(record.get("keep_text", ""))
-                if not keep or squeezed(keep) not in squeezed(cells[key]["text"]):
+                if not keep or squeezed(keep) not in squeezed(cell_obj["text"]):
                     rejected.append({"file": path.name, "cell_key": key, "why": "keep_text 不是原文中的一段"})
                     continue
                 record["keep_text"] = keep

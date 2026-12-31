@@ -26,7 +26,7 @@ from urllib.parse import unquote, urlparse
 
 from kb_common import (MANIFEST_NAME, SCREEN_CSV, SCREEN_SETTINGS, asset_file, canonical_path, expand_packages,
                        has_file, is_package, is_screen_record, load_json, load_package, path_uri, sha256_file,
-                       write_json)
+                       shared_unc, write_json)
 from publish_vault import ARCHIVE, PROJECT_INFO, RECEIPT, normalized_hash
 from render_kb import ALIAS_FOLDER, NAME_MAP_CSV
 
@@ -187,13 +187,13 @@ def record_place(vault: Path, pairs: dict[str, Path], dry_run: bool) -> None:
     state = vault / STATE_RUN_INFO
     if state.is_file():
         info = load_json(state)
-        info["packages"] = [str(pairs.get(p, Path(p))) for p in info.get("packages", [])]
+        info["packages"] = [shared_unc(pairs.get(p, Path(p))) for p in info.get("packages", [])]
         if not dry_run:
             write_json(state, info)
     project = vault / PROJECT_INFO
     if project.is_file() and not dry_run:
         text = project.read_text(encoding="utf-8")
-        places = "；".join(str(p) for p in pairs.values())
+        places = "；".join(shared_unc(p) for p in pairs.values())
         text = re.sub(r"(?m)^- 客户原始资料路径：.*$", lambda _: f"- 客户原始资料路径：{places}", text)
         project.write_text(text, encoding="utf-8", newline="\n")
 

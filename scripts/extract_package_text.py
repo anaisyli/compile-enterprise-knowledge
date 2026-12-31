@@ -41,7 +41,7 @@ RELATIONSHIP = "{http://schemas.openxmlformats.org/officeDocument/2006/relations
 TEXT_EXTENSIONS = {".md", ".markdown", ".txt", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml", ".xml"}
 LEGACY_OFFICE = {".xls": "xlsx", ".doc": "docx", ".ppt": "pptx"}
 MIN_PAGE_CHARACTERS = 20
-MAX_ROWS_PER_SHEET = 2000
+MAX_ROWS_PER_SHEET = 50000
 TEXT_DIRECTORY = "package-text"
 CONVERTED_DIRECTORY = "converted"
 # Excluded emails are read only to learn customer names; excluded spreadsheets and PDFs
@@ -53,7 +53,7 @@ THUMBNAIL_DPI = 45
 ASSETS_DIRECTORY = "assets"
 # Raised when the way a kind of file is read changes, so only those files are read again:
 # a change to PDF reading must not send every old workbook back through LibreOffice.
-READER_VERSIONS = {".pdf": 4, ".pptx": 5, ".ppt": 5, ".docx": 9, ".doc": 9, ".xlsx": 3, ".xls": 3}
+READER_VERSIONS = {".pdf": 4, ".pptx": 5, ".ppt": 5, ".docx": 9, ".doc": 9, ".xlsx": 4, ".xls": 4}
 # Photos printed in a PDF are kept as material when they are big enough to be one.
 PICTURE_MIN_SIDE = 300
 PICTURE_MIN_BYTES = 15_000
@@ -385,8 +385,16 @@ def xlsx_units(path: Path) -> tuple[list[dict[str, str]], dict[str, Any]]:
                 if cells:
                     rows.append("; ".join(cells))
             if rows:
-                units.append({"locator": f"sheet {sheet.get('name')} ({state})", "text": "\n".join(rows[:MAX_ROWS_PER_SHEET]),
-                              "merges": [m.get('ref') for m in sheet_xml.iter(f"{SHEET}mergeCell") if m.get('ref')]})
+                truncated = max(0, len(rows) - MAX_ROWS_PER_SHEET)
+                unit: dict[str, Any] = {
+                    "locator": f"sheet {sheet.get('name')} ({state})",
+                    "text": "\n".join(rows[:MAX_ROWS_PER_SHEET]),
+                    "rows_total": len(rows),
+                    "merges": [m.get('ref') for m in sheet_xml.iter(f"{SHEET}mergeCell") if m.get('ref')],
+                }
+                if truncated:
+                    unit["rows_truncated"] = truncated
+                units.append(unit)
     return units, {}
 
 

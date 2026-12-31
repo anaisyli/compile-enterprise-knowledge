@@ -543,6 +543,12 @@ def collect(build: Path, decisions: Any, dry_run: bool = False) -> dict[str, Any
                 if isinstance(raw_drop, list)
                 else [x.strip() for x in re.split(r"[\s,，;；、]+", str(raw_drop)) if x.strip()]
             )
+            if action in {"approve_doc", "drop_blocks"} and (build / "routes.json").is_file():
+                route_map = load_json(build / "routes.json")
+                waiting = [i for i in item_ids if (route_map.get(i) or {}).get("reason") == "awaiting_client"]
+                if waiting:
+                    problems.append(f"{record_id}：{'、'.join(waiting)} 正在等客户确认（ask_client），不能内部批准；等客户答复后再处理")
+                    continue
             if action == "drop_blocks" and not drop_ids:
                 # Fall back to flagged block_ids embedded in member text (e.g. `a1b2c3d4e5f6`:词)
                 for t in member_texts:
@@ -1424,7 +1430,10 @@ def allow_term(build: Path, term: str, scope: str = "project", rule_version: str
 def format_webpage_member(text: str, hot: bool = False) -> dict[str, str]:
     readable = re.sub(r"\[\[[^|\]]+\|([^\]]+)\]\]", r"\1", text)
     readable = re.sub(r"\[\[([^\]]+)\]\]", r"\1", readable).strip()
-    head, _, body = readable.partition("：")
+    head, sep, body = readable.partition("：")
+    if sep and head.count("（") > head.count("）"):
+        # The first colon sits inside the trailing note (e.g. "…，[D类待审]；命中：…）"): keep the line whole.
+        head, body = readable, ""
     return {"label": ("★ " if hot else "") + head.strip(), "detail": body.strip()}
 
 

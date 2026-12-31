@@ -246,6 +246,24 @@ def canonical_path(path: Path | str, drive_mappings: dict[str, str] | None = Non
     return Path(resolved)
 
 
+def shared_unc(value: Any) -> str:
+    """Text of a path to record on the share: a mapped drive (K:\\...) becomes its UNC path.
+
+    Drive letters differ per computer, so records, cards and settings keep \\\\server\\share paths.
+    Local disks, junctions and UNC paths are kept as given; a drive that maps to nothing stays as it is.
+    Several paths joined with "；" are converted one by one."""
+    text = str(value or "")
+    if "；" in text:
+        return "；".join(shared_unc(part) for part in text.split("；"))
+    if not _DRIVE_PREFIX_RE.match(text.strip()):
+        return text
+    try:
+        real = str(canonical_path(text))
+    except (OSError, ValueError):
+        return text
+    return real if real.startswith("\\\\") else text
+
+
 def long_path(path: Path | str) -> str:
     """Return a path that survives the Windows 260-character limit."""
     text = os.path.abspath(str(path))
@@ -827,7 +845,7 @@ def load_config(path: Path | None) -> dict[str, Any]:
 
 
 D_WATCH_PATTERN = re.compile(
-    r"(?i)buy one|free gift|discount|限时|特价|促销|买一送一|优惠|"
+    r"(?i)buy one|free gift|discount|(?<![上下极])限时|特价|促销|买一送一|优惠|"
     r"price is valid|valid for \d+ days|有效期|warranty for free|免费保修|"
     r"内部|备注|仅供参考|参考款|参考供应商|草稿|draft|待确认|"
     r"客户名单|合作客户|our (?:clients|customers|partners)|cooperat\w+ with|such as:"

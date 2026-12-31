@@ -194,7 +194,7 @@
 | A 类图片 | 先不入库，登记 CUS；MinerU 或 AI 读图读出文字后，作为 T2 入库，标 ⚠ |
 | B 类 | B 只说明要清理，不说明是什么文件，按文件实际内容处理：Word、PDF、PPT、文本按文档读正文，级别和 A 类一样（宣传用 PDF/PPT 为 T1，其余 T2）；工作表有产品表头的按产品表逐行清理，成为 T3、默认“待审”，没有产品表头的按整张表保留并标 ⚠。初筛的清理标记只当参考；只删作者、模板这类文件属性的标记直接忽略（知识库不带文件属性），找不到位置的登记 MAT。原文件名里有客户名或禁用词时，标题换成编号 |
 | C 类 | 知识点入库，T4（默认 `--tiers T1,T2,T4` 下有效，仅 `uses: ["agent"]`、`visibility: internal`；缺口兜底检索带“单次沟通要点，不可直接引用”标签；轻量正式页引用 T3/T4 时 `light_mode.py finalize` 报警告、`--strict` 拦截） |
-| D 类 | 没决定的不读、不进库，登记 MAT“D 类待决定的资料”，不进 MinerU 上传清单。要客户定的写进 `ask_client`，进 CUS。客户回答“保留”（`resolved_by_answer`）或文件名含 `行业知识库` 直接有效（行业知识库带 `usage_scope: industry_background_only` 用途限定）；内部保留（`kept_internally`）入库后用 `D_WATCH_PATTERN` + 品牌词表扫描全文，**零命中直接有效，有命中才标记“待审”并归入 MAT `pending_review`（已入库待审的资料）进入内部决策页**。内部决策页支持通过（`approve_docs`）、删可疑段（`drop_blocks`）、转客户（`ask_client`）或不用（`d_drop`）。客户说“不用”或配置 `d_drop` 的不入库。 |
+| D 类 | 没决定的不读、不进库，登记 MAT“D 类待决定的资料”，不进 MinerU 上传清单。要客户定的写进 `ask_client`，进 CUS。客户回答“保留”（`resolved_by_answer`）或文件名含 `行业知识库` 直接有效（行业知识库带 `usage_scope: industry_background_only` 用途限定）；内部保留（`kept_internally`）入库后用 `D_WATCH_PATTERN` + 品牌词表扫描全文，**零命中直接有效，有命中才标记“待审”并归入 MAT `pending_review`（已入库待审的资料）进入内部决策页**。内部决策页支持通过（`approve_docs`）、删可疑段（`drop_blocks`）、转客户（`ask_client`）或不用（`d_drop`）。已写进 `ask_client` 等客户答复的 D 类不进 `pending_review`，`governance_state.py collect` 也拒绝内部批准，只等客户回答；看板 `kb-summary.json` 的 `pending_review` 把它们计入 `awaiting_cus`，本库发布层级（`tiers`）有意不放行的（如 T4，或已过门禁的 T3）计入 `restricted`，`total` 只含 `d` + `t3`。客户说“不用”或配置 `d_drop` 的不入库。 |
 | E、竞品、SEO 运营、受限、重复 | 不入库，只在资料台账里计数 |
 | 官网页面 | T1；客户案例页标“待客户确认”；分类列表页、重复页跳过 |
 
